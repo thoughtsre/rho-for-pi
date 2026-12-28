@@ -38,7 +38,7 @@ afterEach(() => {
 
 /** Runs a command. Without any answers, there is no terminal. */
 async function rho(command: string, answers?: Answer[]) {
-  const { ui, asked, said, printed, busy, left } = fakeUi(answers);
+  const { ui, asked, said, printed, notified, busy, left } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
     libraryDir: join(home, ".config", "rho", "library"),
     cwd: home,
@@ -53,7 +53,11 @@ async function rho(command: string, answers?: Answer[]) {
   );
   const messages = asked.map(({ message }) => message);
   const out = printed.join("\n");
-  return { out, asked, messages, said: said.join("\n"), error, busy, left };
+  const warned = notified.join("\n");
+  return {
+    ...{ out, asked, messages, said: said.join("\n"), warned },
+    ...{ error, busy, left },
+  };
 }
 
 const text = () => readFileSync(file, "utf8");
@@ -346,6 +350,124 @@ test("saves nothing if cancelled at any question, or without a terminal", async 
   expect((await rho("add")).error).toContain("needs a terminal");
   expect((await rho("add", [...answers, "Save"])).error).toBeUndefined();
   expect(ids("mine")).toEqual(["big", "unknown"]);
+});
+
+test("options save the same file as the questions do", async () => {
+  rmSync(file);
+  await rho("add", [
+    url,
+    "mine",
+    ["big", "small"],
+    ["big", "small"],
+    ENTER,
+    "Save",
+  ]);
+  const asked = text();
+  rmSync(file);
+  const { out, error, busy, warned } = await rho(
+    `add big small --url ${url} --name mine --thinking`,
+  );
+  expect({ error, warned }).toEqual({ error: undefined, warned: "" });
+  expect(out).toContain(
+    "Added big (mine)\nAdded small (mine)\nPi starts with big (mine)",
+  );
+  expect(busy).toEqual(["Asking the server for its models"]);
+  expect(text()).toBe(asked);
+});
+
+test("options replace what the server reports", async () => {
+  save({ local: { baseUrl, models: [{ id: "old", custom: 1 }] } });
+  const sizes = "--context-window 4,096 --max-tokens 100";
+  await rho(`add big --provider local ${sizes} --no-images`);
+  await rho(`add unknown --provider local ${sizes} --images --start`);
+  expect(saved().providers.local.models).toEqual([
+    {
+      id: "unknown",
+      contextWindow: 4096,
+      maxTokens: 100,
+      input: ["text", "image"],
+    },
+    { id: "old", custom: 1 },
+    { id: "big", contextWindow: 4096, maxTokens: 100, input: ["text"] },
+  ]);
+});
+
+test("options find the provider and the URL that work", async () => {
+  // Without a name, rho uses the one that it would suggest.
+  await rho(`add big --url ${url.replace("/v1", "/")}`);
+  expect(saved().providers["local-2"].baseUrl).toBe(baseUrl);
+  await rho(`add small --url ${url.replace("/v1", "")}`);
+  expect(ids("local-2")).toEqual(["big", "small"]);
+  const other = await rho(
+    `add unknown --url ${url} --name x --context-window 9`,
+  );
+  expect(other.error).toContain('as provider "local-2"');
+});
+
+test("--start moves a model that is in the file, without its server", async () => {
+  save({ a: provider("a.invalid", "m1"), b: provider("b.invalid", "m2") });
+  const { out, error, busy } = await rho("add m2 --provider b --start");
+  expect({ error, busy }).toEqual({ error: undefined, busy: [] });
+  expect(out).toContain("Pi starts with m2 (b)");
+  expect(Object.keys(saved().providers)).toEqual(["b", "a"]);
+  expect((await rho("add m2 --provider b --start")).out).toBe(
+    "Nothing changed.",
+  );
+});
+
+test("adds from a server that is down only with a context window", async () => {
+  server.close();
+  const before = text();
+  const refused = await rho(`add new --url ${url}`);
+  expect(refused.error).toContain("Can't reach");
+  expect(refused.error).toContain("--context-window");
+  expect(text()).toBe(before);
+
+  const { warned, error } = await rho(
+    `add new --url ${url} --context-window 8192`,
+  );
+  expect(error).toBeUndefined();
+  expect(warned).toContain("didn't check the server");
+  expect(saved().providers["local-2"]).toMatchObject({
+    baseUrl,
+    models: [
+      { id: "new", contextWindow: 8192, maxTokens: 2048, input: ["text"] },
+    ],
+  });
+});
+
+test.each([
+  ["add big", "--provider for one in the file (local, up)"],
+  ["add --provider up", "Say which models"],
+  ["add big --provider nope", "Use one of: local, up"],
+  ["add big --provider up --url https://x.example", "not both"],
+  ["add big --provider up --name x", "needs --url"],
+  ["add nope --provider up", "It has: big, small, unknown"],
+  ["add unknown --provider up", "doesn't report the context window"],
+  ["add big big --provider up", "listed twice"],
+  ["add big small --provider up --start", "only one ID"],
+  ["add have --provider up", "already has have (up)"],
+  ["add have big --provider up", "already has have (up)"],
+  ["add have --provider up --start --thinking", "doesn't change its settings"],
+  ["add big --provider up --context-window 1k", "whole number"],
+  ["add big --provider up --max-tokens 0", "whole number"],
+  ["add small --provider up --max-tokens 9000", "more than the context window"],
+  ["add big --url ftp://x", "http:// or https://"],
+  ["add big --url URL --name local", "with another URL"],
+  ["add big --url URL --name Bad", "can't be a provider name"],
+  ["add a\u001bb --provider up", "can't be a model ID"],
+])("refuses options that don't fit: %s", async (command, message) => {
+  const up = { baseUrl, models: [{ id: "have" }] };
+  // With URL, the server must not be in the file.
+  const isNew = command.includes("URL");
+  save({
+    local: provider("models.example", "m"),
+    ...(!isNew && { up }),
+  });
+  const before = text();
+  const { error } = await rho(command.replace("URL", url));
+  expect(error).toContain(message);
+  expect(text()).toBe(before);
 });
 
 test("explains a server without models", async () => {

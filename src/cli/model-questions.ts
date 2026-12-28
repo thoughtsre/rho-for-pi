@@ -154,7 +154,7 @@ async function askName(
 }
 
 /** The first part of the host, or `local` for this machine or an IP address. */
-function suggestName(baseUrl: string, taken: string[]): string {
+export function suggestName(baseUrl: string, taken: string[]): string {
   const { hostname } = new URL(baseUrl);
   const isAddress = /^[\d.]+$|^\[/.test(hostname);
   const label = hostname.split(".")[0] ?? "";
@@ -286,12 +286,12 @@ async function askTokens(
 }
 
 /** Returns 0 if it isn't a whole number. */
-function parseTokens(text: string): number {
+export function parseTokens(text: string): number {
   const digits = text.replace(/[,_\s]/g, "");
   return /^\d+$/.test(digits) ? Number(digits) : 0;
 }
 
-function suggestOutput(contextWindow: number): number {
+export function suggestOutput(contextWindow: number): number {
   return Math.min(MAX_OUTPUT, Math.max(1, Math.floor(contextWindow / 4)));
 }
 

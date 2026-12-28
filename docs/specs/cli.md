@@ -216,12 +216,13 @@ These commands manage `models.json`, which every project shares. Changes apply a
 | Command | What it does |
 | --- | --- |
 | `rho model add` | Connect to a model server, and choose which of its models to add |
+| `rho model add <id>... [<options>]` | Add models by ID, without questions |
 | `rho model list` | List the models in `models.json`, and compare them with what each server offers |
 | `rho model remove [id]` | Remove a model from `models.json` |
 
 ### Adding models
 
-`rho model add` needs a terminal. It asks for:
+Without an ID or options, `rho model add` needs a terminal. It asks for:
 
 1. Which server has the model: a provider in the file, or a new server. rho skips this if the file has no provider.
 2. For a new server, its URL and a name for the provider. rho suggests a name from the URL's host.
@@ -250,6 +251,34 @@ It then shows the settings for each model. Choose "Save", or choose a model to c
 - Sampling and `compat` options aren't detected. Add them by hand if the server needs them.
 - rho doesn't ask for an API key, and stops if the server requires one. It writes a placeholder, because Pi hides models without a key.
 - Nothing is saved until the end, so cancelling any question changes nothing.
+
+### Adding models with options
+
+With an ID or any option, rho asks nothing, so no terminal is needed:
+
+```bash
+rho model add MODEL_ID --provider local --thinking
+rho model add MODEL_ID --url https://host/v1 --name office --context-window 131072
+rho model add MODEL_ID --provider local --start
+```
+
+| Option | What it does |
+| --- | --- |
+| `--provider <name>` | Use this provider in the file |
+| `--url <url>` | Use this server. rho adds a provider unless the file has one with this URL. |
+| `--name <name>` | Name the new provider. Without it, rho uses the name that it would suggest. |
+| `--context-window <tokens>`, `--max-tokens <tokens>` | Set the sizes |
+| `--images`, `--no-images` | Set whether the models accept images |
+| `--thinking` | The models support thinking |
+| `--start` | Pi starts with this model |
+
+- Give either `--provider` or `--url`. The settings apply to every model named.
+- The server fills in what the options leave out, as it does for the questions.
+- rho refuses an ID that the server doesn't offer.
+- If rho can't reach the server, it needs `--context-window`. It then saves the models, and warns that it didn't check the server.
+- `--start` takes one model. That model can be in the file already, and then rho doesn't contact the server.
+- Any other use of an ID that is in the file already is an error.
+- If anything is refused, nothing is saved.
 
 ### Listing models
 

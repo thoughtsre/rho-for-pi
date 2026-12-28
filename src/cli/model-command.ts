@@ -4,11 +4,17 @@ import { fetchModels, type ServerModel } from "../core/model-server.ts";
 import {
   addModels,
   type ModelRef,
+  type NewModels,
   type Provider,
   readProviders,
   removeModel,
 } from "../core/models.ts";
 import { chooseModel, modelTitle } from "./choose.ts";
+import {
+  type AddModelOptions,
+  addModelOptions,
+  modelsFromOptions,
+} from "./model-options.ts";
 import { askModels } from "./model-questions.ts";
 import { confirmer, table, type Ui } from "./ui.ts";
 
@@ -18,18 +24,24 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
     .command("model")
     .description("manage the models that Pi can use");
 
-  model
+  const add = model
     .command("add")
     .description("connect to a model server, and choose which models to add")
-    .action(async () => {
+    .argument("[id...]", "the models to add. Without any, rho asks.");
+  addModelOptions(add).action(
+    async (ids: string[], options: AddModelOptions) => {
       const { prompts, busy } = ui;
-      if (!prompts) {
+      const before = await readProviders(file);
+      let answers: NewModels;
+      if (ids.length > 0 || Object.keys(options).length > 0) {
+        answers = await modelsFromOptions(before, ids, options, ui);
+      } else if (prompts) {
+        answers = await askModels(before, prompts, busy);
+      } else {
         throw new UserError(
-          `"rho model add" asks questions, so it needs a terminal. Without one, edit ${file}.`,
+          "Choosing models from a list needs a terminal. Without one, give their IDs and the options that --help shows.",
         );
       }
-      const before = await readProviders(file);
-      const answers = await askModels(before, prompts, busy);
       const { provider, models, start } = answers;
       const current = modelRefs(before)[0];
       const moved = start && !isSame(start, current);
@@ -44,7 +56,8 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
       const first = modelRefs(await readProviders(file))[0];
       if (first) ui.print(`Pi starts with ${modelTitle(first)}`);
       ui.print(`Saved ${file}. This applies at the next launch.`);
-    });
+    },
+  );
 
   model
     .command("list")
