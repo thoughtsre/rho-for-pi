@@ -40,6 +40,7 @@ async function run(
       calls.push(`resume ${id}`);
     },
     doctor: async () => [],
+    wizard: async () => ({ outcome: "unchanged", code: 0 }) as const,
   };
   const program = createProgram("1.2.3", pi, actions, {
     cwd: "/nowhere",

@@ -26,6 +26,7 @@ A tick means the command is built.
 | `rho model add` | [Models](#models) | ✅ |
 | `rho model list` | [Models](#models) | ✅ |
 | `rho model remove` | [Models](#models) | ✅ |
+| `rho wizard` | [Wizard](#wizard) | ✅ |
 | `rho doctor` | [Machine](#machine) | ✅ |
 
 Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete or overwrite something ask first, unless `--yes` is given. Without a terminal, they stop instead of asking.
@@ -293,6 +294,36 @@ rho model add MODEL_ID --provider local --start
 - Removing a provider's last model also removes the provider and its settings.
 - If Pi started with the removed model, it starts with the next one in the file.
 - Existing sandboxes can still reach a removed provider's address until `rho sandbox reset`.
+
+## Wizard
+
+| Command | What it does |
+| --- | --- |
+| `rho wizard` | Tell Pi what to change in the library, the profiles or `models.json`, then review it |
+
+Pi works on a draft in its own sandbox, and nothing is saved until the user agrees. See [ADR-008](../decisions/008-wizard-works-on-a-draft.md).
+
+1. rho copies the settings to `~/.cache/rho/wizard`, and creates a sandbox that can see only that copy.
+2. The user tells Pi what they want, such as "make me a research profile". Pi uses the first model in `models.json`.
+3. When the user exits Pi, rho deletes the sandbox and lists the changes.
+4. The user saves the changes, shows the full diff, or discards them.
+
+What Pi can do:
+
+- Pi has the `resource`, `profile` and `model` commands. For any other command, it can only tell the user what to run.
+- Pi can write or change a resource, such as a skill. rho has no special support for that.
+- Pi can't see the user's projects or other files, so it can't import from them.
+
+The review:
+
+- New or changed server addresses come first, because Pi sends prompts and code there. Extensions, workflows, scripts and packages come next, because they run in later sandboxes.
+- Control and invisible characters are shown as codes, such as `<U+202E>`.
+- rho refuses a draft with a symlink, a file that belongs to nothing, or a file that rho can't read.
+- If the user changed the same resource, profile or file meanwhile, rho saves nothing.
+- The library's Git history has the earlier version of each file. The previous `models.json` is kept as `models.json.bak`, which replaces any older one.
+- If the review is cancelled or fails, the draft stays. The next `rho wizard` asks before discarding it.
+
+The wizard needs a terminal and a model that works, so add the first model with `rho model add`. Only one wizard can be open at a time.
 
 ## Machine
 

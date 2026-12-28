@@ -16,13 +16,18 @@ import { addResourceCommand } from "./resource-command.ts";
 import { addSandboxCommand } from "./sandbox-command.ts";
 import { addSessionCommands, type SessionActions } from "./session-commands.ts";
 import { confirmer, type Ui } from "./ui.ts";
+import { addWizardCommand, type WizardActions } from "./wizard-command.ts";
 
 export type InitChoices = Pick<
   InitOptions,
   "profile" | "mode" | "ask" | "confirm"
 >;
 
-export interface Actions extends SessionActions, ProjectActions, DoctorActions {
+export interface Actions
+  extends SessionActions,
+    ProjectActions,
+    DoctorActions,
+    WizardActions {
   init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
   launch: (piArgs: string[], projectId?: string) => Promise<void>;
@@ -149,6 +154,7 @@ export function createProgram(
   addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
   addSettingsCommands(program, context);
+  addWizardCommand(program, actions, ui);
   addDoctorCommand(program, actions, ui);
   return program;
 }

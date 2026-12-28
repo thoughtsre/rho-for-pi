@@ -16,6 +16,7 @@ These commands are built:
 - `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID.
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's.
 - `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. The user can also edit that file by hand.
+- `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 
 ## Documentation structure
@@ -37,6 +38,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [005](docs/decisions/005-mount-only-the-workspace.md) — [Accepted] mount only the workspace, and copy in everything else
   - [006](docs/decisions/006-library-of-resources-by-use-case.md) — [Accepted] the library holds resources, grouped by use-case
   - [007](docs/decisions/007-reapply-a-profile-on-request.md) — [Accepted] a profile can be applied to a project again, on request
+  - [008](docs/decisions/008-wizard-works-on-a-draft.md) — [Accepted] Pi changes rho's settings on a draft, which the user reviews
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
@@ -80,6 +82,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Mount the workspace and no other host folder. Copy anything else into the sandbox with `sbx cp`.
 - Refuse a workspace that contains, or is inside, `~/.ssh`, `~/.pi` or `~/.config/rho`. This rules out the home folder too.
 - Never copy files out of the sandbox to the host without treating them as untrusted.
+- Read the wizard's draft only after its sandbox is deleted. Check a private copy, and save only what the user approved. Never run Git in the draft.
 - Never execute library or project-copy content on the host, including install scripts. Install packages inside the sandbox.
 - Don't follow symlinks when copying or committing files that the sandbox could have changed. Refuse to write to `.pi/` through one.
 - For model access, add a rule for only the model server's host and port, and only for that sandbox. Never widen the machine-wide `sbx` policy.
@@ -98,6 +101,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Pin Pi packages to exact versions, and the Pi image to a digest. Never use `latest`.
 - Pi extensions run on Linux inside the sandbox, so Mac-only extensions may not work.
 - Deleting a sandbox deletes its sessions.
+- The wizard runs rho on the Pi image's Node, which is 24.24 and older than `engines` requires. After changing the image or rho's use of Node, try `rho wizard` for real.
 
 ## Build and test
 
@@ -115,6 +119,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
 - To support another resource type, add it to the table in `src/core/resources.ts`.
+- `src/cli/wizard-program.ts` has the commands that Pi gets in the wizard. Add a new command there, or to its list of unavailable ones.
 - The scripts in `src/core/settings.ts` and `src/core/sessions.ts` run inside the sandbox as text, so they can't use anything from outside their function.
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.
@@ -127,7 +132,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 In scope: library, profiles, projects, one model server, and launch or resume.
 
-Out of scope: hosted model providers, the Tauri UI, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses.
+Out of scope: hosted model providers, the Tauri UI, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
 
 ## Deferred decisions
 

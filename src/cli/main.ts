@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { extname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { doctor } from "../core/doctor.ts";
 import { UserError } from "../core/errors.ts";
 import { init } from "../core/init.ts";
@@ -10,16 +12,21 @@ import { storagePaths } from "../core/paths.ts";
 import { listProjects } from "../core/project.ts";
 import { sbx } from "../core/sbx.ts";
 import { listSessions, resume } from "../core/sessions.ts";
+import { wizard } from "../core/wizard.ts";
 import { chooseCommand } from "./menu.ts";
 import { type Actions, createProgram, splitArgs } from "./program.ts";
 import { clackPrompts } from "./prompts.ts";
 import { printOver, spin, type Ui } from "./ui.ts";
+import { commandHelp, createWizardProgram } from "./wizard-program.ts";
 
 const packageFile = new URL("../../package.json", import.meta.url);
 const { version, engines } = JSON.parse(readFileSync(packageFile, "utf8")) as {
   version: string;
   engines: { node: string };
 };
+
+// This is TypeScript when Node runs the source.
+const wizardFile = `./wizard-rho${extname(import.meta.url)}`;
 
 const args = splitArgs(process.argv.slice(2));
 const home = homedir();
@@ -55,6 +62,13 @@ const actions: Actions = {
       ...context,
       machine: await readMachine(),
       nodeRange: engines.node,
+    }),
+  wizard: (choices) =>
+    wizard({
+      ...context,
+      ...choices,
+      entry: fileURLToPath(new URL(wizardFile, import.meta.url)),
+      help: commandHelp(createWizardProgram(version, { cwd, home, ui })),
     }),
 };
 const program = createProgram(version, args.pi, actions, {

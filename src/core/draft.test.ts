@@ -9,9 +9,8 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   type Review,
   readSettings,
@@ -53,7 +52,10 @@ beforeEach(async () => {
   draft = join(draftHome, ".config", "rho");
   await writeSettings(draftHome, before);
 });
-afterEach(() => rmSync(home, { recursive: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true });
+});
 
 function profile(name: string, resources: string[], more: object = {}) {
   return JSON.stringify({
@@ -90,18 +92,19 @@ const useCase = (packages: string[], repoLevel: string[] = []) =>
   );
 
 test("a draft without edits has no changes, and leaves no copies", async () => {
-  const copies = () =>
-    readdirSync(tmpdir()).filter((name) => name.startsWith("rho-wizard-"));
-  const already = copies();
+  const temporary = join(home, "tmp");
+  mkdirSync(temporary);
+  vi.stubEnv("TMPDIR", temporary);
   // Git history, and files that rho never keeps, aren't changes.
   git(join(draft, "library"), "init", "-q");
   write(draft, "library/.gitignore", "*");
   write(draft, "library/use-cases/coding/skills/commit/auth.json", "{}");
   await review(async ({ changes, diff }) => {
+    expect(readdirSync(temporary)).toHaveLength(1);
     expect(changes).toEqual([]);
     expect(await diff()).toBe("");
   });
-  expect(copies()).toEqual(already);
+  expect(readdirSync(temporary)).toEqual([]);
 });
 
 test("lists every kind of change, with the risky ones first", async () => {

@@ -75,6 +75,8 @@ export function fakeSandboxes() {
     allowed: true,
     status: 200,
   };
+  /** What Pi does until it exits. Resolves to its exit code. */
+  const pi = { run: async () => 7 };
   const sandboxes: Sandboxes = {
     list: async () => existing,
     create: async (name, folder) => {
@@ -114,7 +116,7 @@ export function fakeSandboxes() {
     },
     runPi: async (_name, args) => {
       calls.push(`pi ${args.join(" ")}`);
-      return 7;
+      return pi.run();
     },
   };
   return {
@@ -125,6 +127,7 @@ export function fakeSandboxes() {
     sessions,
     diagnosis,
     network,
+    pi,
   };
 }
 

@@ -31,6 +31,7 @@ rho is one npm package with two source folders:
 ```txt
 ~/.config/rho/
 ├── models.json               # the model servers, in Pi's own format
+├── models.json.bak           # the one before the wizard last changed it
 ├── library/                  # one Git repo
 │   ├── use-cases/<name>/
 │   │   ├── use-case.json     # packages, and which resources are repo-level
@@ -46,6 +47,8 @@ rho is one npm package with two source folders:
 A project's six resource folders are copied into the sandbox at launch. They have the same names in Pi's own folder, `~/.pi/agent`.
 
 rho commits to these Git repos itself, before and after each change it makes. Edits made by hand get their own commit. Hooks, signing and the user's Git settings are off, and `auth.json` is ignored.
+
+While `rho wizard` is open, `~/.cache/rho/wizard/` holds the draft that Pi works on. `wizard.pid` next to it stops a second wizard.
 
 The JSON files are defined in [file formats](../specs/file-formats.md).
 
@@ -94,7 +97,8 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 
 - **The workspace is writable by Pi.** Treat its contents as untrusted when rho reads or copies them.
 - **The workspace's `.pi/` is writable by Pi too.** `rho init` refuses to write there through a symlink, which could lead anywhere on the host.
-- **Copies go one way.** Pi can change its copies in the sandbox, but not the originals on the host.
+- **Copies go one way, except from the wizard.** Pi can change its copies in the sandbox, but not the originals on the host.
+- **The wizard's draft comes back from a sandbox.** rho deletes the sandbox first, checks a private copy, and saves only what the user approved. See [ADR-008](../decisions/008-wizard-works-on-a-draft.md).
 - **Session lists and a session's model come from the sandbox.** They are the only session data that rho reads. rho shows them as text, and never saves them on the host.
 - **`rho doctor` reads only a status code from the sandbox.** It asks for the model server's list of models there, and discards the list. If the request can't run, it shows the error as text.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.

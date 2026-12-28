@@ -53,6 +53,14 @@ rho profile create coding
 rho init --profile coding
 ```
 
+You can also describe what you want, and let Pi set it up:
+
+```bash
+rho wizard
+```
+
+Pi works on a draft in its own sandbox. You review the changes before rho saves them.
+
 If the folder is a project already, `rho init` asks how to apply the profile. A project gets its own copies, so later changes to the library or the profile don't affect it until you run `rho init` there again.
 
 ## Commands
@@ -69,6 +77,7 @@ Run `rho` on its own for a menu, or add `--help` to any command.
 | `rho resource` | Manage the library |
 | `rho profile` | Manage profiles |
 | `rho model` | Manage the models that Pi can use |
+| `rho wizard` | Tell Pi what to change in the library, profiles or models |
 | `rho doctor` | Check this Mac, `sbx` and the model servers |
 
 The [command reference](docs/specs/cli.md) has the details.
