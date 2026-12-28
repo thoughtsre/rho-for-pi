@@ -1,0 +1,99 @@
+# rho
+
+rho runs the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) in a Docker sandbox, with skills, extensions and settings for each project.
+
+- **One folder:** the sandbox can see the folder you work in, and no other folder on your Mac.
+- **Resources for each project:** keep your skills, extensions, prompts and packages in one library. Group them into profiles, and apply a profile to a project.
+- **Your own model:** Pi uses an OpenAI-compatible server that you run. rho never asks for an API key.
+
+rho only starts the session. After that, you work in Pi's normal terminal interface.
+
+## Requirements
+
+- A Mac with Apple silicon
+- [Docker Sandboxes (`sbx`)](https://docs.docker.com/sandboxes-cli/install/), signed in with `sbx login`. You don't need Docker Desktop.
+- Node.js 26.15 or later
+- Git
+- An OpenAI-compatible model server, on this Mac or another machine
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.sh | sh
+```
+
+Run the same command to update. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
+
+## Get started
+
+Connect to your model server, then check that everything works:
+
+```bash
+rho model add
+rho doctor
+```
+
+Make a folder a project, and start Pi in it:
+
+```bash
+cd my-project
+rho init
+rho launch
+```
+
+The folder can be a Git repo or a plain folder. To continue an earlier session, run `rho resume`.
+
+### Add your own skills and extensions
+
+rho comes without any resources or profiles. Add yours to the library, then pick from them in a profile:
+
+```bash
+rho resource add
+rho profile create coding
+rho init --profile coding
+```
+
+If the folder is a project already, `rho init` asks how to apply the profile. A project gets its own copies, so later changes to the library or the profile don't affect it until you run `rho init` there again.
+
+## Commands
+
+Run `rho` on its own for a menu, or add `--help` to any command.
+
+| Command | What it does |
+| --- | --- |
+| `rho init` | Make this folder a project, or apply a profile to it |
+| `rho launch` | Run Pi in the project's sandbox |
+| `rho resume`, `rho sessions` | Continue or list earlier sessions |
+| `rho project` | List, show or remove projects |
+| `rho sandbox` | List, reset, remove or prune sandboxes |
+| `rho resource` | Manage the library |
+| `rho profile` | Manage profiles |
+| `rho model` | Manage the models that Pi can use |
+| `rho doctor` | Check this Mac, `sbx` and the model servers |
+
+The [command reference](docs/specs/cli.md) has the details.
+
+## What the sandbox doesn't protect
+
+- Pi can change anything in the folder you work in, including `.git`. Git hooks that it changes run on your Mac the next time you use Git there.
+- The sandbox may reach more of the network than your model server, depending on your `sbx` policy.
+- Sessions are stored in the sandbox, so deleting a sandbox deletes them.
+
+The [system overview](docs/architecture/system-overview.md#trust-boundary) explains the trust boundary.
+
+## Develop
+
+```bash
+git clone https://github.com/thoughtsre/rho-for-pi.git
+cd rho-for-pi
+nvm install
+npm ci
+npm run check
+node src/cli/main.ts
+```
+
+Start with [AGENTS.md](AGENTS.md), which links to the design docs and lists the project's rules.
+
+## License
+
+[MIT](LICENSE)
