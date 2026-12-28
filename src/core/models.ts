@@ -1,6 +1,12 @@
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { errorCode, UserError } from "./errors.ts";
-import { isObject, type JsonObject, readJson, writeJson } from "./json.ts";
+import {
+  isObject,
+  type JsonObject,
+  readJson,
+  replaceFile,
+  writeJson,
+} from "./json.ts";
 
 export interface ModelConfig {
   /** The first model in the file, as Pi's `provider/id`. */
@@ -158,6 +164,13 @@ export async function removeModel(
     }
     return providers;
   });
+}
+
+/** Replace all of models.json, and keep the old one next to it as a `.bak`. */
+export async function replaceModels(file: string, data: Buffer): Promise<void> {
+  const { path, mode = 0o600 } = await realFile(file);
+  await replaceFile(`${file}.bak`, await readFile(path), mode);
+  await replaceFile(path, data, mode);
 }
 
 type Providers = Map<string, JsonObject>;

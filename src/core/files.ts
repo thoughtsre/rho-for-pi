@@ -44,9 +44,16 @@ export async function listFolder(folder: string): Promise<string[]> {
   return names.filter((name) => !name.startsWith(".")).sort();
 }
 
-/** Read a file or folder to copy it. Refuses symlinks, which could lead anywhere. */
-export async function readTree(root: string): Promise<FileTree> {
+/**
+ * Read a file or folder to copy it. Refuses symlinks, which could lead anywhere,
+ * and more than `maxBytes` in all.
+ */
+export async function readTree(
+  root: string,
+  maxBytes = Number.POSITIVE_INFINITY,
+): Promise<FileTree> {
   const tree: FileTree = new Map();
+  let bytes = 0;
   const visit = async (path: string, key: string): Promise<void> => {
     const kind = await entryKind(path);
     if (kind === "folder") {
@@ -55,6 +62,11 @@ export async function readTree(root: string): Promise<FileTree> {
         await visit(join(path, name), key ? `${key}/${name}` : name);
       }
     } else if (kind === "file") {
+      // Count something for an empty file too, so that this limits their number.
+      bytes += Math.max((await lstat(path)).size, 1000);
+      if (bytes > maxBytes) {
+        throw new UserError(`${root} has too much in it for rho to read.`);
+      }
       tree.set(key, await readRegularFile(path));
     } else if (kind === "symlink") {
       throw new UserError(

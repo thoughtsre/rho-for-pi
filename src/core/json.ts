@@ -36,8 +36,17 @@ export async function writeJson(
   data: unknown,
   mode = 0o666,
 ): Promise<void> {
+  await replaceFile(file, `${JSON.stringify(data, null, 2)}\n`, mode);
+}
+
+/** Replaces the file in one step, or creates it. */
+export async function replaceFile(
+  file: string,
+  data: string | Buffer,
+  mode: number,
+): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(data, null, 2)}\n`, { mode });
+  await writeFile(temporary, data, { mode });
   await rename(temporary, file);
 }

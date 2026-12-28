@@ -62,20 +62,27 @@ async function assertNoNestedRepo(folder: string, top = true): Promise<void> {
   }
 }
 
-/** Runs Git without the user's settings, so no hooks, signing or filters. */
-async function git(folder: string, ...args: string[]): Promise<string> {
+/** An environment for Git without the user's settings or a surrounding repo. */
+export function gitEnvironment(): NodeJS.ProcessEnv {
   const inherited = Object.entries(process.env).filter(
     ([name]) => !name.startsWith("GIT_"),
   );
+  return {
+    ...Object.fromEntries(inherited),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+}
+
+/** Runs Git without the user's settings, so no hooks, signing or filters. */
+async function git(folder: string, ...args: string[]): Promise<string> {
   const options = ["-C", folder, "-c", "core.hooksPath=/dev/null"];
   try {
     const { stdout } = await run("git", [...options, ...args], {
       env: {
-        ...Object.fromEntries(inherited),
+        ...gitEnvironment(),
         GIT_DIR: join(folder, ".git"),
         GIT_WORK_TREE: folder,
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
         GIT_AUTHOR_NAME: "rho",
         GIT_AUTHOR_EMAIL: "rho@localhost",
         GIT_COMMITTER_NAME: "rho",
