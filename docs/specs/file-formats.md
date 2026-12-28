@@ -1,0 +1,84 @@
+# File formats
+
+These formats are proposed. Each file carries a `schemaVersion` and is validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
+
+## Machine settings: `config.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "providers": {
+    "local": {
+      "url": "https://MODEL_HOST/v1",
+      "api": "openai-completions",
+      "models": [{ "id": "MODEL_ID", "contextWindow": 32768, "maxTokens": 8192 }]
+    }
+  },
+  "defaultModel": "local/MODEL_ID"
+}
+```
+
+- `providers` is a map, so adding a provider means adding an entry.
+- `url` is the server's address as seen from the host. It can be a `localhost` address or any other host.
+- `contextWindow` must match what the server really loads. Pi assumes 128,000 tokens when it is missing, and then compacts too late.
+- This file never holds an API key.
+
+## Profile: `library/profiles/<name>.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "coding",
+  "skills": [
+    { "name": "commit", "scope": "user" },
+    { "name": "init-workflows", "scope": "repo" }
+  ],
+  "extensions": [{ "name": "my-extension", "scope": "user" }],
+  "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
+  "settings": { "defaultThinkingLevel": "medium" },
+  "network": { "allow": ["registry.npmjs.org"] }
+}
+```
+
+- `scope` is `user` or `repo`. See [key concepts](../architecture/key-concepts.md#scope).
+- `packages` lists published Pi packages, always pinned to an exact version.
+- `settings` is merged into Pi's own `settings.json`.
+- `network.allow` lists hosts the sandbox may reach, in addition to the model server.
+
+## Project: `projects/<id>/project.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "my-app-7f3k",
+  "createdFromProfile": "coding",
+  "workspace": "/Users/me/code/my-app",
+  "mounts": [{ "path": "/Users/me/data", "readOnly": true }],
+  "network": { "allow": ["registry.npmjs.org"] },
+  "sandboxName": "rho-my-app-7f3k"
+}
+```
+
+- `createdFromProfile` is a label only. Nothing reads it to sync.
+- Past sessions are not listed here. rho reads them from the files in `sessions/`.
+
+## Generated: `projects/<id>/agent/models.json`
+
+This is Pi's own format. rho writes it at launch from `config.json`, so it shouldn't be edited by hand.
+
+```json
+{
+  "providers": {
+    "local": {
+      "baseUrl": "https://MODEL_HOST/v1",
+      "api": "openai-completions",
+      "apiKey": "not-needed",
+      "models": [{ "id": "MODEL_ID", "contextWindow": 32768, "maxTokens": 8192 }]
+    }
+  }
+}
+```
+
+- `baseUrl` comes from `url`. For a `localhost` server, rho replaces the host with `host.docker.internal`.
+- `apiKey` is a placeholder. Pi hides the model when it has no value.
+- Pi also accepts a `compat` object for servers that differ from OpenAI's behaviour. `config.json` has no field for it yet. Add one only if the launch test shows it's needed.

@@ -1,0 +1,76 @@
+# System overview
+
+This describes the intended design. None of it is built yet. The storage layout, launch sequence and code layout are proposed, and depend on the [launch test](../setup/launch-test.md).
+
+## Components
+
+```txt
+host                                      sandbox (one per project)
+┌──────────────────────────────┐          ┌──────────────────────┐
+│ rho CLI                      │  sbx     │ Pi                   │
+│  └─ core                     ├─────────►│  reads agent/        │
+│      ├─ library, profiles    │          │  writes sessions/    │
+│      ├─ projects, Git        │  mounts  │  edits the workspace │
+│      └─ sandbox interface    ├─────────►│                      │
+└──────────────────────────────┘          └──────────┬───────────┘
+                                                     │ one allowed
+                                                     ▼ host:port
+                                          OpenAI-compatible model server
+```
+
+- `packages/core` holds all logic.
+- `packages/cli` is a thin layer over core.
+- `apps/desktop` will hold the Tauri app. It calls the bundled CLI and reads its `--json` output.
+- Every `sbx` call goes through one sandbox interface in core, with a fake version for tests. `sbx` changes quickly, and Linux may need different handling.
+
+## Storage on the host
+
+```txt
+~/.rho/
+├── config.json               # this machine's settings, such as the model server
+├── library/                  # one Git repo
+│   ├── skills/<name>/SKILL.md
+│   ├── extensions/<name>/
+│   └── profiles/<name>.json
+└── projects/<id>/            # one Git repo per project
+    ├── project.json          # not mounted
+    ├── agent/                # mounted: Pi's agent folder for this project
+    │   ├── settings.json
+    │   ├── models.json       # written by rho at launch, ignored by Git
+    │   ├── skills/
+    │   └── extensions/
+    └── sessions/             # mounted, ignored by Git
+```
+
+The JSON files are defined in [file formats](../specs/file-formats.md).
+
+## Launch sequence
+
+1. Find the project for the current folder.
+2. Check that `sbx` is installed, signed in and a supported version, and that the model server answers.
+3. Write the project's `models.json` from `config.json`.
+4. Reuse the project's sandbox if it exists. Otherwise create it with the saved mounts and network rules, including the model server's address.
+5. Start Pi attached to the current terminal, new or resumed.
+6. When Pi exits, commit any changes in the project's user-level copies. Changes Pi makes to a skill stay in that project's fork.
+
+rho points Pi at the mounted folders with `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR`.
+
+## Reaching the model server
+
+| Server address | `baseUrl` that Pi uses | Network rule |
+| --- | --- | --- |
+| `localhost` on this machine | `host.docker.internal`, same port | `localhost:<port>` |
+| Any other host, such as a Tailscale hostname | The configured URL, unchanged | `<host>:<port>` |
+
+The first row follows Docker's documentation. The `sbx` proxy translates `host.docker.internal` to `localhost`, so the rule must name `localhost`.
+
+The second row is untested. The Docker pages checked don't say whether a sandbox can reach Tailscale or local network addresses.
+
+## Trust boundary
+
+The sandbox protects only what isn't shared with it. The rules that follow from this are in [AGENTS.md](../../AGENTS.md#safety-rules). The reasons are:
+
+- **Mounted folders are writable by Pi.** Treat their contents as untrusted when rho reads, copies or commits them.
+- **rho's `.git` sits one level above the mounted folders.** If Pi could write to it, Pi could plant a hook that runs on the host.
+- **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
+- **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.
