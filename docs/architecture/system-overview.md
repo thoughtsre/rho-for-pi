@@ -96,6 +96,7 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The workspace's `.pi/` is writable by Pi too.** `rho init` refuses to write there through a symlink, which could lead anywhere on the host.
 - **Copies go one way.** Pi can change its copies in the sandbox, but not the originals on the host.
 - **Session lists and a session's model come from the sandbox.** They are the only session data that rho reads. rho shows them as text, and never saves them on the host.
+- **`rho doctor` reads only a status code from the sandbox.** It asks for the model server's list of models there, and discards the list. If the request can't run, it shows the error as text.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

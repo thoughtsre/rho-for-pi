@@ -1,6 +1,11 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { fetchModels, findServer, parseServerUrl } from "./model-server.ts";
+import {
+  fetchModels,
+  findServer,
+  modelsUrl,
+  parseServerUrl,
+} from "./model-server.ts";
 import { startServer } from "./test-helpers.ts";
 
 let answer: RequestListener;
@@ -70,8 +75,14 @@ test("reads what the server reports, and skips what makes no sense", async () =>
 
 test("doesn't send credentials from a URL in the file", async () => {
   answer = (_request, response) => send(response, { data: [] });
-  await fetchModels(base.replace("//", "//me:secret@"));
+  await fetchModels(`${base.replace("//", "//me:secret@")}?key=secret`);
   expect(requests).toEqual([{ url: "/models", authorization: undefined }]);
+});
+
+test("names the list of models as the sandbox reaches it", () => {
+  expect(
+    modelsUrl("http://me:secret@host.docker.internal:1234/v1/?key=secret#x"),
+  ).toBe("http://host.docker.internal:1234/v1/models");
 });
 
 test.each<[string, RequestListener, string]>([

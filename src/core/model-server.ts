@@ -65,7 +65,7 @@ export async function fetchModels(
   baseUrl: string,
   { timeout = TIMEOUT } = {},
 ): Promise<ServerModel[]> {
-  const url = modelsUrl(baseUrl);
+  const url = fromThisMachine(modelsUrl(baseUrl));
   let status: number;
   let text: string | undefined;
   try {
@@ -99,13 +99,24 @@ export async function fetchModels(
   return models;
 }
 
-/** Where this machine, not the sandbox, finds a server's list of models. */
-function modelsUrl(baseUrl: string): string {
+/**
+ * Where the sandbox finds a server's list of models. Leaves out anything in the
+ * URL that could be a credential.
+ */
+export function modelsUrl(baseUrl: string): string {
   const url = new URL(baseUrl);
   url.username = "";
   url.password = "";
-  if (url.hostname === HOST_MACHINE) url.hostname = "localhost";
+  url.search = "";
+  url.hash = "";
   url.pathname = `${url.pathname.replace(/\/+$/, "")}/models`;
+  return url.href;
+}
+
+/** The same address, as this machine and not the sandbox reaches it. */
+function fromThisMachine(sandboxUrl: string): string {
+  const url = new URL(sandboxUrl);
+  if (url.hostname === HOST_MACHINE) url.hostname = "localhost";
   return url.href;
 }
 

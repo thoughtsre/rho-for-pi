@@ -14,6 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.
 - To install a certain release, put its version before `sh`, such as `RHO_VERSION=0.1.0 sh`.
 - It stops if the Mac or Node.js isn't supported. The minimum Node version comes from `engines` in the release's `package.json`.
 - It only warns if Git or `sbx` is missing. See the [requirements](requirements.md#to-run-rho).
+- Run `rho doctor` after installing or updating, to check that everything works together.
 - To uninstall, run `npm rm --global rho-for-pi`. This keeps `~/.config/rho`.
 
 ## Release

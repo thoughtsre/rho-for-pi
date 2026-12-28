@@ -10,7 +10,7 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
+import type { Diagnosis, Sandboxes, SandboxInfo } from "./sandbox.ts";
 
 /** A temporary home folder with a model set up. */
 export function tempHome(): string {
@@ -64,6 +64,17 @@ export function fakeSandboxes() {
   const attached = new Set<string>();
   /** What the session scripts print. */
   const sessions = { json: "[]", model: "null" };
+  /** What the sandbox tool reports about itself. */
+  const diagnosis: Diagnosis = {
+    version: "1.0.0",
+    signedIn: true,
+    problems: [],
+  };
+  /** What a sandbox can reach, and the status that it gets there. */
+  const network: { allowed: boolean; status: number | undefined } = {
+    allowed: true,
+    status: 200,
+  };
   const sandboxes: Sandboxes = {
     list: async () => existing,
     create: async (name, folder) => {
@@ -95,12 +106,26 @@ export function fakeSandboxes() {
     allowNetwork: async (_name, host) => {
       calls.push(`allow ${host}`);
     },
+    diagnose: async () => diagnosis,
+    allowsNetwork: async () => network.allowed,
+    httpStatus: async (_name, url) => {
+      calls.push(`request ${url}`);
+      return network.status;
+    },
     runPi: async (_name, args) => {
       calls.push(`pi ${args.join(" ")}`);
       return 7;
     },
   };
-  return { sandboxes, existing, calls, attached, sessions };
+  return {
+    sandboxes,
+    existing,
+    calls,
+    attached,
+    sessions,
+    diagnosis,
+    network,
+  };
 }
 
 /** A use-case folder in `home`, laid out for several coding agents. */

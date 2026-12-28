@@ -4,6 +4,7 @@ import type { InitOptions } from "../core/init.ts";
 import { storagePaths } from "../core/paths.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import { addDoctorCommand, type DoctorActions } from "./doctor-command.ts";
 import { addModelCommand } from "./model-command.ts";
 import { addProfileCommand } from "./profile-command.ts";
 import { addProjectCommand, type ProjectActions } from "./project-command.ts";
@@ -17,7 +18,7 @@ export type InitChoices = Pick<
   "profile" | "mode" | "ask" | "confirm"
 >;
 
-export interface Actions extends SessionActions, ProjectActions {
+export interface Actions extends SessionActions, ProjectActions, DoctorActions {
   init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
   launch: (piArgs: string[], projectId?: string) => Promise<void>;
@@ -127,5 +128,6 @@ export function createProgram(
   addResourceCommand(program, libraryDir, cwd, ui);
   addProfileCommand(program, libraryDir, ui);
   addModelCommand(program, storagePaths(context.home).modelsFile, ui);
+  addDoctorCommand(program, actions, ui);
   return program;
 }

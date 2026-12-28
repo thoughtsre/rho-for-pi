@@ -19,6 +19,8 @@ sbx login
 sbx version
 ```
 
+Once rho is installed, `rho doctor` checks these requirements. Run it again after updating macOS, Node.js, Git or `sbx`.
+
 Pi doesn't need to be installed on the host. It comes with Docker's `sbx/pi` image.
 
 Linux isn't supported yet. For later, Docker supports `sbx` on Ubuntu 24.04 or newer, with KVM.

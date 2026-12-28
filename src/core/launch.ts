@@ -19,6 +19,9 @@ import {
 } from "./sandbox.ts";
 import { assertSafeToMount, findWorkspace, gitCommonDir } from "./workspace.ts";
 
+/** The current folder doesn't belong to a project. */
+export class NoProjectError extends UserError {}
+
 export interface LaunchOptions {
   cwd: string;
   home: string;
@@ -149,7 +152,7 @@ async function targetForFolder(
   const workspace = await findWorkspace(cwd);
   const project = await findProject(projectsDir, workspace);
   if (!project) {
-    throw new UserError(
+    throw new NoProjectError(
       `${workspace.folder} isn't a rho project. Run "rho init" to make it one, or "rho launch --interactive" to choose another.`,
     );
   }

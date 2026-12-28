@@ -1,6 +1,6 @@
 # CLI commands
 
-A tick means the command is built. The others are agreed, but not built.
+A tick means the command is built.
 
 | Command | Section | Built |
 | --- | --- | :---: |
@@ -26,7 +26,7 @@ A tick means the command is built. The others are agreed, but not built.
 | `rho model add` | [Models](#models) | ✅ |
 | `rho model list` | [Models](#models) | ✅ |
 | `rho model remove` | [Models](#models) | ✅ |
-| `rho doctor` | [Machine](#machine) | |
+| `rho doctor` | [Machine](#machine) | ✅ |
 
 `rho` on its own prints help.
 
@@ -214,4 +214,31 @@ It then shows the settings for each model. Press Enter to save them, or type a m
 
 | Command | What it does |
 | --- | --- |
-| `rho doctor` | Check `sbx`, the Docker sign-in, the platform and the model server |
+| `rho doctor` | Check whether `rho launch` in this folder would give Pi a model that works |
+
+It makes these checks, in this order:
+
+| Check | Fails when | Skipped when |
+| --- | --- | --- |
+| Platform | This isn't macOS on Apple silicon | |
+| Node.js | It is older than `engines` in `package.json` allows | |
+| Git | `git --version` doesn't run | |
+| `sbx` | It is missing, it can't list its sandboxes, `sbx diagnose` reports a failure, or rho can't read its report | |
+| Models | `models.json` is missing, invalid or has no model | |
+| Each model server, from this Mac | It gives no valid list of models, or no longer offers a model in the file | Models failed |
+| Each model server, from this folder's sandbox | The sandbox has the wrong mounts, or the server doesn't answer it with a 2xx status | See below |
+
+The sandbox check is skipped if:
+
+- Git, `sbx` or Models failed.
+- The folder isn't in a project, or its workspace has no sandbox.
+- The check of that server from this Mac got no valid answer.
+
+Each check is marked `✓` for passed, `!` for a warning, `✗` for failed or `-` for skipped. In `--json`, its `status` is `pass`, `warn`, `fail` or `skip`.
+
+- The exit code is 1 if a check failed. Warnings and skipped checks don't count.
+- `rho doctor` never creates a sandbox or changes a setting. It can start this folder's sandbox if it is stopped.
+- It lists the sandboxes before it runs `sbx diagnose`, so that `sbx` can start its daemon. Otherwise, a daemon that isn't running yet would count as a failure.
+- If the sandbox isn't allowed to reach a server yet, that is a warning. This is normal after `rho model add`, and the next `rho launch` allows it.
+- Each problem that `sbx diagnose` reports gets its own line, with the hint from `sbx`. That hint can name an `sbx` command.
+- Servers are named by provider, host and port. Any username, password or query in `baseUrl` is left out.

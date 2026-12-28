@@ -39,6 +39,7 @@ async function run(
     resume: async (id: string) => {
       calls.push(`resume ${id}`);
     },
+    doctor: async () => [],
   };
   const program = createProgram("1.2.3", pi, actions, {
     libraryDir: "/nowhere",
@@ -92,7 +93,7 @@ test("passes everything after -- to Pi", async () => {
   expect(result.calls).toEqual(["launch current --continue --version --"]);
 });
 
-test.each([[["init"]], [["project", "list"]], [["resume"]]])(
+test.each([[["init"]], [["project", "list"]], [["resume"]], [["doctor"]]])(
   "rejects Pi options for %j",
   async (command) => {
     const result = await run([...command, "--", "--continue"]);

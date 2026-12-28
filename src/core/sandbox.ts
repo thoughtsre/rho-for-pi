@@ -10,6 +10,24 @@ export interface SandboxInfo {
 /** Pi's agent folder in a sandbox. */
 export const PI_FOLDER = "/home/agent/.pi/agent";
 
+/** What the sandbox tool reports about its own setup. */
+export interface Diagnosis {
+  /** Undefined if it didn't say. */
+  version: string | undefined;
+  /** False unless it said so. */
+  signedIn: boolean;
+  /** Everything that didn't pass. */
+  problems: Problem[];
+}
+
+export interface Problem {
+  status: "warn" | "fail";
+  name: string;
+  message: string;
+  /** How to fix it. Can be empty. */
+  hint: string;
+}
+
 export interface Copy {
   /** A file or folder on the host. */
   from: string;
@@ -47,6 +65,18 @@ export interface Sandboxes {
     workspace: string,
     sessionId: string,
   ): Promise<string>;
+  /**
+   * Check the sandbox tool itself, without touching a sandbox. Can start its
+   * background process, as any other command would.
+   */
+  diagnose(): Promise<Diagnosis>;
+  /** Whether this sandbox may reach one `host:port`. Never starts it. */
+  allowsNetwork(name: string, host: string): Promise<boolean>;
+  /**
+   * The HTTP status that a URL gives inside the sandbox, or undefined if there
+   * was no answer. Starts the sandbox if it is stopped.
+   */
+  httpStatus(name: string, url: string): Promise<number | undefined>;
   /** Run Pi attached to the current terminal. Resolves to its exit code. */
   runPi(name: string, args: string[]): Promise<number>;
 }

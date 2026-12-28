@@ -1,10 +1,17 @@
 import { spawn } from "node:child_process";
 import { UserError } from "./errors.ts";
-import { PI_FOLDER, type Sandboxes, type SandboxInfo } from "./sandbox.ts";
+import { isObject } from "./json.ts";
+import {
+  type Diagnosis,
+  PI_FOLDER,
+  type Sandboxes,
+  type SandboxInfo,
+} from "./sandbox.ts";
 import {
   SESSION_MODEL_SCRIPT,
   SESSIONS_SCRIPT,
   sessionFolder,
+  stripControl,
 } from "./sessions.ts";
 import { MERGE_SCRIPT } from "./settings.ts";
 
@@ -14,6 +21,12 @@ const PI_IMAGE =
 
 /** More than this from a script that reads sessions means that something is wrong. */
 const MAX_SESSIONS_OUTPUT = 1024 * 1024;
+
+/** Enough for a status and any progress that sbx prints. */
+const MAX_STATUS_OUTPUT = 10_000;
+
+/** How long a server has to answer the sandbox, in seconds. */
+const STATUS_TIMEOUT = "10";
 
 /** Deletes each path, and creates the folder that it goes in. */
 const MAKE_ROOM = `set -e
@@ -68,6 +81,54 @@ export const sbx: Sandboxes = {
     const script = ["node", "-e", SESSION_MODEL_SCRIPT, folder, sessionId];
     return capture(["exec", name, ...script], MAX_SESSIONS_OUTPUT);
   },
+  async diagnose() {
+    // sbx starts its daemon when a command needs it, but diagnose only reports
+    // that it isn't running. A launch lists the sandboxes first too.
+    const list = await run(["ls", "--json"]);
+    const args = ["diagnose", "--json"];
+    // This prints its report even when it exits with an error.
+    const result = await run(args);
+    const diagnosis = parseDiagnosis(result.stdout);
+    if (diagnosis) {
+      if (list.code !== 0) {
+        diagnosis.problems.unshift({
+          status: "fail",
+          name: "Listing sandboxes",
+          message: oneLine(list.stderr) || `exit ${list.code}`,
+          hint: "",
+        });
+      }
+      return diagnosis;
+    }
+    // Leave out the unreadable report, because it can hold local paths.
+    if (result.code !== 0) throw failure(args, { ...result, stdout: "" });
+    throw new UserError("sbx diagnose printed a report that rho can't read.");
+  },
+  async allowsNetwork(name, host) {
+    const args = ["policy", "check", "network", "--json", "--sandbox", name];
+    // This exits with an error when the answer is no.
+    const result = await run([...args, host]);
+    const answer = parseJson(result.stdout);
+    if (isObject(answer) && typeof answer.allowed === "boolean") {
+      return answer.allowed;
+    }
+    if (result.code !== 0) throw failure(args, result);
+    throw new UserError("sbx policy printed an answer that rho can't read.");
+  },
+  async httpStatus(name, url) {
+    const curl = ["curl", "--silent", "--max-time", STATUS_TIMEOUT];
+    const output = ["--output", "/dev/null", "--write-out", "%{http_code}"];
+    const args = ["exec", name, ...curl, ...output, url];
+    const result = await run(args, MAX_STATUS_OUTPUT);
+    // The sandbox is untrusted, so accept nothing but a status.
+    const status = result.stdout.trim();
+    if (/^\d{3}$/.test(status)) {
+      // curl prints 000 if there was no answer, and exits with an error.
+      return status === "000" ? undefined : Number(status);
+    }
+    if (result.code !== 0) throw failure(args, result);
+    throw new UserError("The sandbox didn't report an HTTP status.");
+  },
   async runPi(name, args) {
     // Ctrl+C belongs to Pi while it is running, so it must not stop rho.
     const ignore = () => {};
@@ -93,11 +154,71 @@ export function parseList(json: string): SandboxInfo[] {
   }));
 }
 
-/** Resolves to what sbx prints. Stops it if that is more than `maxLength`. */
-async function capture(
+/**
+ * Read the report of `sbx diagnose`. Undefined if it isn't one. Leaves out each
+ * check's `detail`, because it holds local paths.
+ */
+export function parseDiagnosis(json: string): Diagnosis | undefined {
+  const report = parseJson(json);
+  const checks = isObject(report) ? report.checks : undefined;
+  if (!Array.isArray(checks) || checks.length === 0) return undefined;
+  if (!checks.every(isObject)) return undefined;
+  const passed = (id: string) =>
+    checks.find((check) => check.id === id && check.status === "pass");
+  const version = oneLine(passed("binary-version")?.message);
+  return {
+    version: version.replace(/^v/, "") || undefined,
+    signedIn: passed("authentication") !== undefined,
+    problems: checks
+      .filter(({ status }) => status !== "pass" && status !== "skip")
+      .map(({ id, name, status, message, hint }) => ({
+        // A status that rho doesn't know could be a failure, so treat it as one.
+        status: status === "warn" ? "warn" : "fail",
+        name: oneLine(name) || oneLine(id) || "unnamed check",
+        message: oneLine(message),
+        hint: oneLine(hint),
+      })),
+  };
+}
+
+function oneLine(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return stripControl(value.replace(/\s+/gu, " ")).trim();
+}
+
+/** Undefined if it isn't JSON. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+interface Result {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Resolves to what sbx prints, and throws if it exits with an error. */
+async function capture(args: string[], maxLength?: number): Promise<string> {
+  const result = await run(args, maxLength);
+  if (result.code !== 0) throw failure(args, result);
+  return result.stdout;
+}
+
+function failure(args: string[], { code, stdout, stderr }: Result): UserError {
+  // This can come from inside the sandbox, so keep escape codes out of it.
+  const detail = (stderr || stdout).replace(/[^\P{C}\n]/gu, "").trim();
+  return new UserError(`sbx ${args[0]} failed: ${detail || `exit ${code}`}`);
+}
+
+/** Runs sbx to its end. Stops it if it prints more than `maxLength`. */
+async function run(
   args: string[],
   maxLength = Number.POSITIVE_INFINITY,
-): Promise<string> {
+): Promise<Result> {
   let stdout = "";
   let stderr = "";
   const code = await start(args, "pipe", (stream, text) => {
@@ -108,12 +229,7 @@ async function capture(
   if (stdout.length + stderr.length > maxLength) {
     throw new UserError(`sbx ${args[0]} was stopped: it printed too much.`);
   }
-  if (code !== 0) {
-    // This can come from inside the sandbox, so keep escape codes out of it.
-    const detail = (stderr || stdout).replace(/[^\P{C}\n]/gu, "").trim();
-    throw new UserError(`sbx ${args[0]} failed: ${detail || `exit ${code}`}`);
-  }
-  return stdout;
+  return { code, stdout, stderr };
 }
 
 /** Resolves to the exit code. Stops sbx if `onText` returns false. */
