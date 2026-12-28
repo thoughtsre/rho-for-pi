@@ -23,8 +23,9 @@ A tick means the command is built. The others are agreed, but not built.
 | `rho profile list` | [Profiles](#profiles) | ✅ |
 | `rho profile show` | [Profiles](#profiles) | ✅ |
 | `rho profile remove` | [Profiles](#profiles) | ✅ |
-| `rho model add` | [Models](#models) | |
-| `rho model list` | [Models](#models) | |
+| `rho model add` | [Models](#models) | ✅ |
+| `rho model list` | [Models](#models) | ✅ |
+| `rho model remove` | [Models](#models) | ✅ |
 | `rho doctor` | [Machine](#machine) | |
 
 `rho` on its own prints help.
@@ -165,6 +166,7 @@ These commands manage `models.json`, which every project shares. Changes apply a
 | --- | --- |
 | `rho model add` | Connect to a model server, and choose which of its models to add |
 | `rho model list` | List the models in `models.json`, and compare them with what each server offers |
+| `rho model remove [id]` | Remove a model from `models.json` |
 
 ### Adding models
 
@@ -174,9 +176,9 @@ These commands manage `models.json`, which every project shares. Changes apply a
 2. A name for the provider. rho suggests one from the URL's host.
 3. The models to add, picked from a numbered list.
 4. Which of them support thinking.
-5. Which model Pi starts with. rho puts it first in the file.
+5. Which model Pi starts with, if there is more than one. rho puts it first in the file.
 
-It then shows the settings for each model. Press Enter to save them, or edit them first. rho suggests:
+It then shows the settings for each model. Press Enter to save them, or type a model's number to change them first. rho suggests:
 
 | Setting | Suggestion |
 | --- | --- |
@@ -185,8 +187,11 @@ It then shows the settings for each model. Press Enter to save them, or edit the
 | Maximum output tokens | 32,000, or a quarter of the context window if that is smaller |
 
 - For a server on this machine, type its `localhost` address. rho saves it as `host.docker.internal`, which is how the sandbox reaches it.
+- If there is nothing at the URL, rho tries it with `/v1` at the end, and saves the one that worked.
+- rho refuses a URL with a username, password or query, because it doesn't store credentials. It doesn't follow redirects.
 - If the URL is in the file already, rho adds to that provider and doesn't ask for a name.
-- rho never changes the settings of a model that is in the file already. To change or remove one, edit the file.
+- Run it again to change the model that Pi starts with. If the file has several models, press Enter to add none.
+- rho never changes the settings of a model that is in the file already. To change them, edit the file, or remove the model and add it again.
 - Sampling and `compat` options aren't detected. Add them by hand if the server needs them.
 - rho doesn't ask for an API key, and stops if the server requires one. It writes a placeholder, because Pi hides models without a key.
 - Nothing is saved if the server can't be reached, or if the user cancels.
@@ -194,6 +199,16 @@ It then shows the settings for each model. Press Enter to save them, or edit the
 ### Listing models
 
 `rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers, and shows the ones that aren't in the file yet. If a server can't be reached, rho says so and still lists its models from the file.
+
+### Removing a model
+
+`rho model remove` asks first, and never contacts a server.
+
+- Without an ID, it shows a list to choose from, and needs a terminal.
+- If several providers have the ID, rho asks which one. `<provider>/<id>` names one directly.
+- Removing a provider's last model also removes the provider and its settings.
+- If Pi started with the removed model, it starts with the next one in the file.
+- Existing sandboxes can still reach a removed provider's address until `rho sandbox reset`.
 
 ## Machine
 

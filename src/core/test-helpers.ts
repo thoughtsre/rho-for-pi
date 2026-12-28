@@ -6,6 +6,8 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
@@ -36,6 +38,22 @@ export function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...user, ...args], {
     encoding: "utf8",
   });
+}
+
+/** Starts a server on this machine. Resolves to its port. */
+export async function startServer(
+  answer: RequestListener,
+): Promise<{ port: number; close: () => void }> {
+  const server = createServer(answer);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    port,
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
 }
 
 /** Records each call instead of running `sbx`. */

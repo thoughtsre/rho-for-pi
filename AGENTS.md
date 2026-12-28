@@ -15,8 +15,9 @@ These commands are built:
 - `rho resume [session]` continues an earlier session of the current workspace, and `rho sessions` lists them.
 - `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID.
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's.
+- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. The user can also edit that file by hand.
 
-The user creates `~/.config/rho/models.json` by hand. The other commands in [cli.md](docs/specs/cli.md) aren't built yet.
+`rho doctor` in [cli.md](docs/specs/cli.md) isn't built yet.
 
 ## Documentation structure
 

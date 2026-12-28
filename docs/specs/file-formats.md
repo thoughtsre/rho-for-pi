@@ -4,7 +4,7 @@ Storing data as JSON is settled. All of the files below are in use. rho's own fo
 
 ## Models: `models.json`
 
-This is Pi's own format. The user creates it, and rho copies it into each sandbox at launch.
+This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and the user can edit it by hand. rho copies it into each sandbox at launch.
 
 ```json
 {

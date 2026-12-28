@@ -27,10 +27,17 @@ export async function readJson(file: string): Promise<unknown> {
   }
 }
 
-/** Replaces the file in one step, so an interruption can't leave half of it. */
-export async function writeJson(file: string, data: unknown): Promise<void> {
+/**
+ * Replaces the file in one step, so an interruption can't leave half of it.
+ * `mode` sets the new file's permissions.
+ */
+export async function writeJson(
+  file: string,
+  data: unknown,
+  mode = 0o666,
+): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(data, null, 2)}\n`);
+  await writeFile(temporary, `${JSON.stringify(data, null, 2)}\n`, { mode });
   await rename(temporary, file);
 }

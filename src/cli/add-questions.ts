@@ -129,7 +129,8 @@ function parsePath(text: string): string {
     : path;
 }
 
-function answered<T>(answer: T | undefined): T {
+/** Stop if the user cancelled the question. */
+export function answered<T>(answer: T | undefined): T {
   if (answer === undefined) {
     throw new UserError("Cancelled, so nothing was added.");
   }

@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import type { ApplyMode } from "../core/apply.ts";
 import { isPackage, type Resource } from "../core/library.ts";
+import type { ModelRef } from "../core/models.ts";
 import type { Profile } from "../core/profile.ts";
 import type { Project } from "../core/project.ts";
 import type { Session } from "../core/sessions.ts";
@@ -45,6 +46,24 @@ export function pick<T>(items: T[], text: string): T | undefined {
   return /^\d+$/.test(text) ? items[Number(text) - 1] : undefined;
 }
 
+/**
+ * The items that a number or range names, such as `3` or `1-3`. Empty if they
+ * aren't all on the list, and undefined if the word is neither.
+ */
+export function pickRange<T>(items: T[], word: string): T[] | undefined {
+  const range = /^(\d+)(?:-(\d+))?$/.exec(word);
+  if (!range) return undefined;
+  const from = Number(range[1]);
+  const to = Number(range[2] ?? from);
+  if (from < 1 || to > items.length) return [];
+  return items.slice(from - 1, to);
+}
+
+/** Split an answer such as `1-3, 5` at its spaces and commas. */
+export function splitWords(text: string): string[] {
+  return text.split(/[\s,]+/).filter(Boolean);
+}
+
 /** Ask for a project by number. Resolves to undefined if the user cancels. */
 export async function chooseProject(
   projects: Project[],
@@ -71,6 +90,28 @@ export async function chooseSession(
   return ask(terminal, `Session (1-${sessions.length}): `, (text) =>
     pick(sessions, text),
   );
+}
+
+/** Ask for a model by number. Resolves to undefined if the user cancels. */
+export async function chooseModel(
+  models: ModelRef[],
+  terminal: Terminal,
+): Promise<ModelRef | undefined> {
+  listModels(models, terminal);
+  return ask(terminal, `Model (1-${models.length}): `, (text) =>
+    pick(models, text),
+  );
+}
+
+export function listModels(models: ModelRef[], { output }: Terminal): void {
+  models.forEach(({ id, provider }, i) => {
+    output.write(`${number(i)}  ${id}  (${provider})\n`);
+  });
+}
+
+/** What to call a model when its provider matters. */
+export function modelTitle({ id, provider }: ModelRef): string {
+  return `${id} (${provider})`;
 }
 
 /** What to call a session in a list. */
@@ -156,8 +197,7 @@ export async function chooseResources(
       output.write(`${problem}\n`);
       return undefined;
     }
-    const words = text.split(/[\s,]+/).filter(Boolean);
-    const changes = words.map((word) => {
+    const changes = splitWords(text).map((word) => {
       const remove = word.startsWith("-");
       const items = matching(resources, remove ? word.slice(1) : word);
       return { word, remove, items };
@@ -180,12 +220,10 @@ export async function chooseResources(
 }
 
 function matching(resources: Resource[], word: string): Resource[] {
-  const range = /^(\d+)(?:-(\d+))?$/.exec(word);
-  if (!range) return resources.filter(({ useCase }) => useCase === word);
-  const from = Number(range[1]);
-  const to = Number(range[2] ?? from);
-  if (from < 1 || to > resources.length) return [];
-  return resources.slice(from - 1, to);
+  return (
+    pickRange(resources, word) ??
+    resources.filter(({ useCase }) => useCase === word)
+  );
 }
 
 function resourceList(resources: Resource[], chosen: Set<Resource>): string {

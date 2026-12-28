@@ -1,8 +1,10 @@
 import { Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
 import type { InitOptions } from "../core/init.ts";
+import { storagePaths } from "../core/paths.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import { addModelCommand } from "./model-command.ts";
 import { addProfileCommand } from "./profile-command.ts";
 import { addProjectCommand, type ProjectActions } from "./project-command.ts";
 import { addResourceCommand } from "./resource-command.ts";
@@ -124,5 +126,6 @@ export function createProgram(
   addSandboxCommand(program, context);
   addResourceCommand(program, libraryDir, cwd, ui);
   addProfileCommand(program, libraryDir, ui);
+  addModelCommand(program, storagePaths(context.home).modelsFile, ui);
   return program;
 }
