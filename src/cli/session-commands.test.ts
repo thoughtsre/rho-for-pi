@@ -1,7 +1,7 @@
-import { PassThrough } from "node:stream";
 import { Command } from "commander";
 import { expect, test } from "vitest";
 import type { Session } from "../core/sessions.ts";
+import { type Answer, fakeUi } from "./fake-prompts.ts";
 import { addSessionCommands } from "./session-commands.ts";
 
 const sessions: Session[] = [
@@ -10,13 +10,9 @@ const sessions: Session[] = [
   { id: "id-3", modified: new Date(2026, 0, 1, 0, 0) },
 ];
 
-/** Runs a command. `typed` stands for a terminal, and ends with Ctrl+D. */
-async function run(command: string, typed?: string, found = sessions) {
-  const lines: string[] = [];
+async function run(command: string, answers?: Answer[], found = sessions) {
+  const { ui, asked, printed, busy } = fakeUi(answers);
   const calls: string[] = [];
-  const input = new PassThrough();
-  const output = new PassThrough({ encoding: "utf8" });
-  input.end(typed);
   const program = new Command();
   const actions = {
     listSessions: async () => {
@@ -27,24 +23,22 @@ async function run(command: string, typed?: string, found = sessions) {
       calls.push(`resume ${id}`);
     },
   };
-  addSessionCommands(program, actions, {
-    print: (line) => lines.push(line),
-    notify: () => {},
-    terminal: typed === undefined ? undefined : { input, output },
-  });
+  addSessionCommands(program, actions, ui);
   const done = program.parseAsync(command.split(" "), { from: "user" });
   const error = await done.then(
     () => undefined,
     (error: Error) => error.message,
   );
-  return { out: lines.join("\n"), shown: output.read() ?? "", calls, error };
+  return { out: printed.join("\n"), asked, calls, error, busy };
 }
 
 test("resume lists the sessions and opens the chosen one", async () => {
-  const { shown, calls } = await run("resume", "4\n2\n");
-  expect(shown).toContain(
-    "  1  2026-01-31 09:05  Fix login\n  2  2026-01-02 13:00  hello\n  3  2026-01-01 00:00  (no messages)\n",
-  );
+  const { asked, calls } = await run("resume", ["2026-01-02 13:00"]);
+  expect(asked[0]?.choices).toEqual([
+    "2026-01-31 09:05  Fix login",
+    "2026-01-02 13:00  hello",
+    "2026-01-01 00:00  (no messages)",
+  ]);
   expect(calls).toEqual(["list", "resume id-2"]);
 });
 
@@ -57,11 +51,11 @@ test("resume opens nothing if it can't ask or the user cancels", async () => {
     calls: [],
     error: expect.stringContaining("rho sessions"),
   });
-  expect(await run("resume", "")).toMatchObject({
+  expect(await run("resume", [])).toMatchObject({
     calls: ["list"],
     error: "No session was chosen.",
   });
-  expect(await run("resume", "1\n", [])).toMatchObject({
+  expect(await run("resume", ["Fix login"], [])).toMatchObject({
     calls: ["list"],
     error: expect.stringContaining("no sessions"),
   });
@@ -81,4 +75,10 @@ test("sessions prints full IDs, and JSON on request", async () => {
   });
   expect((await run("sessions", undefined, [])).out).toContain("no sessions");
   expect((await run("sessions --json", undefined, [])).out).toBe("[]");
+});
+
+test("shows progress while it lists sessions, except with --json", async () => {
+  expect((await run("sessions")).busy).toEqual(["Looking for sessions"]);
+  expect((await run("resume", [])).busy).toEqual(["Looking for sessions"]);
+  expect((await run("sessions --json")).busy).toEqual([]);
 });

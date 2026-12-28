@@ -119,6 +119,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.
 - `src/core` can't import from `src/cli` or use `console`. Biome enforces both.
+- Only `src/cli/prompts.ts` imports Clack. Commands ask through its `Prompts` interface, which tests replace with `fake-prompts.ts`.
 - Use `.ts` extensions in relative imports, so that Node can run the source directly.
 - Put tests next to the code, as `<name>.test.ts`.
 

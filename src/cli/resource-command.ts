@@ -9,6 +9,7 @@ import {
 } from "../core/library.ts";
 import { assertUnused } from "../core/profile.ts";
 import { askWhatToAdd } from "./add-questions.ts";
+import { resourceDetail, rows } from "./choose.ts";
 import { confirmer, titledTable, type Ui } from "./ui.ts";
 
 /** Add `rho resource`, which manages the library. */
@@ -42,7 +43,7 @@ export function addResourceCommand(
         const chosen =
           sources.length > 0
             ? { sources, useCase: options.useCase, type: options.type }
-            : await askWhatToAdd(libraryDir, cwd, options, ui.terminal);
+            : await askWhatToAdd(libraryDir, cwd, options, ui.prompts);
         const result = await addResources({
           libraryDir,
           cwd,
@@ -75,7 +76,7 @@ export function addResourceCommand(
       if (resources.length === 0) {
         ui.print('The library is empty. Add to it with "rho resource add".');
       }
-      const rows = resources.map((item) => [item.id, detail(item)]);
+      const rows = resources.map((item) => [item.id, resourceDetail(item)]);
       for (const line of titledTable(["RESOURCE", "DETAILS"], rows)) {
         ui.print(line);
       }
@@ -87,30 +88,49 @@ export function addResourceCommand(
       "remove a resource from the library. Projects keep their copies.",
     )
     .argument(
-      "<resource>",
-      "its name in the list, such as coding/skills/commit",
+      "[resource]",
+      "its name, such as coding/skills/commit. Without one, rho shows a list.",
     )
     .option("-y, --yes", "don't ask first")
-    .action(async (id: string, options: { yes?: true }) => {
-      const found = (await readLibrary(libraryDir)).find(
-        (item) => item.id === id,
-      );
-      if (!found) {
-        throw new UserError(
-          `There is no resource "${id}". Run "rho resource list" to see them.`,
-        );
-      }
+    .action(async (name: string | undefined, options: { yes?: true }) => {
+      const found = await selectResource(await readLibrary(libraryDir), name);
+      const { id } = found;
       await assertUnused(libraryDir, found);
       const confirm = confirmer(ui, options.yes);
       if (!(await confirm(`Remove ${id} from the library?`))) return;
       await removeResource(libraryDir, found);
       ui.print(`Removed ${id}`);
     });
-}
 
-function detail(item: Resource): string {
-  if (isPackage(item)) return item.version;
-  return item.scope === "repo" ? "repo-level" : "";
+  /** Find a resource by its name, or ask for one. */
+  async function selectResource(
+    library: Resource[],
+    name: string | undefined,
+  ): Promise<Resource> {
+    if (name !== undefined) {
+      const found = library.find(({ id }) => id === name);
+      if (found) return found;
+      throw new UserError(
+        `There is no resource "${name}". Run "rho resource list" to see them.`,
+      );
+    }
+    if (!ui.prompts) {
+      throw new UserError(
+        'Say which resource to remove. Run "rho resource list" to see them.',
+      );
+    }
+    if (library.length === 0) {
+      throw new UserError(
+        "The library is empty, so there is nothing to remove.",
+      );
+    }
+    const chosen = await ui.prompts.select({
+      message: "Which resource do you want to remove?",
+      choices: rows(library, (item) => [item.id, resourceDetail(item)]),
+    });
+    if (!chosen) throw new UserError("No resource was chosen.");
+    return chosen;
+  }
 }
 
 function toJson(item: Resource) {

@@ -1,17 +1,20 @@
 import { Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
 import type { InitOptions } from "../core/init.ts";
+import { NoProjectError } from "../core/launch.ts";
 import { storagePaths } from "../core/paths.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import { chooseProject, initQuestions } from "./choose.ts";
 import { addDoctorCommand, type DoctorActions } from "./doctor-command.ts";
 import { addModelCommand } from "./model-command.ts";
 import { addProfileCommand } from "./profile-command.ts";
 import { addProjectCommand, type ProjectActions } from "./project-command.ts";
+import type { Prompts } from "./prompts.ts";
 import { addResourceCommand } from "./resource-command.ts";
 import { addSandboxCommand } from "./sandbox-command.ts";
 import { addSessionCommands, type SessionActions } from "./session-commands.ts";
-import { confirmer, initQuestions, type Ui } from "./ui.ts";
+import { confirmer, type Ui } from "./ui.ts";
 
 export type InitChoices = Pick<
   InitOptions,
@@ -22,8 +25,6 @@ export interface Actions extends SessionActions, ProjectActions, DoctorActions {
   init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
   launch: (piArgs: string[], projectId?: string) => Promise<void>;
-  /** Resolves to undefined if the user cancels. */
-  chooseProject: (projects: Project[]) => Promise<Project | undefined>;
 }
 
 export interface Context {
@@ -91,6 +92,14 @@ export function createProgram(
         }),
     );
 
+  const launchable = async () =>
+    (await actions.listProjects()).filter((project) => project.folderExists);
+  const launchOneOf = async (projects: Project[], prompts: Prompts) => {
+    const chosen = await chooseProject(projects, prompts);
+    if (!chosen) throw new UserError("No project was chosen.");
+    return actions.launch(piArgs, chosen.id);
+  };
+
   program
     .command("launch")
     .description("run Pi in a project's sandbox")
@@ -103,21 +112,35 @@ export function createProgram(
         options: { interactive?: true },
         command: Command,
       ) => {
-        if (!options.interactive) return actions.launch(piArgs, id);
+        const { prompts } = ui;
+        if (!options.interactive) {
+          try {
+            return await actions.launch(piArgs, id);
+          } catch (error) {
+            if (!(error instanceof NoProjectError) || !prompts) throw error;
+            const projects = await launchable();
+            if (projects.length === 0) throw error;
+            prompts.say(
+              'This isn\'t a rho project. Choose another, or press Esc and run "rho init".',
+            );
+            return launchOneOf(projects, prompts);
+          }
+        }
         if (id) {
           command.error("error: use either a project ID or --interactive");
         }
-        const projects = (await actions.listProjects()).filter(
-          (project) => project.folderExists,
-        );
+        const projects = await launchable();
         if (projects.length === 0) {
           throw new UserError(
             'There are no projects to choose from. Run "rho init" in a folder to add one.',
           );
         }
-        const chosen = await actions.chooseProject(projects);
-        if (!chosen) throw new UserError("No project was chosen.");
-        return actions.launch(piArgs, chosen.id);
+        if (!prompts) {
+          throw new UserError(
+            "--interactive needs a terminal. Give a project ID instead.",
+          );
+        }
+        return launchOneOf(projects, prompts);
       },
     );
 

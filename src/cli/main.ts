@@ -10,9 +10,10 @@ import { storagePaths } from "../core/paths.ts";
 import { listProjects } from "../core/project.ts";
 import { sbx } from "../core/sbx.ts";
 import { listSessions, resume } from "../core/sessions.ts";
-import { chooseProject } from "./choose.ts";
+import { chooseCommand } from "./menu.ts";
 import { type Actions, createProgram, splitArgs } from "./program.ts";
-import type { Ui } from "./ui.ts";
+import { clackPrompts } from "./prompts.ts";
+import { printOver, spin, type Ui } from "./ui.ts";
 
 const packageFile = new URL("../../package.json", import.meta.url);
 const { version, engines } = JSON.parse(readFileSync(packageFile, "utf8")) as {
@@ -24,13 +25,17 @@ const args = splitArgs(process.argv.slice(2));
 const home = homedir();
 const cwd = process.cwd();
 const { libraryDir, projectsDir } = storagePaths(home);
+// Questions and progress go to stderr, so that they don't mix with results.
+const { stdin, stderr } = process;
 const ui: Ui = {
   print: (line) => console.log(line),
-  notify: (line) => console.error(line),
-  // Questions go to stderr, so that they don't mix with results.
-  terminal: process.stdin.isTTY
-    ? { input: process.stdin, output: process.stderr }
-    : undefined,
+  notify: (line) => printOver(stderr, line),
+  busy: (message, work) =>
+    stderr.isTTY ? spin(stderr, message, work) : work(),
+  prompts:
+    stdin.isTTY && stderr.isTTY
+      ? clackPrompts({ input: stdin, output: stderr })
+      : undefined,
 };
 const context = { cwd, home, sandboxes: sbx, notify: ui.notify };
 const actions: Actions = {
@@ -39,14 +44,6 @@ const actions: Actions = {
   },
   async launch(piArgs, projectId) {
     process.exitCode = await launch({ ...context, piArgs, projectId });
-  },
-  async chooseProject(projects) {
-    if (!ui.terminal) {
-      throw new UserError(
-        "--interactive needs a terminal. Give a project ID instead.",
-      );
-    }
-    return chooseProject(projects, ui.terminal);
   },
   listProjects: () => listProjects(projectsDir),
   listSessions: () => listSessions(context),
@@ -69,9 +66,14 @@ const program = createProgram(version, args.pi, actions, {
 });
 
 try {
-  await program.parseAsync(args.own, { from: "user" });
+  const own =
+    process.argv.length === 2 && ui.prompts
+      ? await chooseCommand(program, ui.prompts)
+      : args.own;
+  if (own) await program.parseAsync(own, { from: "user" });
 } catch (error) {
   if (!(error instanceof UserError)) throw error;
   console.error(`error: ${error.message}`);
-  process.exitCode = 1;
+  // Don't wait for a request to a server that the user stopped waiting for.
+  process.exit(1);
 }

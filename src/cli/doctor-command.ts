@@ -21,7 +21,9 @@ export function addDoctorCommand(
     .description("check that Pi would be able to use its model")
     .option("--json", "print JSON")
     .action(async ({ json }: { json?: true }) => {
-      const checks = await actions.doctor();
+      const checks = json
+        ? await actions.doctor()
+        : await ui.busy("Checking", actions.doctor);
       if (json) {
         ui.print(JSON.stringify(checks, null, 2));
       } else {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { sandboxName } from "../core/names.ts";
 import { fakeSandboxes, git, tempHome, write } from "../core/test-helpers.ts";
+import { fakeUi } from "./fake-prompts.ts";
 import { type Actions, createProgram } from "./program.ts";
 
 let home: string;
@@ -34,20 +35,16 @@ afterEach(() => rmSync(home, { recursive: true }));
 
 /** Runs a command in the project's folder, without a terminal. */
 async function rho(...args: string[]): Promise<string> {
-  const lines: string[] = [];
+  const { ui, printed, notified } = fakeUi();
   const program = createProgram("1.2.3", [], {} as Actions, {
     libraryDir: join(home, ".config/rho/library"),
     cwd: repo,
     home,
     sandboxes: fake.sandboxes,
-    ui: {
-      print: (line) => lines.push(line),
-      notify: (line) => lines.push(line),
-      terminal: undefined,
-    },
+    ui,
   });
   await program.parseAsync(["project", ...args], { from: "user" });
-  return lines.join("\n");
+  return [...printed, ...notified].join("\n");
 }
 
 function addSandbox(running: boolean): string {

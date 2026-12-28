@@ -1,4 +1,8 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": ["src/**/*.test.ts", "src/core/test-helpers.ts"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/core/test-helpers.ts",
+    "src/cli/fake-prompts.ts"
+  ]
 }

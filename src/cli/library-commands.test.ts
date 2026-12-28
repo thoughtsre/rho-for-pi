@@ -1,6 +1,5 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   fakeSandboxes,
@@ -9,6 +8,7 @@ import {
   write,
   writeUseCase,
 } from "../core/test-helpers.ts";
+import { type Answer, ENTER, fakeUi } from "./fake-prompts.ts";
 import { type Actions, createProgram } from "./program.ts";
 
 let home: string;
@@ -22,29 +22,21 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true }));
 
-/** Runs a command. `typed` stands for a terminal, and ends with Ctrl+D. */
-async function rho(command: string, typed?: string) {
-  const lines: string[] = [];
-  let shown = "";
-  const input = new PassThrough();
-  const output = new PassThrough();
-  output.on("data", (chunk) => {
-    shown += chunk;
-  });
-  input.end(typed);
+/** Runs a command. Without any answers, there is no terminal. */
+async function rho(command: string, ...answers: Answer[]) {
+  return run(command, answers.length > 0 ? answers : undefined);
+}
+async function run(command: string, answers: Answer[] | undefined) {
+  const { ui, asked, said, printed, notified } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
     libraryDir,
     cwd: home,
     home,
     sandboxes: fakeSandboxes().sandboxes,
-    ui: {
-      print: (line) => lines.push(line),
-      notify: (line) => lines.push(line),
-      terminal: typed === undefined ? undefined : { input, output },
-    },
+    ui,
   });
   await program.parseAsync(command.split(" "), { from: "user" });
-  return { out: lines.join("\n"), shown };
+  return { out: [...notified, ...printed].join("\n"), asked, said };
 }
 const profile = (name: string) =>
   JSON.parse(readFileSync(profilePath(name), "utf8"));
@@ -52,6 +44,11 @@ const profilePath = (name: string) =>
   join(libraryDir, "profiles", `${name}.json`);
 const picks = (name: string) =>
   profile(name).resources.map((item: { resource: string }) => item.resource);
+
+const COMMIT_AND_PACKAGE = [
+  "skills/commit",
+  "packages/@tintinweb/pi-subagents",
+];
 
 test("adds, lists and removes resources", async () => {
   const added = await rho("resource add coding shared");
@@ -83,13 +80,13 @@ test("adds, lists and removes resources", async () => {
     scope: "user",
   });
 
-  await rho("resource remove coding/skills/commit", "n\n");
+  await rho("resource remove coding/skills/commit", false);
   expect((await rho("resource list")).out).toContain("coding/skills/commit");
   await expect(rho("resource remove coding/skills/commit")).rejects.toThrow(
     "--yes",
   );
   await rho("resource remove coding/skills/commit -y");
-  await rho("resource remove coding/packages/@tintinweb/pi-subagents", "y\n");
+  await rho("resource remove coding/packages/@tintinweb/pi-subagents", true);
   const left = (await rho("resource list")).out;
   expect(left).not.toContain("coding/skills/commit");
   expect(left).not.toContain("pi-subagents");
@@ -101,15 +98,27 @@ test("says how to start when there is nothing yet", async () => {
   expect((await rho("resource list --json")).out).toBe("[]");
   expect((await rho("profile list")).out).toContain("rho profile create");
   expect((await rho("profile list --json")).out).toBe("[]");
-  await expect(rho("profile create coding", "\n")).rejects.toThrow("empty");
+  await expect(rho("profile create coding", ENTER)).rejects.toThrow("empty");
 });
 
-test("creates a profile from picked numbers, ranges and use-cases", async () => {
+test("creates a profile from picked resources and use-cases", async () => {
   await rho("resource add coding shared");
-  const { out, shown } = await rho("profile create mine", "1-2, 7 shared\n\n");
-  expect(shown).toContain("  1 [ ] skills/commit\n");
-  expect(shown).toContain("  2 [x] skills/init-workflows  (repo-level)\n");
-  expect(shown).toContain("shared\n  8 [x] skills/think\n");
+  const { out, asked } = await rho("profile create mine", [
+    ...COMMIT_AND_PACKAGE,
+    "skills/init-workflows",
+    "shared",
+  ]);
+  expect(asked[0]?.choices).toEqual([
+    "skills/commit",
+    "skills/init-workflows  (repo-level)",
+    "prompts/sprint.md",
+    "agents/triage.md  (repo-level)",
+    "workflows/sprint.js",
+    "bin/test-slot",
+    "packages/@tintinweb/pi-subagents  (0.27.0)",
+    "skills/think",
+  ]);
+  expect(asked[0]?.initial).toEqual([]);
   expect(out).toContain("Saved profile mine: 4 resources");
   expect(profile("mine")).toEqual({
     schemaVersion: 1,
@@ -123,30 +132,56 @@ test("creates a profile from picked numbers, ranges and use-cases", async () => 
     settings: {},
   });
   expect(git(libraryDir, "status", "--porcelain")).toBe("");
-  await expect(rho("profile create mine", "1\n\n")).rejects.toThrow("exists");
+  await expect(rho("profile create mine", ["coding"])).rejects.toThrow(
+    "exists",
+  );
 });
 
-test("saves nothing without a pick, a terminal or a final Enter", async () => {
+test("asks for a new profile's name, until it is a good one", async () => {
+  await expect(run("profile create", [])).rejects.toThrow("library is empty");
   await rho("resource add coding");
-  const nothing = rho("profile create mine", "\n99\n6-9\nnope\n0\n");
-  await expect(nothing).rejects.toThrow("nothing was saved");
-  await expect(rho("profile create mine", "1\n")).rejects.toThrow("Cancelled");
+  await rho("profile create mine", ["coding"]);
+  const { said } = await rho("profile create", "../x", "mine", "other", [
+    "coding",
+  ]);
+  expect(said).toEqual([
+    expect.stringContaining("can't be"),
+    expect.stringContaining("already exists"),
+  ]);
+  expect(picks("other")).toEqual(picks("mine"));
+  await expect(run("profile create", [])).rejects.toThrow("nothing was saved");
+});
+
+test("saves nothing if cancelled, or without a terminal", async () => {
+  await rho("resource add coding");
+  await expect(run("profile create mine", [])).rejects.toThrow("Cancelled");
   await expect(rho("profile create mine")).rejects.toThrow("terminal");
-  await expect(rho("profile create ../x", "1\n\n")).rejects.toThrow("can't be");
+  await expect(rho("profile create")).rejects.toThrow("terminal");
+  await expect(rho("profile create ../x", ["coding"])).rejects.toThrow(
+    "can't be",
+  );
   expect((await rho("profile list --json")).out).toBe("[]");
 });
 
-test("asks again when two picks have the same name", async () => {
+test("asks again when two picks have the same name, and keeps them", async () => {
   write(home, "other/skills/Commit/SKILL.md");
   await rho("resource add coding other");
-  const { shown } = await rho("profile create mine", "1 other\n\n-other\n\n");
-  expect(shown).toContain("have the same name. Pick one.");
+  const { asked, said } = await rho(
+    "profile create mine",
+    ["skills/commit", "other"],
+    ["skills/commit"],
+  );
+  expect(said).toEqual([
+    expect.stringContaining("have the same name. Pick one."),
+  ]);
+  expect(asked[1]?.initial).toEqual(["skills/commit", "skills/Commit"]);
   expect(picks("mine")).toEqual(["coding/skills/commit"]);
 });
 
 test("edit marks the current picks, and keeps settings and scopes", async () => {
   await rho("resource add coding shared");
-  await rho("profile create mine", "1-3\n\n");
+  const three = ["skills/commit", "skills/init-workflows", "prompts/sprint.md"];
+  await rho("profile create mine", three);
   const edited = {
     ...profile("mine"),
     packages: ["npm:by-hand@1.0.0"],
@@ -155,8 +190,12 @@ test("edit marks the current picks, and keeps settings and scopes", async () => 
   edited.resources[0].scope = "repo";
   writeFileSync(profilePath("mine"), JSON.stringify(edited));
 
-  const { shown } = await rho("profile edit mine", "-2-3 shared\n\n");
-  expect(shown).toContain("  1 [x] skills/commit\n");
+  const { asked } = await rho("profile edit mine", ["skills/commit", "shared"]);
+  expect(asked[0]?.initial).toEqual([
+    "skills/commit",
+    "skills/init-workflows  (repo-level)",
+    "prompts/sprint.md",
+  ]);
   expect(profile("mine")).toEqual({
     ...edited,
     resources: [
@@ -168,7 +207,7 @@ test("edit marks the current picks, and keeps settings and scopes", async () => 
 
 test("edit takes a package's new version, and drops missing resources", async () => {
   await rho("resource add coding");
-  await rho("profile create mine", "coding\n\n");
+  await rho("profile create mine", ["coding"]);
   await rho(
     "resource add npm:@tintinweb/pi-subagents@0.28.0 --use-case coding -y",
   );
@@ -178,7 +217,7 @@ test("edit takes a package's new version, and drops missing resources", async ()
   expect((await rho("profile show mine")).out).toMatch(
     /coding\/skills\/commit +user-level, not in the library/,
   );
-  const { out } = await rho("profile edit mine", "\n");
+  const { out } = await rho("profile edit mine", ENTER);
   expect(out).toContain("Dropped coding/skills/commit");
   expect(out).toContain("changed from 0.27.0 to 0.28.0");
   expect(profile("mine").packages).toEqual([
@@ -189,14 +228,14 @@ test("edit takes a package's new version, and drops missing resources", async ()
 
 test("a resource can't be removed while a profile uses it", async () => {
   await rho("resource add coding");
-  await rho("profile create mine", "1 7\n\n");
+  await rho("profile create mine", COMMIT_AND_PACKAGE);
   for (const id of ["skills/commit", "packages/@tintinweb/pi-subagents"]) {
     await expect(rho(`resource remove coding/${id} -y`)).rejects.toThrow(
       "still used by: mine",
     );
   }
   await rho("resource remove coding/prompts/sprint.md -y");
-  await rho("profile remove mine", "y\n");
+  await rho("profile remove mine", true);
   await rho("resource remove coding/skills/commit -y");
   await expect(rho("profile show mine")).rejects.toThrow("no profile");
   await expect(rho("profile remove ../../models -y")).rejects.toThrow(
@@ -206,7 +245,7 @@ test("a resource can't be removed while a profile uses it", async () => {
 
 test("shows a profile, as text and JSON", async () => {
   await rho("resource add coding");
-  await rho("profile create mine", "1 7\n\n");
+  await rho("profile create mine", COMMIT_AND_PACKAGE);
   expect((await rho("profile list")).out).toBe(
     "PROFILE  RESOURCES\nmine     2",
   );
@@ -220,4 +259,47 @@ test("shows a profile, as text and JSON", async () => {
     packages: ["npm:@tintinweb/pi-subagents@0.27.0"],
     settings: {},
   });
+});
+
+test("lists the profiles when a name is missing", async () => {
+  await expect(run("profile edit", [])).rejects.toThrow("no profiles yet");
+  await rho("resource add coding");
+  await rho("profile create a", ["coding"]);
+  await rho("profile create b", ["coding"]);
+
+  const { asked, out } = await rho("profile show", "b");
+  expect(asked[0]?.choices).toEqual(["a", "b"]);
+  expect(out).toContain(`File: ${profilePath("b")}`);
+  await rho("profile edit", "b", ["skills/commit"]);
+  expect(picks("b")).toEqual(["coding/skills/commit"]);
+  await rho("profile remove", "a", true);
+  expect((await rho("profile list")).out).toBe(
+    "PROFILE  RESOURCES\nb        1",
+  );
+
+  for (const command of ["edit", "show", "remove"]) {
+    await expect(run(`profile ${command}`, [])).rejects.toThrow(
+      "No profile was chosen",
+    );
+    await expect(rho(`profile ${command}`)).rejects.toThrow("rho profile list");
+  }
+});
+
+test("lists the resources when a name is missing", async () => {
+  await expect(run("resource remove", [])).rejects.toThrow("library is empty");
+  await rho("resource add coding");
+  const { asked, out } = await rho(
+    "resource remove",
+    "coding/skills/commit",
+    true,
+  );
+  expect(asked[0]?.choices).toHaveLength(7);
+  expect(asked[1]?.message).toBe(
+    "Remove coding/skills/commit from the library?",
+  );
+  expect(out).toBe("Removed coding/skills/commit");
+  await expect(run("resource remove", [])).rejects.toThrow(
+    "No resource was chosen",
+  );
+  await expect(rho("resource remove -y")).rejects.toThrow("rho resource list");
 });

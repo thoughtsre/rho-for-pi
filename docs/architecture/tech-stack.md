@@ -18,5 +18,6 @@ What to install, and the versions checked, are in the [requirements](../setup/re
 | Tests | Vitest |
 | Linting and formatting | Biome |
 | CLI argument parsing | Commander |
+| CLI questions | Clack (`@clack/prompts`) |
 
 The order of the CLI and the desktop app is covered in [ADR-002](../decisions/002-typescript-cli-before-tauri.md). The sandbox is covered in [ADR-003](../decisions/003-sbx-as-the-sandbox.md).

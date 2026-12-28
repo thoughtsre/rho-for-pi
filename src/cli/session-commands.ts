@@ -11,6 +11,8 @@ export interface SessionActions {
   resume: (sessionId: string) => Promise<void>;
 }
 
+const LISTING = "Looking for sessions";
+
 /** Add `rho resume` and `rho sessions`. */
 export function addSessionCommands(
   program: Command,
@@ -22,21 +24,22 @@ export function addSessionCommands(
     .description("continue an earlier session of the current workspace")
     .argument(
       "[session]",
-      "its ID, or the start of it. Without one, rho lists the latest.",
+      "its ID, or the start of it. Without one, rho shows a list.",
     )
     .action(async (id: string | undefined) => {
       if (id !== undefined) return actions.resume(id);
       // Check this first, because listing can start the sandbox.
-      if (!ui.terminal) {
+      const { prompts } = ui;
+      if (!prompts) {
         throw new UserError(
           'Choosing a session needs a terminal. Give an ID from "rho sessions" instead.',
         );
       }
-      const sessions = await actions.listSessions();
+      const sessions = await ui.busy(LISTING, actions.listSessions);
       if (sessions.length === 0) {
         throw new UserError("This workspace has no sessions to resume.");
       }
-      const chosen = await chooseSession(sessions, ui.terminal);
+      const chosen = await chooseSession(sessions, prompts);
       if (!chosen) throw new UserError("No session was chosen.");
       return actions.resume(chosen.id);
     });
@@ -46,7 +49,9 @@ export function addSessionCommands(
     .description("list the current workspace's latest sessions")
     .option("--json", "print JSON")
     .action(async ({ json }: { json?: true }) => {
-      const sessions = await actions.listSessions();
+      const sessions = json
+        ? await actions.listSessions()
+        : await ui.busy(LISTING, actions.listSessions);
       if (json) {
         ui.print(JSON.stringify(sessions, null, 2));
         return;

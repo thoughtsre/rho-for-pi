@@ -8,7 +8,7 @@ rho is distributed through [GitHub releases](https://github.com/thoughtsre/rho-f
 curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.sh | sh
 ```
 
-`install.sh` downloads the latest release, checks its checksum, and installs it with `npm install --global`. npm also downloads Commander, rho's only dependency.
+`install.sh` downloads the latest release, checks its checksum, and installs it with `npm install --global`. The package contains its dependencies, in the versions from `package-lock.json`, so npm downloads nothing else.
 
 - Run it again to update. rho doesn't update itself.
 - To install a certain release, put its version before `sh`, such as `RHO_VERSION=0.1.0 sh`.

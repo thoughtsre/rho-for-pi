@@ -35,8 +35,9 @@ Linux isn't supported yet. For later, Docker supports `sbx` on Ubuntu 24.04 or n
 | Vitest | Tests | Settled |
 | Biome | Linting and formatting | Settled |
 | Commander | CLI argument parsing | Settled |
+| Clack | CLI questions | Settled |
 
-npm comes with Node. TypeScript, Vitest, Biome and Commander are project dependencies, so `npm ci` installs them.
+npm comes with Node. TypeScript, Vitest, Biome, Commander and Clack are project dependencies, so `npm ci` installs them.
 
 Install and select the Node version in `.nvmrc`:
 
@@ -59,6 +60,7 @@ The repo's `.npmrc` sets these for direct and indirect dependencies:
 - Commit `package-lock.json`. It pins the indirect dependencies.
 - Use `npm ci` to install from the lockfile. Use `npm install` only to add or update a dependency.
 - `engines` in `package.json` requires npm 11.21.3 or later. An npm that doesn't know `min-release-age` can't enforce it.
+- List every package under `dependencies` in `bundleDependencies` too. A release has no lockfile, so without this users could get newer versions than the ones we checked.
 - Apply the same 14-day rule when changing `.nvmrc`.
 
 A security fix may be newer than 14 days. In that case, ask before making an exception, then exempt only that package with `min-release-age-exclude`. Remove the exemption once the fix is old enough.

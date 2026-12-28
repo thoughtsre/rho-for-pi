@@ -13,7 +13,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/cli/**", "commander"],
+                    "group": ["**/cli/**", "commander", "@clack/prompts"],
                     "message": "src/core must not depend on the CLI."
                   }
                 ]

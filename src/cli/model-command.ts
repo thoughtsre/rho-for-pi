@@ -22,13 +22,14 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
     .command("add")
     .description("connect to a model server, and choose which models to add")
     .action(async () => {
-      if (!ui.terminal) {
+      const { prompts, busy } = ui;
+      if (!prompts) {
         throw new UserError(
           `"rho model add" asks questions, so it needs a terminal. Without one, edit ${file}.`,
         );
       }
       const before = await readProviders(file);
-      const answers = await askModels(before, ui.terminal);
+      const answers = await askModels(before, prompts, busy);
       const { provider, models, start } = answers;
       const current = modelRefs(before)[0];
       const moved = start && !isSame(start, current);
@@ -52,9 +53,11 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
     .action(async ({ json }: { json?: true }) => {
       const providers = await readProviders(file);
       const start = modelRefs(providers)[0];
-      const compared = await Promise.all(
-        providers.map((provider) => compare(provider, start)),
-      );
+      const compareAll = () =>
+        Promise.all(providers.map((provider) => compare(provider, start)));
+      const compared = json
+        ? await compareAll()
+        : await ui.busy("Asking the servers for their models", compareAll);
       if (json) {
         ui.print(JSON.stringify(compared, null, 2));
         return;
@@ -164,7 +167,7 @@ function notes({ start, offered }: ListedModel): string {
 async function selectModel(
   models: ModelRef[],
   text: string | undefined,
-  { terminal }: Ui,
+  { prompts }: Ui,
 ): Promise<ModelRef> {
   if (models.length === 0)
     throw new UserError("There are no models to remove.");
@@ -176,7 +179,7 @@ async function selectModel(
     );
   }
   if (text !== undefined && found.length === 1) return first;
-  if (!terminal) {
+  if (!prompts) {
     const names = found.map(({ provider, id }) => `${provider}/${id}`);
     throw new UserError(
       text === undefined
@@ -184,7 +187,11 @@ async function selectModel(
         : `Several providers have "${text}". Use one of: ${names.join(", ")}`,
     );
   }
-  const chosen = await chooseModel(found, terminal);
+  const chosen = await chooseModel(
+    "Which model do you want to remove?",
+    found,
+    prompts,
+  );
   if (!chosen) throw new UserError("No model was chosen.");
   return chosen;
 }

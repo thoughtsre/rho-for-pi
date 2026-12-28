@@ -28,9 +28,19 @@ A tick means the command is built.
 | `rho model remove` | [Models](#models) | ✅ |
 | `rho doctor` | [Machine](#machine) | ✅ |
 
-`rho` on its own prints help.
-
 Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete or overwrite something ask first, unless `--yes` is given. Without a terminal, they stop instead of asking.
+
+## Menu and questions
+
+In a terminal, `rho` on its own shows a menu of its commands. A group, such as `profile`, opens a second list. rho runs the chosen command, then exits. Without a terminal, `rho` prints help.
+
+- rho asks questions only if both the input and stderr are a terminal. Questions and progress go to stderr, so that they don't mix with results.
+- Choose from a list with the arrow keys and Enter. In a list with checkboxes, Space picks or clears an item.
+- Yes/no questions about deleting or overwriting start on No.
+- If an answer has a problem, rho says why, and the user can correct it.
+- Ctrl+C, Ctrl+D or Esc cancels a question.
+- If the name of a profile or resource is missing, rho shows a list. Without a terminal, it stops and says what to give.
+- Commands that wait for a model server or a sandbox show a spinner, but not with `--json`.
 
 ## Daily use
 
@@ -44,7 +54,7 @@ Every command that returns data supports `--json`, so that the desktop app can u
 
 A workspace is the repo, one of its worktrees, or a plain folder.
 
-- `rho launch` needs a project. Without one it stops and suggests `rho init`, so a folder is never exposed to Pi by accident.
+- `rho launch` needs a project, so a folder is never exposed to Pi by accident. Outside one, it says so and lists the other projects. It stops and suggests `rho init` if there are none, or no terminal.
 - In a repo, it uses the repo's project and mounts only the current worktree.
 - Outside Git, it uses the nearest parent folder that is a project, and mounts that folder.
 - With a project ID or `--interactive`, it works from any folder and mounts the project's own folder. In a repo, that is the main repo folder. To use a worktree, run `rho launch` inside it.
@@ -76,7 +86,7 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 | `rho project show [id]` | Show a project's resources, settings, worktrees and sandboxes |
 | `rho project remove [id]` | Delete the project's sandboxes, copies and sessions |
 
-- Without `--profile`, `rho init` asks which profile to use. Press Enter for none, and add resources to the project's folder by hand.
+- Without `--profile`, `rho init` asks which profile to use. Choose "none" to add resources to the project's folder by hand.
 - Without a terminal, `rho init` creates a project with no profile unless one is given.
 - Repo-level resources go into the current workspace's `.pi/`. rho asks before overwriting a file there, and never deletes one.
 - `rho init` works without Git. It mentions that Git is recommended, but doesn't run `git init`.
@@ -132,7 +142,7 @@ These commands manage the library. Existing projects keep their copies.
 | `rho resource add <path>... [--use-case <name>] [--type <type>]` | Copy one resource, or a whole use-case folder, into the library |
 | `rho resource add npm:<package>@<version> --use-case <name>` | Record a published Pi package. Nothing is downloaded on the host. |
 | `rho resource list` | List the library |
-| `rho resource remove <resource>` | Remove a resource, named as in the list |
+| `rho resource remove [resource]` | Remove a resource, named as in the list |
 
 - Without a path or package, `rho resource add` needs a terminal. It lists the use-cases, and can create one. For an extension, it takes a published package or a path. It adds one resource at a time.
 - A use-case folder gets its own name as the use-case, unless `--use-case` gives another. See [what is imported](file-formats.md#importing-a-use-case-folder).
@@ -144,17 +154,17 @@ These commands manage the library. Existing projects keep their copies.
 
 | Command | What it does |
 | --- | --- |
-| `rho profile create <name>` | Pick the resources for a new profile from a list |
-| `rho profile edit <name>` | Change what a profile picks |
+| `rho profile create [name]` | Pick the resources for a new profile from a list |
+| `rho profile edit [name]` | Change what a profile picks |
 | `rho profile list` | List profiles |
-| `rho profile show <name>` | Show a profile, and where its file is |
-| `rho profile remove <name>` | Remove a profile. Existing projects keep their copies. |
+| `rho profile show [name]` | Show a profile, and where its file is |
+| `rho profile remove [name]` | Remove a profile. Existing projects keep their copies. |
 
-`create` and `edit` show a numbered list of the library, and need a terminal:
+`create` and `edit` show the library as checkboxes, and need a terminal:
 
-- Type numbers, ranges or use-case names to pick, such as `1-6 9 shared`.
-- Put `-` in front to remove, such as `-3`.
-- Press Enter to finish, or Ctrl+C to cancel.
+- Press Space on a resource to pick or clear it, or on a use-case for all of its resources.
+- Press Enter to save, or Esc to cancel.
+- If two picks have the same name, rho says so and asks again, with the picks kept.
 
 `edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. To change settings or scopes, edit the file that `show` names.
 
@@ -174,11 +184,12 @@ These commands manage `models.json`, which every project shares. Changes apply a
 
 1. Which server has the model: a provider in the file, or a new server. rho skips this if the file has no provider.
 2. For a new server, its URL and a name for the provider. rho suggests a name from the URL's host.
-3. The models to add, picked from a numbered list.
-4. Which of them support thinking.
-5. Which model Pi starts with, if there is more than one. rho puts it first in the file.
+3. The models to add, picked with checkboxes.
+4. Which of the chosen models support thinking.
+5. The context window of each chosen model, if the server doesn't report it.
+6. Which model Pi starts with, if there is more than one. rho puts it first in the file.
 
-It then shows the settings for each model. Press Enter to save them, or type a model's number to change them first. rho suggests:
+It then shows the settings for each model. Choose "Save", or choose a model to change its settings first. rho suggests:
 
 | Setting | Suggestion |
 | --- | --- |
@@ -191,11 +202,11 @@ It then shows the settings for each model. Press Enter to save them, or type a m
 - rho refuses a URL with a username, password or query, because it doesn't store credentials. It doesn't follow redirects.
 - rho connects to the server for its list of models. If a provider's server can't be reached, rho says so and asks again.
 - If the URL of a new server is in the file already, rho adds to that provider and doesn't ask for a name.
-- Run it again to change the model that Pi starts with. If the file has several models, press Enter to add none.
+- Run it again to change the model that Pi starts with. If the file has several models, press Enter without picking any to add none.
 - rho never changes the settings of a model that is in the file already. To change them, edit the file, or remove the model and add it again.
 - Sampling and `compat` options aren't detected. Add them by hand if the server needs them.
 - rho doesn't ask for an API key, and stops if the server requires one. It writes a placeholder, because Pi hides models without a key.
-- Nothing is saved if the server can't be reached, or if the user cancels.
+- Nothing is saved until the end, so cancelling any question changes nothing.
 
 ### Listing models
 

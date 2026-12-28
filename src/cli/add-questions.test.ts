@@ -1,6 +1,5 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readLibrary } from "../core/library.ts";
 import {
@@ -9,6 +8,7 @@ import {
   write,
   writeUseCase,
 } from "../core/test-helpers.ts";
+import { type Answer, fakeUi } from "./fake-prompts.ts";
 import { type Actions, createProgram } from "./program.ts";
 
 let home: string;
@@ -27,67 +27,47 @@ afterEach(() => {
   rmSync(home, { recursive: true });
 });
 
-/** Types one answer at each prompt, then Ctrl+D. */
-async function add(answers: string[] | undefined, options = "") {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const left = [...(answers ?? [])];
-  let shown = "";
-  output.on("data", (chunk) => {
-    shown += chunk;
-    if (!/(: |\] )$/.test(String(chunk))) return;
-    // Like a person, answer only once the question is being waited on.
-    setImmediate(() => {
-      const next = left.shift();
-      if (next === undefined) input.end();
-      else input.write(`${next}\n`);
-    });
-  });
+async function add(answers: Answer[] | undefined, options = "") {
+  const { ui, asked, said, left } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
     libraryDir,
     cwd: home,
     home,
     sandboxes: fakeSandboxes().sandboxes,
-    ui: {
-      print: () => {},
-      notify: () => {},
-      terminal: answers && { input, output },
-    },
+    ui,
   });
   const args = ["resource", "add", ...options.split(" ").filter(Boolean)];
   const error = await program.parseAsync(args, { from: "user" }).then(
     () => undefined,
     (error: Error) => error.message,
   );
-  return { shown, error, left };
+  return { asked, said: said.join("\n"), error, left };
 }
 const ids = async () => (await readLibrary(libraryDir)).map(({ id }) => id);
 
 test("asks for a name first when there are no use-cases", async () => {
-  const { shown, error } = await add([
+  const { asked, said, error } = await add([
     "My Work",
     "work",
-    "1",
+    "skill",
     "coding/common/skills/commit",
   ]);
   expect(error).toBeUndefined();
-  expect(shown).toContain("can't be a use-case name");
-  expect(shown).toContain("  1  skill      a folder with a SKILL.md\n");
-  expect(shown).not.toContain("(new use-case)");
+  expect(said).toContain("can't be a use-case name");
+  expect(asked.map(({ message }) => message)).toEqual([
+    "Name of the new use-case",
+    "What type of resource?",
+    "Path of the skill",
+  ]);
+  expect(asked[1]?.choices?.[0]).toBe("skill      a folder with a SKILL.md");
   expect(await ids()).toEqual(["work/skills/commit"]);
 });
 
 test("lists the use-cases, and can create another", async () => {
   await add(["work", "skill", "coding/common/skills/commit"]);
-  const { shown } = await add([
-    "0",
-    "3",
-    "1",
-    "agent",
-    "coding/pi/agents/triage.md",
-  ]);
-  expect(shown).toContain("  1  work\n  2  (new use-case)\n");
-  await add(["2", "fun", "4", "coding/pi/agents/triage.md"]);
+  const { asked } = await add(["work", "agent", "coding/pi/agents/triage.md"]);
+  expect(asked[0]?.choices).toEqual(["work", "a new use-case"]);
+  await add(["a new use-case", "fun", "agent", "coding/pi/agents/triage.md"]);
   expect(await ids()).toEqual([
     "fun/agents/triage.md",
     "work/skills/commit",
@@ -111,14 +91,15 @@ test("takes a package or a path for an extension", async () => {
 
 test("explains a bad answer and asks again", async () => {
   mkdirSync(join(home, "empty"));
-  const { shown, error } = await add(
+  const { said, error, left } = await add(
     ["", "@a/b", "pi-tools@latest", "missing", "empty", "plan-mode"],
     "--use-case work --type extension",
   );
-  expect(error).toBeUndefined();
-  expect(shown.match(/needs an exact version/g)).toHaveLength(2);
-  expect(shown).toContain("missing doesn't exist");
-  expect(shown).toContain("empty isn't an extension");
+  expect({ error, left }).toEqual({ error: undefined, left: [] });
+  expect(said).toContain("Type an answer");
+  expect(said.match(/needs an exact version/g)).toHaveLength(2);
+  expect(said).toContain("missing doesn't exist");
+  expect(said).toContain("empty isn't an extension");
   expect(await ids()).toEqual(["work/extensions/plan-mode"]);
 });
 
@@ -136,13 +117,13 @@ test("reads paths the way a shell would", async () => {
 test("still asks before replacing a changed resource", async () => {
   const options = "--use-case work --type package";
   await add(["pi-tools@1.0.0"], options);
-  const { shown } = await add(["pi-tools@1.1.0", "n"], options);
-  expect(shown).toContain("Replace them?");
+  const { asked } = await add(["pi-tools@1.1.0", false], options);
+  expect(asked[1]?.message).toContain("Replace them?");
   expect(await readLibrary(libraryDir)).toMatchObject([{ version: "1.0.0" }]);
 });
 
 test("adds nothing if cancelled at any question, or without a terminal", async () => {
-  for (const answers of [[], ["work"], ["work", "1"]]) {
+  for (const answers of [[], ["work"], ["work", "skill"]]) {
     expect((await add(answers)).error).toContain("nothing was added");
   }
   expect((await add(undefined)).error).toContain("Without a terminal");

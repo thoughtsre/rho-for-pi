@@ -1,6 +1,5 @@
 import { UserError } from "../core/errors.ts";
-import type { InitQuestions } from "../core/init.ts";
-import { chooseMode, chooseProfile, confirm, type Terminal } from "./choose.ts";
+import type { Prompts } from "./prompts.ts";
 
 /** How commands talk to the user. */
 export interface Ui {
@@ -8,8 +7,41 @@ export interface Ui {
   print: (line: string) => void;
   /** Print progress or a warning, apart from the results. */
   notify: (line: string) => void;
+  /** Show that `work` is running, if there is a terminal to show it in. */
+  busy: <T>(message: string, work: () => Promise<T>) => Promise<T>;
   /** Undefined if there is nobody to ask. */
-  terminal: Terminal | undefined;
+  prompts: Prompts | undefined;
+}
+
+const ERASE_LINE = "\u001b[2K";
+
+/** Show a spinner while `work` runs. Other output can overwrite its line. */
+export async function spin<T>(
+  output: { write: (text: string) => void; columns?: number },
+  message: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  let frame = 0;
+  // A line that wraps can't be erased.
+  const text = ` ${message}`.slice(0, (output.columns ?? 80) - 2);
+  const draw = () =>
+    output.write(`${ERASE_LINE}${"⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[frame++ % 10]}${text}\r`);
+  draw();
+  const timer = setInterval(draw, 80);
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+    output.write(ERASE_LINE);
+  }
+}
+
+/** Print a line, over any spinner. */
+export function printOver(
+  output: { write: (text: string) => void; isTTY?: boolean },
+  line: string,
+): void {
+  output.write(`${output.isTTY ? ERASE_LINE : ""}${line}\n`);
 }
 
 /** Answers yes for `--yes`. Otherwise asks, or stops if there is no terminal. */
@@ -19,30 +51,12 @@ export function confirmer(
 ): (question: string) => Promise<boolean> {
   return async (question) => {
     if (yes) return true;
-    if (!ui.terminal) {
+    if (!ui.prompts) {
       throw new UserError(
         `${question}\nThere is no terminal to answer in. Use --yes to agree.`,
       );
     }
-    return confirm(question, ui.terminal);
-  };
-}
-
-/** The questions of `rho init`. Undefined if there is no terminal. */
-export function initQuestions({ terminal }: Ui): InitQuestions | undefined {
-  if (!terminal) return undefined;
-  const cancelled = () => new UserError("Cancelled, so nothing changed.");
-  return {
-    async profile(profiles, current) {
-      const profile = await chooseProfile(profiles, current, terminal);
-      if (profile === undefined) throw cancelled();
-      return profile ?? undefined;
-    },
-    async mode() {
-      const mode = await chooseMode(terminal);
-      if (!mode) throw cancelled();
-      return mode;
-    },
+    return (await ui.prompts.confirm(question)) ?? false;
   };
 }
 

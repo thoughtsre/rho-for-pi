@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { sandboxName } from "../core/names.ts";
 import { fakeSandboxes, tempHome, write } from "../core/test-helpers.ts";
+import { fakeUi } from "./fake-prompts.ts";
 import { type Actions, createProgram } from "./program.ts";
 
 let home: string;
@@ -14,21 +15,17 @@ afterEach(() => rmSync(home, { recursive: true }));
 test("lists sandboxes under column titles, except in JSON", async () => {
   const fake = fakeSandboxes();
   const list = async (...options: string[]) => {
-    const lines: string[] = [];
+    const { ui, printed } = fakeUi();
     const program = createProgram("1.2.3", [], {} as Actions, {
       libraryDir: join(home, ".config/rho/library"),
       cwd: home,
       home,
       sandboxes: fake.sandboxes,
-      ui: {
-        print: (line) => lines.push(line),
-        notify: () => {},
-        terminal: undefined,
-      },
+      ui,
     });
     const args = ["sandbox", "list", ...options];
     await program.parseAsync(args, { from: "user" });
-    return lines.join("\n");
+    return printed.join("\n");
   };
   expect(await list()).toBe('No sandboxes yet. "rho launch" creates one.');
   expect(await list("--json")).toBe("[]");

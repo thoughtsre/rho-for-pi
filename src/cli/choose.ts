@@ -1,111 +1,56 @@
-import { createInterface } from "node:readline";
 import type { ApplyMode } from "../core/apply.ts";
+import { UserError } from "../core/errors.ts";
+import type { InitQuestions } from "../core/init.ts";
 import { isPackage, type Resource } from "../core/library.ts";
 import type { ModelRef } from "../core/models.ts";
 import type { Profile } from "../core/profile.ts";
 import type { Project } from "../core/project.ts";
 import type { Session } from "../core/sessions.ts";
+import type { Choice, Prompts } from "./prompts.ts";
+import { table, type Ui } from "./ui.ts";
 
-export interface Terminal {
-  input: NodeJS.ReadableStream;
-  output: NodeJS.WritableStream;
+/** One choice for each item, with its columns lined up. */
+export function rows<T>(
+  items: T[],
+  columns: (item: T) => string[],
+): Choice<T>[] {
+  const labels = table(items.map(columns));
+  return items.map((value, i) => ({ value, label: labels[i] ?? "" }));
 }
 
-/**
- * Ask until `answer` returns something other than undefined. Resolves to
- * undefined if the user cancels with Ctrl+C or Ctrl+D.
- */
-export async function ask<T>(
-  { input, output }: Terminal,
-  prompt: string,
-  answer: (text: string) => T | undefined,
-): Promise<T | undefined> {
-  const lines = createInterface({ input, output });
-  lines.setPrompt(prompt);
-  let open = true;
-  lines.once("close", () => {
-    open = false;
-  });
-  lines.prompt();
-  try {
-    // The loop also ends on Ctrl+C and Ctrl+D.
-    for await (const line of lines) {
-      const value = answer(line.trim());
-      if (value !== undefined) return value;
-      // Lines can still arrive after the input has closed.
-      if (open) lines.prompt();
-    }
-    output.write("\n");
-    return undefined;
-  } finally {
-    lines.close();
-  }
-}
+// Each `choose` function resolves to undefined if the user cancels.
 
-export function pick<T>(items: T[], text: string): T | undefined {
-  return /^\d+$/.test(text) ? items[Number(text) - 1] : undefined;
-}
-
-/**
- * The items that a number or range names, such as `3` or `1-3`. Empty if they
- * aren't all on the list, and undefined if the word is neither.
- */
-export function pickRange<T>(items: T[], word: string): T[] | undefined {
-  const range = /^(\d+)(?:-(\d+))?$/.exec(word);
-  if (!range) return undefined;
-  const from = Number(range[1]);
-  const to = Number(range[2] ?? from);
-  if (from < 1 || to > items.length) return [];
-  return items.slice(from - 1, to);
-}
-
-/** Split an answer such as `1-3, 5` at its spaces and commas. */
-export function splitWords(text: string): string[] {
-  return text.split(/[\s,]+/).filter(Boolean);
-}
-
-/** Ask for a project by number. Resolves to undefined if the user cancels. */
-export async function chooseProject(
+export function chooseProject(
   projects: Project[],
-  terminal: Terminal,
+  prompts: Prompts,
 ): Promise<Project | undefined> {
-  const width = Math.max(...projects.map(({ id }) => id.length));
-  projects.forEach(({ id, folder }, i) => {
-    terminal.output.write(`${number(i)}  ${id.padEnd(width)}  ${folder}\n`);
+  return prompts.select({
+    message: "Which project?",
+    choices: rows(projects, ({ id, folder }) => [id, folder]),
   });
-  return ask(terminal, `Project (1-${projects.length}): `, (text) =>
-    pick(projects, text),
-  );
 }
 
-/** Ask for a session by number. Resolves to undefined if the user cancels. */
-export async function chooseSession(
+export function chooseSession(
   sessions: Session[],
-  terminal: Terminal,
+  prompts: Prompts,
 ): Promise<Session | undefined> {
-  sessions.forEach((session, i) => {
-    const time = localTime(session.modified);
-    terminal.output.write(`${number(i)}  ${time}  ${sessionTitle(session)}\n`);
+  return prompts.select({
+    message: "Which session?",
+    choices: rows(sessions, (session) => [
+      localTime(session.modified),
+      sessionTitle(session),
+    ]),
   });
-  return ask(terminal, `Session (1-${sessions.length}): `, (text) =>
-    pick(sessions, text),
-  );
 }
 
-/** Ask for a model by number. Resolves to undefined if the user cancels. */
-export async function chooseModel(
+export function chooseModel(
+  message: string,
   models: ModelRef[],
-  terminal: Terminal,
+  prompts: Prompts,
 ): Promise<ModelRef | undefined> {
-  listModels(models, terminal);
-  return ask(terminal, `Model (1-${models.length}): `, (text) =>
-    pick(models, text),
-  );
-}
-
-export function listModels(models: ModelRef[], { output }: Terminal): void {
-  models.forEach(({ id, provider }, i) => {
-    output.write(`${number(i)}  ${id}  (${provider})\n`);
+  return prompts.select({
+    message,
+    choices: models.map((value) => ({ value, label: modelTitle(value) })),
   });
 }
 
@@ -128,123 +73,93 @@ export function localTime(date: Date): string {
   });
 }
 
-/**
- * Ask for a profile by number. Resolves to null for no profile, and to
- * undefined if the user cancels.
- */
-export async function chooseProfile(
+/** Ask which profile to apply. Resolves to null for no profile. */
+export function chooseProfile(
   profiles: Profile[],
   current: string | undefined,
-  terminal: Terminal,
+  prompts: Prompts,
 ): Promise<Profile | null | undefined> {
-  profiles.forEach(({ name }, i) => {
-    const note = name === current ? "  (applied last)" : "";
-    terminal.output.write(`${number(i)}  ${name}${note}\n`);
-  });
-  const prompt = `Profile (1-${profiles.length}, or Enter for none): `;
-  return ask(terminal, prompt, (text) => (text ? pick(profiles, text) : null));
-}
-
-/** Ask how to apply a profile. Resolves to undefined if the user cancels. */
-export async function chooseMode(
-  terminal: Terminal,
-): Promise<ApplyMode | undefined> {
-  terminal.output.write(
-    `This is a project already.
-  update  add the profile's resources, and keep the project's others
-  reset   replace all the project's resources and settings
-Both keep the sandbox, its sessions, and other files in .pi/.
-`,
-  );
-  return ask(terminal, "Update or reset? ", (text) => {
-    if (/^u(pdate)?$/i.test(text)) return "update";
-    return /^r(eset)?$/i.test(text) ? "reset" : undefined;
+  return prompts.select<Profile | null>({
+    message: "Which profile?",
+    choices: rows([...profiles, null], (profile) => [
+      profile?.name ?? "none",
+      profile && profile.name === current ? "(applied last)" : "",
+    ]),
+    initial: profiles.find(({ name }) => name === current),
   });
 }
 
-/** Ask a yes/no question. Anything but yes means no. */
-export async function confirm(
-  question: string,
-  terminal: Terminal,
-): Promise<boolean> {
-  const answer = await ask(terminal, `${question} [y/N] `, (text) =>
-    /^y(es)?$/i.test(text),
+/** Ask how to apply a profile to a project that exists already. */
+export function chooseMode(prompts: Prompts): Promise<ApplyMode | undefined> {
+  prompts.say(
+    "This is a project already. Its sandbox, sessions and other files in .pi/ stay.",
   );
-  return answer ?? false;
+  return prompts.select<ApplyMode>({
+    message: "How should the profile be applied?",
+    choices: rows(["update", "reset"], (mode) => [
+      mode,
+      mode === "update"
+        ? "add the profile's resources, and keep the project's others"
+        : "replace all the project's resources and settings",
+    ]),
+  });
+}
+
+/** The questions of `rho init`. Undefined if there is no terminal. */
+export function initQuestions({ prompts }: Ui): InitQuestions | undefined {
+  if (!prompts) return undefined;
+  const cancelled = () => new UserError("Cancelled, so nothing changed.");
+  return {
+    async profile(profiles, current) {
+      const profile = await chooseProfile(profiles, current, prompts);
+      if (profile === undefined) throw cancelled();
+      return profile ?? undefined;
+    },
+    async mode() {
+      const mode = await chooseMode(prompts);
+      if (!mode) throw cancelled();
+      return mode;
+    },
+  };
 }
 
 /**
- * Pick resources by number, range or use-case until the user presses Enter.
- * Resolves to undefined if the user cancels. `findProblem` can refuse a choice.
+ * Ask which resources to pick, starting from `picked`. `findProblem` can refuse
+ * a choice, and then the user changes it.
  */
 export async function chooseResources(
   resources: Resource[],
   picked: Resource[],
-  terminal: Terminal,
+  prompts: Prompts,
   findProblem: (picked: Resource[]) => string | undefined,
 ): Promise<Resource[] | undefined> {
-  const { output } = terminal;
-  const chosen = new Set(picked);
-  output.write(resourceList(resources, chosen));
-  output.write(
-    'Pick by number, range or use-case, such as "1-6 9 shared". Put "-" in front to remove, such as "-3".\n',
-  );
-  return ask(terminal, "Pick, or press Enter to finish: ", (text) => {
-    if (!text) {
-      const result = resources.filter((item) => chosen.has(item));
-      const problem = findProblem(result);
-      if (!problem) return result;
-      output.write(`${problem}\n`);
-      return undefined;
-    }
-    const changes = splitWords(text).map((word) => {
-      const remove = word.startsWith("-");
-      const items = matching(resources, remove ? word.slice(1) : word);
-      return { word, remove, items };
+  let initial = picked;
+  while (true) {
+    const chosen = await prompts.selectMany({
+      message: "Which resources? Space on a use-case picks all of it.",
+      choices: resources.map((value) => ({
+        value,
+        label: label(value),
+        group: value.useCase,
+      })),
+      initial,
     });
-    const unknown = changes.filter(({ items }) => items.length === 0);
-    if (unknown.length > 0) {
-      const names = unknown.map(({ word }) => `"${word}"`).join(", ");
-      output.write(`Nothing changed, because the list has no ${names}.\n`);
-      return undefined;
-    }
-    for (const { remove, items } of changes) {
-      for (const item of items) {
-        if (remove) chosen.delete(item);
-        else chosen.add(item);
-      }
-    }
-    output.write(resourceList(resources, chosen));
-    return undefined;
-  });
-}
-
-function matching(resources: Resource[], word: string): Resource[] {
-  return (
-    pickRange(resources, word) ??
-    resources.filter(({ useCase }) => useCase === word)
-  );
-}
-
-function resourceList(resources: Resource[], chosen: Set<Resource>): string {
-  let text = "";
-  let useCase: string | undefined;
-  resources.forEach((item, i) => {
-    if (item.useCase !== useCase) text += `${item.useCase}\n`;
-    useCase = item.useCase;
-    const mark = chosen.has(item) ? "[x]" : "[ ]";
-    text += `${number(i)} ${mark} ${label(item)}\n`;
-  });
-  return text;
+    const problem = chosen && findProblem(chosen);
+    if (!problem) return chosen;
+    prompts.say(problem);
+    initial = chosen;
+  }
 }
 
 /** A resource without its use-case, such as `skills/commit`. */
 function label(item: Resource): string {
   const path = item.id.slice(item.useCase.length + 1);
-  if (isPackage(item)) return `${path}  ${item.version}`;
-  return item.scope === "repo" ? `${path}  (repo-level)` : path;
+  const detail = resourceDetail(item);
+  return detail ? `${path}  (${detail})` : path;
 }
 
-export function number(index: number): string {
-  return String(index + 1).padStart(3);
+/** A package's version, or whether a file is repo-level. */
+export function resourceDetail(item: Resource): string {
+  if (isPackage(item)) return item.version;
+  return item.scope === "repo" ? "repo-level" : "";
 }

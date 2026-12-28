@@ -1,8 +1,10 @@
 import { type Command, CommanderError } from "commander";
 import { expect, test } from "vitest";
+import { NoProjectError } from "../core/launch.ts";
 import type { Project } from "../core/project.ts";
 import type { Session } from "../core/sessions.ts";
 import { fakeSandboxes } from "../core/test-helpers.ts";
+import { type Answer, fakeUi } from "./fake-prompts.ts";
 import { createProgram, type InitChoices, splitArgs } from "./program.ts";
 
 const project = (id: string, folderExists: boolean): Project => ({
@@ -17,8 +19,9 @@ const project = (id: string, folderExists: boolean): Project => ({
 async function run(
   args: string[],
   projects: Project[] = [],
-  choose = (choices: Project[]): Project | undefined => choices.at(-1),
+  { answers, outside }: { answers?: Answer[]; outside?: boolean } = {},
 ) {
+  const { ui, asked, said, printed } = fakeUi(answers);
   let out = "";
   let err = "";
   const calls: string[] = [];
@@ -28,11 +31,8 @@ async function run(
       calls.push(["init", profile, mode].filter(Boolean).join(" "));
     },
     launch: async (piArgs: string[], id = "current") => {
+      if (outside && id === "current") throw new NoProjectError("not one");
       calls.push(["launch", id, ...piArgs].join(" "));
-    },
-    chooseProject: async (choices: Project[]) => {
-      calls.push(`choose ${choices.map(({ id }) => id).join(" ")}`);
-      return choose(choices);
     },
     listProjects: async () => projects,
     listSessions: async (): Promise<Session[]> => [],
@@ -46,13 +46,7 @@ async function run(
     cwd: "/nowhere",
     home: "/nowhere",
     sandboxes: fakeSandboxes().sandboxes,
-    ui: {
-      print: (line) => {
-        out += `${line}\n`;
-      },
-      notify: () => {},
-      terminal: undefined,
-    },
+    ui,
   });
   // Commander doesn't pass these settings on to existing subcommands.
   const capture = (command: Command) => {
@@ -74,12 +68,18 @@ async function run(
     if (!(error instanceof CommanderError)) throw error;
     code = error.exitCode;
   }
-  return { out, err, code, calls };
+  for (const line of printed) out += `${line}\n`;
+  return { out, err, code, calls, asked, said };
 }
 
 test("prints its version", async () => {
   const result = await run(["--version"]);
-  expect(result).toEqual({ out: "1.2.3\n", err: "", code: 0, calls: [] });
+  expect(result).toMatchObject({
+    out: "1.2.3\n",
+    err: "",
+    code: 0,
+    calls: [],
+  });
 });
 
 test("prints help instead of launching with no command", async () => {
@@ -136,16 +136,46 @@ test("launches the chosen project, offering only those with a folder", async () 
     project("gone", false),
     project("notes", true),
   ];
-  const result = await run(["launch", "-i", "--", "--continue"], projects);
-  expect(result.calls).toEqual(["choose app notes", "launch notes --continue"]);
+  const args = ["launch", "-i", "--", "--continue"];
+  const result = await run(args, projects, { answers: ["notes"] });
+  expect(result.asked[0]?.choices).toEqual([
+    "app    /code/app",
+    "notes  /code/notes",
+  ]);
+  expect(result.calls).toEqual(["launch notes --continue"]);
 });
 
 test("launches nothing if no project is chosen", async () => {
   const choices = [project("app", true)];
   await expect(
-    run(["launch", "--interactive"], choices, () => undefined),
+    run(["launch", "--interactive"], choices, { answers: [] }),
   ).rejects.toThrow("No project was chosen");
+  await expect(run(["launch", "--interactive"], choices)).rejects.toThrow(
+    "needs a terminal",
+  );
   await expect(run(["launch", "--interactive"])).rejects.toThrow("rho init");
+});
+
+test("launch offers other projects outside a project", async () => {
+  const args = ["launch", "--", "--continue"];
+  const projects = [project("app", true), project("gone", false)];
+  const result = await run(args, projects, { outside: true, answers: ["app"] });
+  expect(result.said).toEqual([expect.stringContaining("rho init")]);
+  expect(result.asked[0]?.choices).toEqual(["app  /code/app"]);
+  expect(result.calls).toEqual(["launch app --continue"]);
+  await expect(
+    run(args, projects, { outside: true, answers: [] }),
+  ).rejects.toThrow("No project was chosen");
+});
+
+test("launch only fails outside a project if it can't offer others", async () => {
+  const [app, gone] = [project("app", true), project("gone", false)];
+  await expect(run(["launch"], [app], { outside: true })).rejects.toThrow(
+    "not one",
+  );
+  await expect(
+    run(["launch"], [gone], { outside: true, answers: ["gone"] }),
+  ).rejects.toThrow("not one");
 });
 
 test("refuses an ID together with --interactive", async () => {

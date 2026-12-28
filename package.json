@@ -24,8 +24,13 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
+    "@clack/prompts": "1.9.0",
     "commander": "15.1.0"
   },
+  "bundleDependencies": [
+    "@clack/prompts",
+    "commander"
+  ],
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@types/node": "26.6.12",
