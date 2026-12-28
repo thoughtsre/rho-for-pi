@@ -156,7 +156,8 @@ test("saves nothing if cancelled, or without a terminal", async () => {
   await rho("resource add coding");
   await expect(run("profile create mine", [])).rejects.toThrow("Cancelled");
   await expect(rho("profile create mine")).rejects.toThrow("terminal");
-  await expect(rho("profile create")).rejects.toThrow("terminal");
+  await expect(rho("profile create mine")).rejects.toThrow("--add");
+  await expect(rho("profile create")).rejects.toThrow("a name");
   await expect(rho("profile create ../x", ["coding"])).rejects.toThrow(
     "can't be",
   );
@@ -302,4 +303,69 @@ test("lists the resources when a name is missing", async () => {
     "No resource was chosen",
   );
   await expect(rho("resource remove -y")).rejects.toThrow("rho resource list");
+});
+
+test("creates and edits a profile with options, and asks nothing", async () => {
+  await rho("resource add coding shared");
+  const created = await rho(
+    "profile create mine --add coding shared/skills/think --remove coding/skills/commit --set defaultThinkingLevel=high",
+  );
+  expect(created.out).toContain("Saved profile mine: 7 resources");
+  expect(picks("mine")).not.toContain("coding/skills/commit");
+  expect(profile("mine").settings).toEqual({ defaultThinkingLevel: "high" });
+
+  await rho(
+    "resource add npm:@tintinweb/pi-subagents@0.28.0 --use-case coding -y",
+  );
+  const { out, asked } = await run(
+    "profile edit mine --remove coding --add coding/skills/commit --add coding/packages/@tintinweb/pi-subagents --repo-level shared --unset defaultThinkingLevel --set hideThinkingBlock=true",
+    [],
+  );
+  expect(asked).toEqual([]);
+  expect(out).toContain("Saved profile mine: 3 resources");
+  expect(out).toContain("changed from 0.27.0 to 0.28.0");
+  expect(profile("mine")).toEqual({
+    schemaVersion: 1,
+    name: "mine",
+    resources: [
+      { resource: "shared/skills/think", scope: "repo" },
+      { resource: "coding/skills/commit", scope: "user" },
+    ],
+    packages: ["npm:@tintinweb/pi-subagents@0.28.0"],
+    settings: { hideThinkingBlock: true },
+  });
+  expect(git(libraryDir, "status", "--porcelain")).toBe("");
+});
+
+test("options save the same file as the checkboxes", async () => {
+  await rho("resource add coding shared");
+  await rho("profile create mine", ["coding", "skills/think"]);
+  const picked = readFileSync(profilePath("mine"), "utf8");
+  await rho("profile remove mine -y");
+  await rho("profile create mine --add shared/skills/think coding");
+  expect(readFileSync(profilePath("mine"), "utf8")).toBe(picked);
+});
+
+test("saves nothing if an option is wrong", async () => {
+  await rho("resource add coding");
+  await rho("profile create mine --add coding");
+  const before = readFileSync(profilePath("mine"), "utf8");
+  for (const [options, message] of [
+    ["--add nope", "library has no"],
+    ["--remove coding", "leave nothing"],
+    ["--set theme=dark --repo-level nope", "doesn't pick"],
+    ["--set theme", "needs a setting"],
+    ["--set sessionDir=/tmp", "sessionDir"],
+  ] as const) {
+    await expect(rho(`profile edit mine ${options}`)).rejects.toThrow(message);
+  }
+  await expect(run("profile create new --set a=1", [])).rejects.toThrow(
+    "--add",
+  );
+  await expect(rho("profile create new --add nope")).rejects.toThrow("nope");
+  await expect(rho("profile create --add coding")).rejects.toThrow("a name");
+  await expect(rho("profile edit mine")).rejects.toThrow("terminal");
+  expect(readFileSync(profilePath("mine"), "utf8")).toBe(before);
+  expect(JSON.parse((await rho("profile list --json")).out)).toHaveLength(1);
+  expect(git(libraryDir, "status", "--porcelain")).toBe("");
 });

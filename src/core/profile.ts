@@ -205,6 +205,184 @@ export function withPicks(
   };
 }
 
+/** What to change in a profile. Everything else stays as it is. */
+export interface ProfileChanges {
+  /** Names of library resources, or of use-cases for all that is in them. */
+  add?: string[] | undefined;
+  /** Like `add`. Also takes what the profile picks but the library lacks. */
+  remove?: string[] | undefined;
+  repoLevel?: string[] | undefined;
+  userLevel?: string[] | undefined;
+  set?: JsonObject | undefined;
+  unset?: string[] | undefined;
+}
+
+/** Change a profile by name. Refuses names that match nothing. */
+export function changeProfile(
+  profile: Profile,
+  changes: ProfileChanges,
+  library: Resource[],
+): Profile {
+  const picked = changePicks(profile, changes, library);
+  const changed = {
+    ...picked,
+    resources: changeScopes(picked, changes, library),
+    settings: changeSettings(profile, changes),
+  };
+  // Reading it back finds clashes and refused settings before it is saved.
+  return parseProfile(profile.name, toFile(changed));
+}
+
+function changePicks(
+  profile: Profile,
+  { add = [], remove = [] }: ProfileChanges,
+  library: Resource[],
+): Profile {
+  refuseBoth("--add", add, "--remove", remove);
+  const unknown = add.find((name) => !matchesAny(name, library));
+  if (unknown !== undefined) {
+    throw new UserError(
+      `The library has no resource or use-case "${unknown}". Run "rho resource list" to see what it has.`,
+    );
+  }
+  const removable = [
+    ...library,
+    ...profile.resources.map(({ resource }) => toNamed(resource)),
+    ...profile.packages
+      .filter((item) => !findPackage(item, library))
+      .map(({ name }) => ({ id: name })),
+  ];
+  const unmatched = remove.find((name) => !matchesAny(name, removable));
+  if (unmatched !== undefined) {
+    throw new UserError(
+      `Neither the library nor profile "${profile.name}" has a resource or use-case "${unmatched}". Run "rho resource list" or "rho profile show ${profile.name}" to see the names.`,
+    );
+  }
+
+  const added = library.filter((item) => decide(item, add, remove));
+  const problem = findPickProblem(added);
+  if (problem) throw new UserError(problem);
+
+  const resources = profile.resources.filter(
+    ({ resource }) => decide(toNamed(resource), add, remove) !== false,
+  );
+  for (const { id, scope } of added.filter(isFileResource)) {
+    if (resources.some(({ resource }) => resource === id)) continue;
+    resources.push({ resource: id, scope });
+  }
+  const packages = new Map(
+    profile.packages
+      .filter((item) => !removesPackage(item, add, remove, library))
+      .map((item) => [item.name, item]),
+  );
+  for (const { name, source, version } of added.filter(isPackage)) {
+    packages.set(name, { name, source, version });
+  }
+  if (remove.length > 0 && resources.length + packages.size === 0) {
+    throw new UserError(
+      `That would leave nothing in profile "${profile.name}". It needs at least one resource.`,
+    );
+  }
+  return { ...profile, resources, packages: [...packages.values()] };
+}
+
+function removesPackage(
+  item: PackageSource,
+  add: string[],
+  remove: string[],
+  library: Resource[],
+): boolean {
+  // Two use-cases can have the same package, and either name can remove it.
+  const named = library.some(
+    (other) =>
+      isPackage(other) &&
+      other.source === item.source &&
+      remove.includes(other.id),
+  );
+  const known = findPackage(item, library) ?? { id: item.name };
+  return named || decide(known, add, remove) === false;
+}
+
+function changeScopes(
+  { name, resources, packages }: Profile,
+  { repoLevel = [], userLevel = [] }: ProfileChanges,
+  library: Resource[],
+): Profile["resources"] {
+  refuseBoth("--repo-level", repoLevel, "--user-level", userLevel);
+  const picked = resources.map(({ resource }) => toNamed(resource));
+  for (const wanted of [...repoLevel, ...userLevel]) {
+    if (matchesAny(wanted, picked)) continue;
+    const isPackageName =
+      library.some((item) => isPackage(item) && item.id === wanted) ||
+      packages.some((item) => item.name === wanted);
+    throw new UserError(
+      isPackageName
+        ? `${wanted} is a package, so it can't be repo-level or user-level.`
+        : `Profile "${name}" doesn't pick "${wanted}", or anything in it that can be repo-level or user-level.`,
+    );
+  }
+  return resources.map(({ resource, scope }) => {
+    const repo = decide(toNamed(resource), repoLevel, userLevel);
+    if (repo === undefined) return { resource, scope };
+    return { resource, scope: repo ? "repo" : "user" };
+  });
+}
+
+function changeSettings(
+  { name, settings }: Profile,
+  { set = {}, unset = [] }: ProfileChanges,
+): JsonObject {
+  refuseBoth("--set", Object.keys(set), "--unset", unset);
+  const unknown = unset.find((setting) => !Object.hasOwn(settings, setting));
+  if (unknown !== undefined) {
+    throw new UserError(`Profile "${name}" has no setting "${unknown}".`);
+  }
+  const kept = Object.entries(settings).filter(([key]) => !unset.includes(key));
+  return { ...Object.fromEntries(kept), ...set };
+}
+
+/** Something that the user can name by its ID, or by its use-case. */
+interface Named {
+  id: string;
+  useCase?: string | undefined;
+}
+
+function toNamed(id: string): Named {
+  return { id, useCase: id.split("/")[0] };
+}
+
+function matchesAny(name: string, items: Named[]): boolean {
+  return items.some(({ id, useCase }) => id === name || useCase === name);
+}
+
+/**
+ * Whether the user said yes or no to an item, or undefined if neither. Its own
+ * name wins over its use-case.
+ */
+function decide(
+  { id, useCase }: Named,
+  yes: string[],
+  no: string[],
+): boolean | undefined {
+  for (const name of [id, useCase]) {
+    if (name === undefined) continue;
+    if (yes.includes(name)) return true;
+    if (no.includes(name)) return false;
+  }
+  return undefined;
+}
+
+function refuseBoth(
+  option: string,
+  names: string[],
+  otherOption: string,
+  others: string[],
+): void {
+  const both = names.find((name) => others.includes(name));
+  if (both === undefined) return;
+  throw new UserError(`"${both}" is in both ${option} and ${otherOption}.`);
+}
+
 /** The files a profile picks. Refuses if any is missing from the library. */
 export function resolveResources(
   profile: Profile,
@@ -236,16 +414,21 @@ export async function saveProfile(
   libraryDir: string,
   profile: Profile,
 ): Promise<void> {
-  const { name, resources, packages, settings } = profile;
-  await withHistory(libraryDir, `Save profile ${name}`, async () => {
-    await writeJson(profileFile(libraryDir, name), {
-      schemaVersion: 1,
-      name,
-      resources,
-      packages: packages.map(({ source }) => source),
-      settings,
-    });
-  });
+  const { name } = profile;
+  await withHistory(libraryDir, `Save profile ${name}`, () =>
+    writeJson(profileFile(libraryDir, name), toFile(profile)),
+  );
+}
+
+/** What the profile's file holds. `parseProfile` reads it. */
+function toFile({ name, resources, packages, settings }: Profile): JsonObject {
+  return {
+    schemaVersion: 1,
+    name,
+    resources,
+    packages: packages.map(({ source }) => source),
+    settings,
+  };
 }
 
 export async function removeProfile(

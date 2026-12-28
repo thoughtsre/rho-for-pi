@@ -2,7 +2,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { MERGE_SCRIPT, type PiSetup, parseSettings } from "./settings.ts";
+import {
+  MERGE_SCRIPT,
+  type PiSetup,
+  parseSettingArgs,
+  parseSettings,
+} from "./settings.ts";
 import { tempHome, write } from "./test-helpers.ts";
 
 const image = {
@@ -93,4 +98,36 @@ test("works without a settings.json, and stops at a broken one", () => {
 
 test("refuses settings that rho depends on", () => {
   expect(() => parseSettings({ sessionDir: "/tmp" })).toThrow("sessionDir");
+});
+
+test("reads settings from the command line as JSON, or else as text", () => {
+  const args = [
+    "defaultThinkingLevel=high",
+    "hideThinkingBlock=true",
+    "retries=-1",
+    'compaction={"enabled":false}',
+    'quoted="5"',
+    "url=http://a/?b=c",
+    "empty=",
+  ];
+  expect(parseSettingArgs(args)).toEqual({
+    defaultThinkingLevel: "high",
+    hideThinkingBlock: true,
+    retries: -1,
+    compaction: { enabled: false },
+    quoted: "5",
+    url: "http://a/?b=c",
+    empty: "",
+  });
+});
+
+test.each([
+  ["theme", "needs a setting and a value"],
+  ["=dark", "needs a setting and a value"],
+  ["compaction.enabled=false", `'compaction={"enabled":false}'`],
+  ["compaction={enabled:false}", "compaction isn't valid JSON"],
+  ["list=[1,", "list isn't valid JSON"],
+  ['theme="dark', "theme isn't valid JSON"],
+])("refuses the setting %s", (arg, message) => {
+  expect(() => parseSettingArgs([arg])).toThrow(message);
 });

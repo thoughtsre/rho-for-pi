@@ -56,7 +56,7 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 
 ## Profile: `library/profiles/<name>.json`
 
-`rho profile create` writes this file. The user can edit it by hand to change scopes and settings.
+`rho profile create` and [`rho profile edit`](cli.md#changing-a-profile-with-options) write this file, including its scopes and settings. The user can also edit it by hand.
 
 ```json
 {

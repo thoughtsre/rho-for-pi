@@ -4,6 +4,7 @@ import { entryKind } from "../core/files.ts";
 import { type Resource, readLibrary } from "../core/library.ts";
 import {
   assertProfileExists,
+  changeProfile,
   currentPicks,
   findPickProblem,
   listProfiles,
@@ -16,11 +17,22 @@ import {
   withPicks,
 } from "../core/profile.ts";
 import { assertGroupName } from "../core/resources.ts";
+import { parseSettingArgs } from "../core/settings.ts";
 import { chooseResources } from "./choose.ts";
-import { type Prompts, problemOf } from "./prompts.ts";
+import { problemOf } from "./prompts.ts";
 import { confirmer, titledTable, type Ui } from "./ui.ts";
 
 const NAME = "its name. Without one, rho shows a list.";
+
+/** The options that change a profile without the checkboxes. */
+interface ChangeOptions {
+  add?: string[];
+  remove?: string[];
+  repoLevel?: string[];
+  userLevel?: string[];
+  set?: string[];
+  unset?: string[];
+}
 
 /** Add `rho profile`, which manages profiles. */
 export function addProfileCommand(
@@ -32,36 +44,35 @@ export function addProfileCommand(
     .command("profile")
     .description("manage the sets of resources that projects start from");
 
-  command
+  const create = command
     .command("create")
     .description("pick the resources for a new profile")
-    .argument("[name]", "such as coding. Without one, rho asks.")
-    .action(async (given: string | undefined) => {
+    .argument("[name]", "such as coding. Without one, rho asks.");
+  addChangeOptions(create).action(
+    async (given: string | undefined, options: ChangeOptions) => {
       if (given !== undefined) await assertNewProfile(libraryDir, given);
-      const { library, prompts } = await readyToPick(libraryDir, ui);
-      const name =
-        given ??
-        saved(
-          await prompts.text({
-            message: "Name of the new profile",
-            example: "coding",
-            validate: (text) =>
-              problemOf(() => assertNewProfile(libraryDir, text)),
-          }),
-        );
+      const library = await readLibrary(libraryDir);
+      assertNotEmpty(library);
+      if (hasChanges(options) && !options.add) {
+        throw new UserError("Say what the new profile picks, with --add.");
+      }
+      const name = given ?? (await askNewName(libraryDir, ui));
       const empty = { name, resources: [], packages: [], settings: {} };
-      await pickAndSave(libraryDir, empty, library, prompts, ui);
-    });
+      await changeAndSave(libraryDir, empty, options, library, ui);
+    },
+  );
 
-  command
+  const edit = command
     .command("edit")
-    .description("change what a profile picks. Projects keep their copies.")
-    .argument("[name]", NAME)
-    .action(async (given: string | undefined) => {
+    .description("change a profile. Projects keep their copies.")
+    .argument("[name]", NAME);
+  addChangeOptions(edit)
+    .option("--unset <setting...>", "remove Pi settings from the profile")
+    .action(async (given: string | undefined, options: ChangeOptions) => {
       const name = await selectProfile(libraryDir, given, "change", ui);
       const profile = await readProfile(libraryDir, name);
-      const { library, prompts } = await readyToPick(libraryDir, ui);
-      await pickAndSave(libraryDir, profile, library, prompts, ui);
+      const library = await readLibrary(libraryDir);
+      await changeAndSave(libraryDir, profile, options, library, ui);
     });
 
   command
@@ -129,6 +140,25 @@ export function addProfileCommand(
     });
 }
 
+function addChangeOptions(command: Command): Command {
+  return command
+    .option(
+      "--add <name...>",
+      "pick resources or whole use-cases, named as in the library's list",
+    )
+    .option("--remove <name...>", "leave out resources or whole use-cases")
+    .option("--repo-level <name...>", "put these in the repo's own .pi/")
+    .option("--user-level <name...>", "keep these out of the repo")
+    .option(
+      "--set <setting=value...>",
+      "set Pi settings, such as defaultThinkingLevel=high",
+    );
+}
+
+function hasChanges(options: ChangeOptions): boolean {
+  return Object.keys(options).length > 0;
+}
+
 async function assertNewProfile(
   libraryDir: string,
   name: string,
@@ -168,19 +198,29 @@ async function selectProfile(
   return chosen;
 }
 
-/** Stop unless there are resources to pick, and somebody to pick them. */
-async function readyToPick(
+async function askNewName(
   libraryDir: string,
   { prompts }: Ui,
-): Promise<{ library: Resource[]; prompts: Prompts }> {
-  const library = await readLibrary(libraryDir);
-  if (library.length === 0) {
+): Promise<string> {
+  if (!prompts) {
     throw new UserError(
-      'The library is empty, so there is nothing to pick. Add to it with "rho resource add".',
+      'Give the new profile a name, such as "rho profile create coding".',
     );
   }
-  if (!prompts) throw new UserError("Picking resources needs a terminal.");
-  return { library, prompts };
+  return saved(
+    await prompts.text({
+      message: "Name of the new profile",
+      example: "coding",
+      validate: (text) => problemOf(() => assertNewProfile(libraryDir, text)),
+    }),
+  );
+}
+
+function assertNotEmpty(library: Resource[]): void {
+  if (library.length > 0) return;
+  throw new UserError(
+    'The library is empty, so there is nothing to pick. Add to it with "rho resource add".',
+  );
 }
 
 /** Stop if the user cancelled the question. */
@@ -191,32 +231,64 @@ function saved<T>(answer: T | undefined): T {
   return answer;
 }
 
+/** Make the changes in the options. Without any, show the checkboxes. */
+async function changeAndSave(
+  libraryDir: string,
+  profile: Profile,
+  options: ChangeOptions,
+  library: Resource[],
+  ui: Ui,
+): Promise<void> {
+  if (!hasChanges(options)) {
+    await pickAndSave(libraryDir, profile, library, ui);
+    return;
+  }
+  const set = options.set && parseSettingArgs(options.set);
+  const changed = changeProfile(profile, { ...options, set }, library);
+  await saveProfile(libraryDir, changed);
+  report(libraryDir, profile, changed, ui);
+}
+
 async function pickAndSave(
   libraryDir: string,
   profile: Profile,
   library: Resource[],
-  prompts: Prompts,
   ui: Ui,
 ): Promise<void> {
+  assertNotEmpty(library);
+  if (!ui.prompts) {
+    throw new UserError(
+      "Picking resources from a list needs a terminal. Without one, name them with --add, or use the other options that --help shows.",
+    );
+  }
   const before = currentPicks(profile, library);
   const picked = saved(
-    await chooseResources(library, before, prompts, findPickProblem),
+    await chooseResources(library, before, ui.prompts, findPickProblem),
   );
   const changed = withPicks(profile, picked, library);
   await saveProfile(libraryDir, changed);
-
   for (const id of missingResources(profile, library)) {
     ui.notify(`Dropped ${id}, because it isn't in the library any more.`);
   }
-  for (const { name, version } of profile.packages) {
-    const now = changed.packages.find((item) => item.name === name);
+  report(libraryDir, profile, changed, ui);
+}
+
+/** Say what was saved. */
+function report(
+  libraryDir: string,
+  before: Profile,
+  after: Profile,
+  ui: Ui,
+): void {
+  for (const { name, version } of before.packages) {
+    const now = after.packages.find((item) => item.name === name);
     if (now && now.version !== version) {
       ui.notify(`${name} changed from ${version} to ${now.version}.`);
     }
   }
-  ui.print(`Saved profile ${profile.name}: ${countPicks(changed)}`);
+  ui.print(`Saved profile ${after.name}: ${countPicks(after)}`);
   ui.print(
-    `To change its settings or scopes, edit ${profileFile(libraryDir, profile.name)}`,
+    `To change its settings or scopes, use "rho profile edit ${after.name}" with --set, --unset, --repo-level or --user-level, or edit ${profileFile(libraryDir, after.name)}`,
   );
 }
 

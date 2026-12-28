@@ -154,19 +154,60 @@ These commands manage the library. Existing projects keep their copies.
 
 | Command | What it does |
 | --- | --- |
-| `rho profile create [name]` | Pick the resources for a new profile from a list |
-| `rho profile edit [name]` | Change what a profile picks |
+| `rho profile create [name] [<options>]` | Pick the resources for a new profile, from a list or with options |
+| `rho profile edit [name] [<options>]` | Change a profile, from a list or with options |
 | `rho profile list` | List profiles |
 | `rho profile show [name]` | Show a profile, and where its file is |
 | `rho profile remove [name]` | Remove a profile. Existing projects keep their copies. |
 
-`create` and `edit` show the library as checkboxes, and need a terminal:
+### Picking from a list
+
+Without options, `create` and `edit` show the library as checkboxes. This needs a terminal:
 
 - Press Space on a resource to pick or clear it, or on a use-case for all of its resources.
 - Press Enter to save, or Esc to cancel.
 - If two picks have the same name, rho says so and asks again, with the picks kept.
 
-`edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. To change settings or scopes, edit the file that `show` names.
+`edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. A resource that left the library is dropped.
+
+### Changing a profile with options
+
+With any of these options, rho doesn't show the checkboxes, so no terminal is needed:
+
+| Option | What it does |
+| --- | --- |
+| `--add <name...>` | Pick resources. A package that is picked already gets the library's version. |
+| `--remove <name...>` | Leave out resources |
+| `--repo-level <name...>` | Make picked resources repo-level |
+| `--user-level <name...>` | Make picked resources user-level |
+| `--set <setting=value...>` | Set Pi settings |
+| `--unset <setting...>` | Remove Pi settings from the profile. Only `edit` has this. |
+
+```bash
+rho profile create research --add coding shared/skills/think --remove coding/skills/commit
+rho profile edit research --add coding/prompts/sprint.md --repo-level coding/skills/plan
+rho profile edit research --set defaultThinkingLevel=high --unset hideThinkingBlock
+```
+
+Names:
+
+- A name is a resource, as `rho resource list` prints it, or a use-case for everything in it.
+- A resource's own name wins over its use-case. So `--add coding --remove coding/skills/commit` picks all but one.
+- `--remove` also takes a resource that left the library. For a package that isn't in the library, use the name that `rho profile show` prints.
+- Put the profile's name before the options. Each option takes every name that follows it, and can be repeated.
+
+Changes:
+
+- Only what is named changes. Unlike the checkboxes, options don't update other packages or drop resources that left the library.
+- `create` needs `--add`, and a profile can't lose its last pick.
+- rho saves nothing if any name matches nothing, or if two options contradict each other.
+- A scope can only be given to a picked resource, and not to a package.
+
+Settings:
+
+- `--set` reads the value as JSON if it can, and otherwise as text. `true` is a boolean, and `high` is text.
+- A value that starts with `{`, `[` or `"` must be valid JSON. To set a number as text, quote it twice: `'name="5"'`.
+- Only top-level settings can be set, because a profile replaces each one as a whole. For a setting inside another, give all of it: `--set 'compaction={"enabled":false}'`.
 
 ## Models
 

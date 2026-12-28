@@ -20,6 +20,36 @@ export function parseSettings(value: unknown): JsonObject {
   return value;
 }
 
+/** Parse settings from the command line, such as `hideThinkingBlock=true`. */
+export function parseSettingArgs(args: string[]): JsonObject {
+  return Object.fromEntries(args.map(parseSettingArg));
+}
+
+function parseSettingArg(arg: string): [string, unknown] {
+  const equals = arg.indexOf("=");
+  if (equals < 1) {
+    throw new UserError(
+      `"${arg}" needs a setting and a value, such as defaultThinkingLevel=high.`,
+    );
+  }
+  const name = arg.slice(0, equals);
+  const value = arg.slice(equals + 1);
+  if (name.includes(".")) {
+    throw new UserError(
+      `"${name}" is inside another setting, and a profile replaces each top-level setting as a whole. Give all of it as JSON, such as 'compaction={"enabled":false}'.`,
+    );
+  }
+  try {
+    return [name, JSON.parse(value)];
+  } catch (error) {
+    // Text needs no quotes, unless it was meant to be JSON.
+    if (!/^\s*[{["]/.test(value)) return [name, value];
+    throw new UserError(
+      `The value of ${name} isn't valid JSON: ${(error as Error).message}`,
+    );
+  }
+}
+
 /** What a project adds to Pi's own setup in the sandbox. */
 export interface PiSetup {
   settings: JsonObject;
