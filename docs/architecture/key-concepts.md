@@ -15,9 +15,13 @@ Two examples:
 
 ## Project
 
-A profile applied to real folders. It holds its own copy of the skills, extensions and settings, plus its mounts and past sessions.
+A profile applied to one Git repo or one plain folder. It holds its own copy of the skills, extensions and settings, plus its mounts and past sessions. In a repo, it covers every worktree. Git is encouraged but not required, so a research folder works too.
 
 The copy is a fork. After creation, nothing syncs between the project and its profile. See [ADR-001](../decisions/001-project-copies-are-forks.md).
+
+## Workspace
+
+The folder a session works in. It is the main repo folder, one of its Git worktrees, or a plain folder. Only a project in a Git repo can have several. See [ADR-004](../decisions/004-project-per-repo-sandbox-per-worktree.md).
 
 ## Session
 
@@ -30,13 +34,13 @@ Where a project's copy of a skill or extension goes.
 | Scope | Location | Versioned by |
 | --- | --- | --- |
 | User-level | The project's `agent/` folder in rho's storage | rho |
-| Repo-level | `.pi/skills/` or `.pi/extensions/` in the project's repo | That repo's own Git |
+| Repo-level | `.pi/skills/` or `.pi/extensions/` in the repo or plain folder | The repo's own Git, or nothing in a plain folder |
 
 User-level items are available inside the sandbox only. They are never installed into the host's own Pi setup.
 
 ## Sandbox
 
-The `sbx` virtual machine that Pi runs in. Each project has one and reuses it. It can be deleted and recreated, so nothing that matters is stored only inside it.
+The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it, so a sandbox is identified by its project and workspace together. It can be deleted and recreated, so nothing that matters is stored only inside it.
 
 ## Model server
 

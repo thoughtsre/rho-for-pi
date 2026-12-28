@@ -6,7 +6,7 @@ rho launches the Pi coding agent in a Docker sandbox with per-project skills, ex
 
 ## Status
 
-There is no code yet. The [launch test](docs/setup/launch-test.md) passed on 28 December 2026, so `sbx` is confirmed as the sandbox.
+The code is a scaffold: only `rho --help` and `rho --version` work. The [launch test](docs/setup/launch-test.md) passed on 28 December 2026, so `sbx` is confirmed as the sandbox.
 
 The next step is one thin path end to end: one skill, one profile, one project, launch, delete the sandbox, resume.
 
@@ -24,7 +24,8 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
 - `docs/decisions/` — ADRs
   - [001](docs/decisions/001-project-copies-are-forks.md) — [Accepted] project copies never sync with their templates
   - [002](docs/decisions/002-typescript-cli-before-tauri.md) — [Accepted] TypeScript CLI first, Tauri app later
-  - [003](docs/decisions/003-sbx-as-the-sandbox.md) — [Accepted] Pi runs in Docker's `sbx`, with one sandbox per project
+  - [003](docs/decisions/003-sbx-as-the-sandbox.md) — [Accepted] Pi runs in Docker's `sbx`
+  - [004](docs/decisions/004-project-per-repo-sandbox-per-worktree.md) — [Accepted] one project per repo, one sandbox per worktree
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [launch-test.md](docs/setup/launch-test.md) — manual test of Pi in `sbx`
@@ -42,7 +43,8 @@ Add other folders only when there is real content for them.
 
 - **Library:** skill and extension templates.
 - **Profile:** a template that picks library items and settings for a kind of work.
-- **Project:** a forked copy of a profile applied to real folders, plus its mounts and past sessions.
+- **Project:** a forked copy of a profile applied to one repo or plain folder, plus its mounts and past sessions.
+- **Workspace:** the folder a session works in. It is the repo, one of its worktrees, or a plain folder.
 - **Session:** one Pi run in a sandbox, new or resumed.
 
 ## Product rules
@@ -51,10 +53,11 @@ These are settled. Don't change them without asking.
 
 - A project's copy is a fork. Never sync it with its template in either direction. Don't build drift checks, update prompts or a "push back to template" feature.
 - User-level skills exist only in rho's storage and the sandbox. Never write to the host's `~/.pi/agent`.
-- Repo-level skills are copied into the project repo's `.pi/` folder and versioned by that repo's own Git.
+- Repo-level skills are copied into the repo's or folder's own `.pi/`. rho doesn't version them. In a repo, that repo's own Git does.
 - rho versions library items, profiles, and each project's user-level copies and settings with Git.
 - rho ships empty: no bundled skills, extensions or profiles.
-- Each project keeps one sandbox and reuses it.
+- A project works in a Git repo or a plain folder, such as one for research. Git is encouraged, but never require it or run `git init` for the user.
+- In a Git repo, one project covers all the worktrees. Each worktree keeps its own sandbox and reuses it, so identify a sandbox by project and workspace together.
 - The only model provider for now is an OpenAI-compatible endpoint that the user runs. Don't tie rho to a particular server, and don't require a hosted provider or an API key.
 
 ## Safety rules
@@ -62,7 +65,8 @@ These are settled. Don't change them without asking.
 Treat everything inside the sandbox as untrusted, including skill files that Pi can edit. The reasons are in the [system overview](docs/architecture/system-overview.md#trust-boundary).
 
 - Never mount the home folder, `~/.config`, `~/.ssh`, `~/.pi/agent` or all of `~/.config/rho`. From rho's storage, mount only the current project's `agent/` and `sessions/`.
-- Never mount a `.git` folder that rho uses on the host.
+- Never mount a `.git` folder from rho's own storage. The user's repo is different: a linked worktree needs its main `.git` mounted.
+- Before starting a session, create placeholders in the sandbox for the repo's other worktrees. Otherwise `git worktree prune` there disconnects them on the host.
 - Never execute library or project-copy content on the host, including install scripts. Install packages inside the sandbox.
 - Don't follow symlinks when copying or committing files that the sandbox could have changed.
 - For model access, add a rule for only the model server's host and port, and only for that sandbox. Never widen the machine-wide `sbx` policy.
@@ -82,11 +86,23 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 ## Build and test
 
-Not set up yet. The tools are listed in the [requirements](docs/setup/requirements.md#to-develop-rho). Add the real commands here once they exist.
+| Command | What it does |
+| --- | --- |
+| `npm ci` | Install dependencies |
+| `npm run check` | Run every check below, then build. Do this before committing. |
+| `npm run lint` | Check formatting and lint rules |
+| `npm run format` | Fix formatting and safe lint errors |
+| `npm run typecheck` | Check types |
+| `npm test` | Run tests |
+| `npm run build` | Compile to `dist/` |
+| `node src/cli/main.ts` | Run the CLI without building |
 
 - Use npm, and the Node version in `.nvmrc`.
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.
+- `src/core` can't import from `src/cli` or use `console`. Biome enforces both.
+- Use `.ts` extensions in relative imports, so that Node can run the source directly.
+- Put tests next to the code, as `<name>.test.ts`.
 
 ## Scope of the first version
 
@@ -102,6 +118,5 @@ Ask before building anything that depends on one of these. Remove an item once i
 - **Copying files into the sandbox:** mounts are enough so far. Which files rho should copy in instead, such as the image's own Pi guidance, is undecided.
 - **Moving the model server:** an existing sandbox keeps its old network rule. How rho replaces it is undecided.
 - **Packs:** whether to group a workflow with its extension, scripts, prompts and config.
-- **Several profiles per folder:** whether one folder can have two projects.
 - **Shared repo folders:** how to handle packages such as `node_modules` in a repo used by both macOS and the Linux sandbox.
 - **Package name:** `rho` is taken on npm. Use a scoped name, and check for other tools with a `rho` command.

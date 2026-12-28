@@ -52,14 +52,15 @@ Storing data as JSON is settled. The fields below are proposed. Each file carrie
   "schemaVersion": 1,
   "id": "my-app-7f3k",
   "createdFromProfile": "coding",
-  "workspace": "/Users/me/code/my-app",
+  "folder": "/Users/me/code/my-app",
   "mounts": [{ "path": "/Users/me/data", "readOnly": true }],
-  "network": { "allow": ["registry.npmjs.org"] },
-  "sandboxName": "rho-my-app-7f3k"
+  "network": { "allow": ["registry.npmjs.org"] }
 }
 ```
 
 - `createdFromProfile` is a label only. Nothing reads it to sync.
+- `folder` is the main repo folder, or the plain folder where `rho init` ran.
+- Worktrees and sandboxes are not listed here. rho gets worktrees from Git, and builds each sandbox name from the project ID and the workspace path.
 - Past sessions are not listed here. rho reads them from the files in `sessions/`.
 
 ## Generated: `projects/<id>/agent/models.json`

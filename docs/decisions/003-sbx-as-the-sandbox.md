@@ -1,8 +1,9 @@
 # ADR-003: Use Docker's sbx as the sandbox
 
-**Status**: Accepted
+**Status**: Accepted. The rule of one sandbox per project is superseded by [ADR-004](004-project-per-repo-sandbox-per-worktree.md).
 **Status history**:
 - 2026-12-28 — Accepted (launch test passed)
+- 2026-12-28 — Partly superseded by ADR-004
 
 **Implementation**: none yet
 

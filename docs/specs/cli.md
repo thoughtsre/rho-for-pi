@@ -1,6 +1,48 @@
 # CLI commands
 
-These commands are proposed. Every command that returns data supports `--json`, so that the desktop app can use it.
+These commands are agreed but not built yet. Only `rho --help` and `rho --version` work today.
+
+Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete something ask first, unless `--yes` is given.
+
+## Daily use
+
+| Command | What it does |
+| --- | --- |
+| `rho` | Start a new session in the current workspace |
+| `rho resume [session]` | Resume a session, or the latest one if none is given |
+| `rho sessions` | List the current workspace's sessions |
+
+A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` picks from the current workspace's sessions.
+
+## Projects
+
+`show`, `edit` and `remove` act on the current folder's project unless an ID is given.
+
+| Command | What it does |
+| --- | --- |
+| `rho init --profile <name> [--mount <path>[:ro]]` | Create a project for the current repo or plain folder |
+| `rho project list` | List projects |
+| `rho project show [id]` | Show a project's settings, mounts, worktrees and sandboxes |
+| `rho project edit [id]` | Edit `project.json` |
+| `rho project remove [id]` | Delete the project's sandboxes, copies and sessions |
+
+- `rho init` asks before overwriting anything that already exists in the repo's `.pi/` folder.
+- `rho init` works without Git. It mentions that Git is recommended, but doesn't run `git init`.
+- `rho init` refuses in the home folder, because that folder must never be mounted.
+- `rho init` refuses if the repo or folder already has a project. Worktrees use the repo's project, so they don't need their own `rho init`.
+- `rho project remove` never touches the user's repo, including its `.pi/` folder.
+
+## Sandbox
+
+| Command | What it does |
+| --- | --- |
+| `rho sandbox list` | List the project's sandboxes and their workspaces |
+| `rho sandbox reset` | Delete the current workspace's sandbox and create it again, with its mounts and network rules |
+| `rho sandbox prune` | Delete sandboxes whose workspace no longer exists |
+
+Sessions and the project's copies are kept, because they live on the host. Anything installed only inside the sandbox is lost.
+
+Changing a project's mounts needs a reset in each workspace. `rho project edit` says so when it applies.
 
 ## Library
 
@@ -10,30 +52,32 @@ These commands are proposed. Every command that returns data supports `--json`, 
 | `rho library list` | List library items |
 | `rho library remove <name>` | Remove an item. Existing projects keep their copies. |
 
+`rho library remove` refuses if a profile still uses the item, and names the profile.
+
 ## Profiles
 
 | Command | What it does |
 | --- | --- |
-| `rho profile create <name>` | Create a profile |
-| `rho profile edit <name>` | Edit a profile. Only new projects are affected. |
+| `rho profile create <name>` | Create a profile and open it for editing |
 | `rho profile list` | List profiles |
-
-## Projects and sessions
-
-| Command | What it does |
-| --- | --- |
-| `rho init --profile <name> [--mount <path>[:ro]]` | Create a project for the current folder |
-| `rho` | Start a new session |
-| `rho resume [session]` | Resume an earlier session |
-| `rho sessions` | List the project's sessions |
-| `rho projects` | List projects |
-
-`rho init` asks before overwriting anything that already exists in the repo's `.pi/` folder.
+| `rho profile show <name>` | Show a profile |
+| `rho profile edit <name>` | Edit a profile. Only new projects are affected. |
+| `rho profile remove <name>` | Remove a profile. Existing projects keep their copies. |
 
 ## Machine
 
 | Command | What it does |
 | --- | --- |
 | `rho model set <url>` | Set the model server's address |
-| `rho model list` | List models |
+| `rho model list` | List the models the server offers |
+| `rho model use <id> [--context-window <tokens>]` | Choose the default model |
 | `rho doctor` | Check `sbx`, the Docker sign-in, the platform and the model server |
+
+Model servers don't report the context window in a standard way, so `rho model use` asks for it if the option is missing.
+
+## How editing works
+
+`edit` commands open a copy of the JSON file in `$VISUAL` or `$EDITOR`. When the editor closes, rho validates the copy:
+
+- **Valid:** rho replaces the original.
+- **Invalid:** rho shows the errors and offers to reopen the copy. The original is unchanged until the copy is valid.
