@@ -172,8 +172,8 @@ These commands manage `models.json`, which every project shares. Changes apply a
 
 `rho model add` needs a terminal. It asks for:
 
-1. The server's URL. rho connects to it and gets its list of models.
-2. A name for the provider. rho suggests one from the URL's host.
+1. Which server has the model: a provider in the file, or a new server. rho skips this if the file has no provider.
+2. For a new server, its URL and a name for the provider. rho suggests a name from the URL's host.
 3. The models to add, picked from a numbered list.
 4. Which of them support thinking.
 5. Which model Pi starts with, if there is more than one. rho puts it first in the file.
@@ -189,7 +189,8 @@ It then shows the settings for each model. Press Enter to save them, or type a m
 - For a server on this machine, type its `localhost` address. rho saves it as `host.docker.internal`, which is how the sandbox reaches it.
 - If there is nothing at the URL, rho tries it with `/v1` at the end, and saves the one that worked.
 - rho refuses a URL with a username, password or query, because it doesn't store credentials. It doesn't follow redirects.
-- If the URL is in the file already, rho adds to that provider and doesn't ask for a name.
+- rho connects to the server for its list of models. If a provider's server can't be reached, rho says so and asks again.
+- If the URL of a new server is in the file already, rho adds to that provider and doesn't ask for a name.
 - Run it again to change the model that Pi starts with. If the file has several models, press Enter to add none.
 - rho never changes the settings of a model that is in the file already. To change them, edit the file, or remove the model and add it again.
 - Sampling and `compat` options aren't detected. Add them by hand if the server needs them.

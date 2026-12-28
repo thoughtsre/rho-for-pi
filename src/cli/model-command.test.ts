@@ -121,6 +121,9 @@ test("sets up the first model", async () => {
 test("asks again after every bad answer", async () => {
   const { shown, error, left } = await rho("add", [
     "",
+    "3",
+    "2",
+    "",
     "localhost",
     "http://localhost:1/v1",
     `${url}/nothing`,
@@ -216,7 +219,11 @@ test("a second run adds to the same provider, and can change the start", async (
   rmSync(file);
   await rho("add", [url, "", "1", "", ""]);
   // Only what isn't in the file is numbered.
-  const second = await rho("add", [`${url}/`, "1", "", "2", ""]);
+  const second = await rho("add", ["1", "1", "", "2", ""]);
+  expect(second.shown).toContain(
+    `  1  local         localhost:${server.port}\n  2  a new server\n`,
+  );
+  expect(second.shown).not.toContain("Server URL");
   expect(second.shown).not.toContain("Provider name");
   expect(second.shown).toContain("  1  small    context 8,192\n");
   expect(second.shown).toContain("  1  big  (local)\n  2  small  (local)\n");
@@ -224,27 +231,52 @@ test("a second run adds to the same provider, and can change the start", async (
   expect(ids("local")).toEqual(["small", "big"]);
 
   // Enter adds nothing, but still offers to change the starting model.
-  const third = await rho("add", [url, "", "2"]);
+  const third = await rho("add", ["1", "", "2"]);
   expect(third).toMatchObject({ error: undefined, left: [] });
   expect(ids("local")).toEqual(["big", "small"]);
 
   offered.pop();
   const before = text();
-  const fourth = await rho("add", [url, ""]);
+  // Typing the URL again finds the same provider.
+  const fourth = await rho("add", ["2", `${url}/`, ""]);
+  expect(fourth.shown).not.toContain("Provider name");
   expect(fourth.shown).toContain("in the file already");
   expect(fourth.out).toBe("Nothing changed.");
   expect(text()).toBe(before);
 });
 
+test("asks again if a provider's server can't be reached", async () => {
+  const down = await startServer(() => {});
+  down.close();
+  const at = (port: number) => ({
+    baseUrl: `http://host.docker.internal:${port}/v1`,
+    models: [{ id: "small" }],
+  });
+  save({ down: at(down.port), up: at(server.port) });
+  const { shown, error, left } = await rho("add", ["1", "2", "1", "", "1", ""]);
+  expect({ error, left }).toEqual({ error: undefined, left: [] });
+  expect(shown).toContain(`Can't reach http://localhost:${down.port}`);
+  expect(ids("up")).toEqual(["small", "big"]);
+  expect(ids("down")).toEqual(["small"]);
+});
+
 test("suggests another name when the host's name is taken", async () => {
-  const { shown } = await rho("add", [url]);
+  const { shown } = await rho("add", ["2", url]);
   expect(shown).toContain("Provider name [local-2]: ");
 });
 
 test("keeps an edit made while the questions were open", async () => {
   // rho has read the file by the time it asks the server.
   onRequest = () => save({ local: provider("models.example", "m", "by-hand") });
-  const { shown, error } = await rho("add", [url, "mine", "1", "", "1", ""]);
+  const { shown, error } = await rho("add", [
+    "2",
+    url,
+    "mine",
+    "1",
+    "",
+    "1",
+    "",
+  ]);
   expect(error).toBeUndefined();
   expect(shown).not.toContain("by-hand");
   expect(ids("local")).toEqual(["m", "by-hand"]);
@@ -253,7 +285,20 @@ test("keeps an edit made while the questions were open", async () => {
 
 test("saves nothing if cancelled at any question, or without a terminal", async () => {
   const before = text();
-  const answers = [url, "mine", "1,3", "1", "4096", "2", "1", "", "", "", ""];
+  const answers = [
+    "2",
+    url,
+    "mine",
+    "1,3",
+    "1",
+    "4096",
+    "2",
+    "1",
+    "",
+    "",
+    "",
+    "",
+  ];
   for (let i = 0; i <= answers.length; i++) {
     const { error, left } = await rho("add", answers.slice(0, i));
     expect(left).toEqual([]);
@@ -267,7 +312,7 @@ test("saves nothing if cancelled at any question, or without a terminal", async 
 
 test("explains a server without models", async () => {
   offered = [];
-  const { shown, error } = await rho("add", [url]);
+  const { shown, error } = await rho("add", ["2", url]);
   expect(shown).toContain("offers no models");
   expect(error).toContain("nothing was added");
 });

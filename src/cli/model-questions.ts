@@ -1,5 +1,6 @@
 import { UserError } from "../core/errors.ts";
 import {
+  fetchModels,
   findServer,
   HOST_MACHINE,
   parseServerUrl,
@@ -69,16 +70,47 @@ export async function askModels(
   return { provider, baseUrl, models, start };
 }
 
-/** Ask for a URL until a server with models answers there. */
-async function askServer(
-  providers: Provider[],
-  terminal: Terminal,
-): Promise<{
+interface Server {
   baseUrl: string;
   offered: ServerModel[];
   /** The provider in the file with this URL. */
   existing: Provider | undefined;
-}> {
+}
+
+/** Ask for a provider in the file or a new server, until one answers. */
+async function askServer(
+  providers: Provider[],
+  terminal: Terminal,
+): Promise<Server> {
+  const { output } = terminal;
+  while (providers.length > 0) {
+    output.write("Where is the model?\n");
+    const rows = providers.map(({ name, host }) => [name, host]);
+    output.write(lines([...rows, ["a new server", ""]]));
+    // Null stands for a new server.
+    const choices = [...providers, null];
+    const existing = answered(
+      await ask(terminal, `Server (1-${choices.length}): `, (text) =>
+        pick(choices, text),
+      ),
+    );
+    if (!existing) break;
+    const { baseUrl } = existing;
+    try {
+      return { baseUrl, offered: await fetchModels(baseUrl), existing };
+    } catch (error) {
+      if (!(error instanceof UserError)) throw error;
+      output.write(`${error.message}\n`);
+    }
+  }
+  return askNewServer(providers, terminal);
+}
+
+/** Ask for a URL until a server with models answers there. */
+async function askNewServer(
+  providers: Provider[],
+  terminal: Terminal,
+): Promise<Server> {
   while (true) {
     const text = answered(
       await ask(
