@@ -43,6 +43,8 @@ git config user.name "$(git -C "$repo" config user.name)"
 git config user.email "$(git -C "$repo" config user.email)"
 
 npm ci --no-audit --no-fund
+# This includes the development tools, because they build the package.
+npm audit || fail "npm audit didn't pass, so nothing was released."
 npm run check
 previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
 notes=$(git log --reverse --format='- %s' "${previous:+$previous..}HEAD")

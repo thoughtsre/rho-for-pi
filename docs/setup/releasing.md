@@ -37,10 +37,12 @@ Add `--dry-run` to check and build without releasing.
 
 The script does these steps:
 
-1. Clone the repo into a temporary folder, and run `npm run check` there.
+1. Clone the repo into a temporary folder, and run `npm audit` and `npm run check` there.
 2. Update the version in `package.json` and `package-lock.json`, commit it, and tag it.
 3. Build the package, and check that it installs and runs.
 4. List the commits since the last release, and ask before going on.
 5. Push `main` and the tag, then create the GitHub release with that list as its notes.
+
+The script stops if `npm audit` reports a vulnerability of any severity, including in the development tools. If the fix is too new to install, see the [dependency rules](requirements.md#dependency-rules).
 
 Your repo and GitHub don't change before step 5. That step pushes every commit on `main` that isn't on GitHub yet.
