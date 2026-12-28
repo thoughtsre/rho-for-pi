@@ -1,6 +1,6 @@
 # System overview
 
-This describes the intended design. None of it is built yet. The storage layout, launch sequence and code layout are proposed, and depend on the [launch test](../setup/launch-test.md).
+This describes the intended design. None of it is built yet. The storage location and code layout are settled. The folder layout inside the storage location and the launch sequence are proposed, and depend on the [launch test](../setup/launch-test.md).
 
 ## Components
 
@@ -18,15 +18,18 @@ host                                      sandbox (one per project)
                                           OpenAI-compatible model server
 ```
 
-- `packages/core` holds all logic.
-- `packages/cli` is a thin layer over core.
-- `apps/desktop` will hold the Tauri app. It calls the bundled CLI and reads its `--json` output.
+rho is one npm package with two source folders:
+
+- `src/core` holds all logic. It never prints to the terminal or reads command-line arguments.
+- `src/cli` is a thin layer that reads commands, calls core and prints results.
+- `src/cli` may import from `src/core`, but never the other way round. Enforce this with a lint rule.
+- `apps/desktop` will hold the Tauri app, with its own `package.json`. It calls the bundled CLI and reads its `--json` output.
 - Every `sbx` call goes through one sandbox interface in core, with a fake version for tests. `sbx` changes quickly, and Linux may need different handling.
 
 ## Storage on the host
 
 ```txt
-~/.rho/
+~/.config/rho/
 ├── config.json               # this machine's settings, such as the model server
 ├── library/                  # one Git repo
 │   ├── skills/<name>/SKILL.md

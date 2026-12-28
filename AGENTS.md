@@ -18,7 +18,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
 - `docs/architecture/` — how the system is designed to work
   - [system-overview.md](docs/architecture/system-overview.md) — components, storage, launch sequence and trust boundary
   - [key-concepts.md](docs/architecture/key-concepts.md) — vocabulary
-  - [tech-stack.md](docs/architecture/tech-stack.md) — settled and proposed technology choices
+  - [tech-stack.md](docs/architecture/tech-stack.md) — technology choices
 - `docs/specs/` — formats and interfaces
   - [file-formats.md](docs/specs/file-formats.md) — `config.json`, profiles, `project.json` and `models.json`
   - [cli.md](docs/specs/cli.md) — commands
@@ -26,6 +26,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [001](docs/decisions/001-project-copies-are-forks.md) — [Accepted] project copies never sync with their templates
   - [002](docs/decisions/002-typescript-cli-before-tauri.md) — [Accepted] TypeScript CLI first, Tauri app later
 - `docs/setup/` — runbooks
+  - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [launch-test.md](docs/setup/launch-test.md) — manual test of Pi in `sbx`
 
 Add other folders only when there is real content for them.
@@ -60,7 +61,7 @@ These are settled. Don't change them without asking.
 
 Treat everything inside the sandbox as untrusted, including skill files that Pi can edit. The reasons are in the [system overview](docs/architecture/system-overview.md#trust-boundary).
 
-- Never mount the home folder, `~/.ssh`, `~/.pi/agent` or all of `~/.rho`. From rho's storage, mount only the current project's `agent/` and `sessions/`.
+- Never mount the home folder, `~/.config`, `~/.ssh`, `~/.pi/agent` or all of `~/.config/rho`. From rho's storage, mount only the current project's `agent/` and `sessions/`.
 - Never mount a `.git` folder that rho uses on the host.
 - Never execute library or project-copy content on the host, including install scripts. Install packages inside the sandbox.
 - Don't follow symlinks when copying or committing files that the sandbox could have changed.
@@ -81,7 +82,11 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 ## Build and test
 
-Not set up yet. The proposed tools are in the [tech stack](docs/architecture/tech-stack.md#proposed). Add the real commands here once they exist.
+Not set up yet. The tools are listed in the [requirements](docs/setup/requirements.md#to-develop-rho). Add the real commands here once they exist.
+
+- Use npm, and the Node version in `.nvmrc`.
+- Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
+- Commit `package-lock.json`, and install with `npm ci`.
 
 ## Scope of the first version
 
@@ -99,5 +104,4 @@ Ask before building anything that depends on one of these. Remove an item once i
 - **Packs:** whether to group a workflow with its extension, scripts, prompts and config.
 - **Several profiles per folder:** whether one folder can have two projects.
 - **Shared repo folders:** how to handle packages such as `node_modules` in a repo used by both macOS and the Linux sandbox.
-- **Tooling:** package manager, test runner, linter and CLI parser are proposed, not settled.
 - **Package name:** `rho` is taken on npm. Use a scoped name, and check for other tools with a `rho` command.

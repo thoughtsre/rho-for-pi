@@ -1,10 +1,10 @@
 # Launch test
 
-Run this by hand on macOS before writing the app. **It has not been run yet.** The commands come from documentation, so check each flag against the installed version.
+Run this by hand on macOS before writing the app. **It has not been run yet.** The `sbx` commands and flags exist in version 0.57.0, according to its help text. Check them again if your version differs.
 
 ## Before you start
 
-- Install `sbx` and sign in with `sbx login`.
+- Install the [requirements](requirements.md#to-run-rho) and sign in with `sbx login`.
 - Start the model server with a model loaded. Any OpenAI-compatible endpoint works.
 - Create a throwaway repo at `~/code/demo-repo` with one skill in `.pi/skills/`.
 
@@ -39,7 +39,7 @@ MODEL_ID="..."
 ## 2. Create the project folders
 
 ```bash
-P="$HOME/.rho/projects/demo"
+P="$HOME/.config/rho/projects/demo"
 mkdir -p "$P/agent/skills" "$P/agent/extensions" "$P/sessions"
 
 cat > "$P/agent/models.json" <<EOF

@@ -1,6 +1,6 @@
 # File formats
 
-These formats are proposed. Each file carries a `schemaVersion` and is validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
+Storing data as JSON is settled. The fields below are proposed. Each file carries a `schemaVersion` and is validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
 
 ## Machine settings: `config.json`
 
