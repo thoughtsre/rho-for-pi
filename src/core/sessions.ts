@@ -26,7 +26,7 @@ export interface Session {
   modified: Date;
 }
 
-type Options = Omit<LaunchOptions, "piArgs" | "projectId">;
+type Options = Omit<LaunchOptions, "piArgs" | "projectId" | "model">;
 
 /** The latest sessions of the current workspace, newest first. */
 export async function listSessions(options: Options): Promise<Session[]> {
@@ -48,7 +48,7 @@ export async function listSessions(options: Options): Promise<Session[]> {
 
 /**
  * Run Pi with an earlier session of the current workspace, given its ID or the
- * start of it. Resolves to Pi's exit code.
+ * start of it. Keeps the session's model. Resolves to Pi's exit code.
  */
 export async function resume(
   options: Options & { sessionId: string },
@@ -59,12 +59,20 @@ export async function resume(
       `${JSON.stringify(sessionId)} isn't a session ID. Run "rho sessions" to see them.`,
     );
   }
-  if (!(await findSandbox(options))) {
+  const found = await findSandbox(options);
+  if (!found) {
     throw new UserError(
       "This workspace has no sandbox, so it has no sessions to resume.",
     );
   }
-  return launch({ ...rest, piArgs: ["--session", sessionId] });
+  const { sandbox, folder } = found;
+  assertMounts(sandbox, folder);
+  if (!sandbox.running) options.notify("Starting the sandbox");
+  // rho has to name a model, and Pi would use that instead of the session's.
+  const model = parseSessionModel(
+    await options.sandboxes.readSessionModel(sandbox.name, folder, sessionId),
+  );
+  return launch({ ...rest, model, piArgs: ["--session", sessionId] });
 }
 
 async function findSandbox({
@@ -122,6 +130,26 @@ export function parseSessions(json: string, limit: number): Session[] {
 }
 
 /**
+ * Parse what SESSION_MODEL_SCRIPT printed, as Pi's `provider/id`. The result is
+ * safe to print, but check it against models.json before using it.
+ */
+export function parseSessionModel(json: string): string | undefined {
+  let model: unknown;
+  try {
+    model = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  if (!isObject(model)) return undefined;
+  const { provider, modelId } = model;
+  if (typeof provider !== "string" || typeof modelId !== "string") {
+    return undefined;
+  }
+  const name = stripControl(`${provider}/${modelId}`);
+  return name.length <= 500 ? name : undefined;
+}
+
+/**
  * Remove control characters, which could send escape codes to the terminal, and
  * invisible ones, which could reorder the text.
  */
@@ -144,12 +172,32 @@ export function sessionFolder(workspace: string): string {
 }
 
 /**
+ * The session files in a folder, newest first. This runs inside the sandbox as
+ * text, so it can't use anything from outside the function.
+ */
+function sessionFiles(
+  fs: typeof import("node:fs"),
+  folder: string,
+): { path: string; modified: number }[] {
+  const files: { path: string; modified: number }[] = [];
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    const path = `${folder}/${name}`;
+    const stats = fs.lstatSync(path, { throwIfNoEntry: false });
+    if (name.endsWith(".jsonl") && stats?.isFile()) {
+      files.push({ path, modified: stats.mtimeMs });
+    }
+  }
+  return files.sort((a, b) => b.modified - a.modified);
+}
+
+/**
  * Print the latest sessions in a folder as JSON. This runs inside the sandbox
  * as text, so it can't use anything from outside the function.
  */
 async function printSessions(
   fs: typeof import("node:fs"),
   readline: typeof import("node:readline"),
+  listFiles: typeof sessionFiles,
   folder: string,
   limit: string,
 ): Promise<void> {
@@ -195,18 +243,8 @@ async function printSessions(
     return id ? { id, name, firstMessage } : undefined;
   };
 
-  const files: { path: string; modified: number }[] = [];
-  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
-    const path = `${folder}/${name}`;
-    const stats = fs.lstatSync(path, { throwIfNoEntry: false });
-    if (name.endsWith(".jsonl") && stats?.isFile()) {
-      files.push({ path, modified: stats.mtimeMs });
-    }
-  }
-  files.sort((a, b) => b.modified - a.modified);
-
   const sessions: object[] = [];
-  for (const { path, modified } of files) {
+  for (const { path, modified } of listFiles(fs, folder)) {
     if (sessions.length === Number(limit)) break;
     // Skip a file that can't be read, as Pi does.
     const session = await read(path).catch(() => undefined);
@@ -216,4 +254,77 @@ async function printSessions(
 }
 
 /** Run it with `node -e`, followed by the folder and how many to print. */
-export const SESSIONS_SCRIPT = `(${printSessions})(require("node:fs"), require("node:readline"), ...process.argv.slice(1));`;
+export const SESSIONS_SCRIPT = `(${printSessions})(require("node:fs"), require("node:readline"), ${sessionFiles}, ...process.argv.slice(1));`;
+
+/**
+ * Print the model that a session used last as JSON, or null. This runs inside
+ * the sandbox as text, so it can't use anything from outside the function.
+ */
+async function printSessionModel(
+  fs: typeof import("node:fs"),
+  readline: typeof import("node:readline"),
+  listFiles: typeof sessionFiles,
+  folder: string,
+  sessionId: string,
+): Promise<void> {
+  async function* entriesOf(path: string) {
+    const input = fs.createReadStream(path, "utf8");
+    try {
+      for await (const line of readline.createInterface({ input })) {
+        let entry: ReturnType<typeof JSON.parse>;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (entry) yield entry;
+      }
+    } finally {
+      input.destroy();
+    }
+  }
+  const idOf = async (path: string) => {
+    for await (const { type, id } of entriesOf(path)) {
+      return type === "session" && typeof id === "string" ? id : "";
+    }
+    return "";
+  };
+
+  // As in Pi, an exact ID wins over one that only starts the same.
+  let file: string | undefined;
+  for (const { path } of listFiles(fs, folder)) {
+    const id = await idOf(path).catch(() => "");
+    if (id.startsWith(sessionId)) file ??= path;
+    if (id !== sessionId) continue;
+    file = path;
+    break;
+  }
+
+  // A session is a tree. The last entry is the end of the branch in use.
+  const entries = new Map<unknown, { parent: unknown; model?: object }>();
+  let current: unknown;
+  for await (const entry of file ? entriesOf(file) : []) {
+    const { type, id, parentId: parent, provider, modelId, message } = entry;
+    if (type === "session" || !id) continue;
+    current = id;
+    if (type === "model_change") {
+      entries.set(id, { parent, model: { provider, modelId } });
+    } else if (type === "message" && message?.role === "assistant") {
+      const model = { provider: message.provider, modelId: message.model };
+      entries.set(id, { parent, model });
+    } else {
+      entries.set(id, { parent });
+    }
+  }
+  let entry = entries.get(current);
+  while (entry && !entry.model) {
+    // Visit each entry once, in case the file has a loop.
+    entries.delete(current);
+    current = entry.parent;
+    entry = entries.get(current);
+  }
+  process.stdout.write(JSON.stringify(entry?.model ?? null));
+}
+
+/** Run it with `node -e`, followed by the folder and the session's ID. */
+export const SESSION_MODEL_SCRIPT = `(${printSessionModel})(require("node:fs"), require("node:readline"), ${sessionFiles}, ...process.argv.slice(1));`;

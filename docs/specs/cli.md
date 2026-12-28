@@ -23,9 +23,8 @@ A tick means the command is built. The others are agreed, but not built.
 | `rho profile list` | [Profiles](#profiles) | ✅ |
 | `rho profile show` | [Profiles](#profiles) | ✅ |
 | `rho profile remove` | [Profiles](#profiles) | ✅ |
-| `rho model set` | [Machine](#machine) | |
-| `rho model list` | [Machine](#machine) | |
-| `rho model use` | [Machine](#machine) | |
+| `rho model add` | [Models](#models) | |
+| `rho model list` | [Models](#models) | |
 | `rho doctor` | [Machine](#machine) | |
 
 `rho` on its own prints help.
@@ -61,6 +60,7 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - An ID also works for a session that is too old for the list.
 - Listing starts a stopped sandbox, but never creates one.
 - `rho resume` prepares the sandbox as `rho launch` does, including replacing its resources.
+- `rho resume` keeps the model that the session used last. If `models.json` no longer has it, rho says so and uses the first model in the file.
 - Sessions that Pi stores outside its default folder aren't listed. A `sessionDir` in the repo's `.pi/settings.json` can cause this.
 
 ## Projects
@@ -157,13 +157,46 @@ These commands manage the library. Existing projects keep their copies.
 
 `edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. To change settings or scopes, edit the file that `show` names.
 
+## Models
+
+These commands manage `models.json`, which every project shares. Changes apply at the next launch. To switch models during a session, use `/model` in Pi.
+
+| Command | What it does |
+| --- | --- |
+| `rho model add` | Connect to a model server, and choose which of its models to add |
+| `rho model list` | List the models in `models.json`, and compare them with what each server offers |
+
+### Adding models
+
+`rho model add` needs a terminal. It asks for:
+
+1. The server's URL. rho connects to it and gets its list of models.
+2. A name for the provider. rho suggests one from the URL's host.
+3. The models to add, picked from a numbered list.
+4. Which of them support thinking.
+5. Which model Pi starts with. rho puts it first in the file.
+
+It then shows the settings for each model. Press Enter to save them, or edit them first. rho suggests:
+
+| Setting | Suggestion |
+| --- | --- |
+| Context window | `max_model_len` from the server. rho asks if the server doesn't report it. |
+| Image input | On if the server reports `model_type` as `vlm`, otherwise off |
+| Maximum output tokens | 32,000, or a quarter of the context window if that is smaller |
+
+- For a server on this machine, type its `localhost` address. rho saves it as `host.docker.internal`, which is how the sandbox reaches it.
+- If the URL is in the file already, rho adds to that provider and doesn't ask for a name.
+- rho never changes the settings of a model that is in the file already. To change or remove one, edit the file.
+- Sampling and `compat` options aren't detected. Add them by hand if the server needs them.
+- rho doesn't ask for an API key, and stops if the server requires one. It writes a placeholder, because Pi hides models without a key.
+- Nothing is saved if the server can't be reached, or if the user cancels.
+
+### Listing models
+
+`rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers, and shows the ones that aren't in the file yet. If a server can't be reached, rho says so and still lists its models from the file.
+
 ## Machine
 
 | Command | What it does |
 | --- | --- |
-| `rho model set <url>` | Set the model server's address |
-| `rho model list` | List the models the server offers |
-| `rho model use <id> [--context-window <tokens>]` | Choose the default model |
 | `rho doctor` | Check `sbx`, the Docker sign-in, the platform and the model server |
-
-Model servers don't report the context window in a standard way, so `rho model use` asks for it if the option is missing.

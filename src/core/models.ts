@@ -4,6 +4,8 @@ import { UserError } from "./errors.ts";
 export interface ModelConfig {
   /** The first model in the file, as Pi's `provider/id`. */
   defaultModel: string;
+  /** Every model in the file, named the same way. */
+  models: string[];
   /** The `host:port` of each model server, as sbx network rules name them. */
   hosts: string[];
 }
@@ -34,17 +36,19 @@ export function parseModelConfig(text: string): ModelConfig {
     >;
   } | null;
   const hosts = new Set<string>();
-  let defaultModel: string | undefined;
+  const models: string[] = [];
   for (const [name, provider] of Object.entries(data?.providers ?? {})) {
     if (typeof provider?.baseUrl !== "string") {
       throw new Error(`provider "${name}" has no baseUrl`);
     }
     hosts.add(networkHost(name, provider.baseUrl));
-    const id = provider.models?.[0]?.id;
-    if (typeof id === "string") defaultModel ??= `${name}/${id}`;
+    for (const model of provider.models ?? []) {
+      if (typeof model?.id === "string") models.push(`${name}/${model.id}`);
+    }
   }
+  const defaultModel = models[0];
   if (!defaultModel) throw new Error("no provider lists a model");
-  return { defaultModel, hosts: [...hosts] };
+  return { defaultModel, models, hosts: [...hosts] };
 }
 
 function networkHost(provider: string, baseUrl: string): string {

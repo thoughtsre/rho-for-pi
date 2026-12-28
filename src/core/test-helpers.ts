@@ -44,8 +44,8 @@ export function fakeSandboxes() {
   const calls: string[] = [];
   /** Names of sandboxes with something attached. */
   const attached = new Set<string>();
-  /** What the session script prints. */
-  const sessions = { json: "[]" };
+  /** What the session scripts print. */
+  const sessions = { json: "[]", model: "null" };
   const sandboxes: Sandboxes = {
     list: async () => existing,
     create: async (name, folder) => {
@@ -61,6 +61,10 @@ export function fakeSandboxes() {
     readSessions: async (_name, workspace, limit) => {
       calls.push(`sessions ${workspace} ${limit}`);
       return sessions.json;
+    },
+    readSessionModel: async (_name, workspace, sessionId) => {
+      calls.push(`model of ${workspace} ${sessionId}`);
+      return sessions.model;
     },
     replace: async (_name, copies) => {
       for (const { from, to } of copies) {

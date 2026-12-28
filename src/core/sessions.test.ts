@@ -5,8 +5,10 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { init } from "./init.ts";
 import {
   listSessions,
+  parseSessionModel,
   parseSessions,
   resume,
+  SESSION_MODEL_SCRIPT,
   SESSIONS_SCRIPT,
   sessionFolder,
 } from "./sessions.ts";
@@ -91,6 +93,77 @@ test("the script skips what it can't read, without counting it", () => {
   expect(run(20, join(work, "missing"))).toEqual([]);
 });
 
+/** The model that the script finds, run on this machine. */
+function modelOf(sessionId: string, folder = work) {
+  const args = ["-e", SESSION_MODEL_SCRIPT, folder, sessionId];
+  return parseSessionModel(
+    execFileSync(process.execPath, args, { encoding: "utf8", timeout: 10_000 }),
+  );
+}
+const entry = (id: string, parentId: string | null, rest: object) => ({
+  type: "message",
+  message: { role: "user", content: "x" },
+  ...rest,
+  id,
+  parentId,
+});
+const picked = (modelId: string) => ({
+  type: "model_change",
+  provider: "p",
+  modelId,
+});
+const answered = (model: string) => ({
+  message: { role: "assistant", provider: "p", model },
+});
+
+test("the script finds the model that a session used last", () => {
+  save("picked", 1, [
+    entry("1", null, picked("a")),
+    entry("2", "1", answered("a")),
+    entry("3", "2", picked("org/b")),
+    entry("4", "3", {}),
+  ]);
+  save("answered", 2, [
+    entry("1", null, picked("a")),
+    entry("2", "1", answered("b")),
+  ]);
+  save("branched", 3, [
+    entry("1", null, picked("a")),
+    entry("2", "1", picked("b")),
+    entry("3", "1", {}),
+  ]);
+  expect(modelOf("picked")).toBe("p/org/b");
+  expect(modelOf("answered")).toBe("p/b");
+  expect(modelOf("branched")).toBe("p/a");
+});
+
+test("the script takes the start of an ID, but prefers an exact one", () => {
+  save("abc", 1, [entry("1", null, picked("exact"))]);
+  save("abcd", 2, [entry("1", null, picked("older"))]);
+  save("abcde", 3, [entry("1", null, picked("newer"))]);
+  expect(modelOf("abc")).toBe("p/exact");
+  expect(modelOf("ab")).toBe("p/newer");
+});
+
+test("the script finds no model in a missing, empty or looping session", () => {
+  save("empty", 1, []);
+  save("loop", 2, [entry("1", "2", {}), entry("2", "1", {})]);
+  saveText("broken", 3, "{\nnull\n");
+  for (const id of ["empty", "loop", "broken", "other"]) {
+    expect(modelOf(id)).toBeUndefined();
+  }
+  expect(modelOf("a", join(work, "missing"))).toBeUndefined();
+});
+
+test("ignores a model that makes no sense, and cleans the rest", () => {
+  const long = JSON.stringify({ provider: "p", modelId: "x".repeat(500) });
+  for (const json of ["", "null", "[]", '{"provider":"p"}', long]) {
+    expect(parseSessionModel(json)).toBeUndefined();
+  }
+  const odd = JSON.stringify({ provider: "p", modelId: "\u001b[31mm" });
+  expect(parseSessionModel(odd)).toBe("p/[31mm");
+});
+
 test("names the folder as Pi does", () => {
   expect(sessionFolder("/Users/me/my.app")).toBe("--Users-me-my.app--");
 });
@@ -158,6 +231,9 @@ test("doesn't start a sandbox that has anything else mounted", async () => {
   const { fake, options } = await setUp();
   fake.existing[0]?.mounts.push("/other");
   await expect(listSessions(options)).rejects.toThrow("rho sandbox reset");
+  await expect(resume({ ...options, sessionId: "a" })).rejects.toThrow(
+    "rho sandbox reset",
+  );
   expect(fake.calls).toEqual([]);
 });
 
@@ -181,4 +257,25 @@ test("resumes by ID, and refuses anything that Pi could read otherwise", async (
   expect(fake.calls).toEqual([]);
   expect(await resume({ ...options, sessionId: "01a2" })).toBe(7);
   expect(fake.calls.at(-1)).toBe("pi --model local/m --session 01a2");
+});
+
+test("resumes with the session's model, if models.json still has it", async () => {
+  const { fake, options, messages } = await setUp();
+  const models = [{ id: "m" }, { id: "org/other" }];
+  const local = { baseUrl: "https://models.example/v1", models };
+  write(
+    home,
+    ".config/rho/models.json",
+    JSON.stringify({ providers: { local } }),
+  );
+  fake.sessions.model = '{"provider":"local","modelId":"org/other"}';
+  await resume({ ...options, sessionId: "a" });
+  expect(fake.calls[0]).toBe(`model of ${work} a`);
+  expect(fake.calls.at(-1)).toBe("pi --model local/org/other --session a");
+  expect(messages).toEqual([]);
+
+  fake.sessions.model = '{"provider":"anthropic","modelId":"x"}';
+  await resume({ ...options, sessionId: "a" });
+  expect(fake.calls.at(-1)).toBe("pi --model local/m --session a");
+  expect(messages.join()).toContain("anthropic/x isn't in models.json");
 });

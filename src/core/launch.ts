@@ -25,6 +25,8 @@ export interface LaunchOptions {
   piArgs: string[];
   /** Launch this project in its own folder, instead of the one for `cwd`. */
   projectId?: string | undefined;
+  /** Use this model, as `provider/id`, if models.json has it. */
+  model?: string | undefined;
   sandboxes: Sandboxes;
   /** Called with progress and warnings for the user. */
   notify: (message: string) => void;
@@ -36,10 +38,17 @@ export async function launch(options: LaunchOptions): Promise<number> {
   const target = await findTarget(projectsDir, options.cwd, options.projectId);
   const models = await checkTarget(target, options.home);
   const name = await prepareSandbox(target, models, options);
+  const { model = models.defaultModel } = options;
+  const known = models.models.includes(model);
+  if (!known) {
+    options.notify(
+      `${model} isn't in models.json, so Pi will use ${models.defaultModel}.`,
+    );
+  }
   // The image makes Anthropic look available, so always name the model.
   return options.sandboxes.runPi(name, [
     "--model",
-    models.defaultModel,
+    known ? model : models.defaultModel,
     ...options.piArgs,
   ]);
 }

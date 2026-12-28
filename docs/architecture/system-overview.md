@@ -59,7 +59,7 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 6. Replace `models.json` and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
 7. Merge the project's packages and settings into Pi's `settings.json`.
 8. Allow each model server's address.
-9. Run Pi attached to the current terminal, using the first model in the file. Pi first installs any package that is missing or has another version.
+9. Run Pi attached to the current terminal, using the first model in the file, or a resumed session's own model. Pi first installs any package that is missing or has another version.
 
 Steps 6 to 8 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
 
@@ -74,6 +74,8 @@ It records what it set in `rho-state.json`, next to `settings.json`. At the next
 ### Listing sessions
 
 `rho sessions` and `rho resume` run another Node script inside the sandbox. It prints each session's ID, name, first message and time. The host checks this output, because Pi can change it. It accepts only valid IDs, shortens the text, and strips characters that could control the terminal.
+
+`rho resume` runs a similar script to find the model that the session used last. rho must name a model when it starts Pi, and Pi uses that one instead of the session's. The host uses the result only if `models.json` has that model.
 
 ## Reaching the model server
 
@@ -93,7 +95,7 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The workspace is writable by Pi.** Treat its contents as untrusted when rho reads or copies them.
 - **The workspace's `.pi/` is writable by Pi too.** `rho init` refuses to write there through a symlink, which could lead anywhere on the host.
 - **Copies go one way.** Pi can change its copies in the sandbox, but not the originals on the host.
-- **Session lists come from the sandbox.** They are the only sandbox data that rho reads. rho shows them as text, and never saves them on the host.
+- **Session lists and a session's model come from the sandbox.** They are the only session data that rho reads. rho shows them as text, and never saves them on the host.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

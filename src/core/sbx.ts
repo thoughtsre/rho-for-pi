@@ -1,14 +1,18 @@
 import { spawn } from "node:child_process";
 import { UserError } from "./errors.ts";
 import { PI_FOLDER, type Sandboxes, type SandboxInfo } from "./sandbox.ts";
-import { SESSIONS_SCRIPT, sessionFolder } from "./sessions.ts";
+import {
+  SESSION_MODEL_SCRIPT,
+  SESSIONS_SCRIPT,
+  sessionFolder,
+} from "./sessions.ts";
 import { MERGE_SCRIPT } from "./settings.ts";
 
 // Pinned by digest, because a version tag can be rebuilt with other contents.
 const PI_IMAGE =
   "docker.io/sbx/pi:1.12.0@sha256:80647ffa5b36b0b2a92e03441f965fd9f49e7631eb69926e6dfb00eee5a1463a";
 
-/** More than this from a sandbox's session list means that something is wrong. */
+/** More than this from a script that reads sessions means that something is wrong. */
 const MAX_SESSIONS_OUTPUT = 1024 * 1024;
 
 /** Deletes each path, and creates the folder that it goes in. */
@@ -57,6 +61,11 @@ export const sbx: Sandboxes = {
   readSessions(name, workspace, limit) {
     const folder = `${PI_FOLDER}/sessions/${sessionFolder(workspace)}`;
     const script = ["node", "-e", SESSIONS_SCRIPT, folder, String(limit)];
+    return capture(["exec", name, ...script], MAX_SESSIONS_OUTPUT);
+  },
+  readSessionModel(name, workspace, sessionId) {
+    const folder = `${PI_FOLDER}/sessions/${sessionFolder(workspace)}`;
+    const script = ["node", "-e", SESSION_MODEL_SCRIPT, folder, sessionId];
     return capture(["exec", name, ...script], MAX_SESSIONS_OUTPUT);
   },
   async runPi(name, args) {

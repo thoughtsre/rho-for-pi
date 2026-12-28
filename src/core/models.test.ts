@@ -14,6 +14,7 @@ function config(...urls: string[]) {
 test("uses the first model and every server", () => {
   expect(config("https://a.example/v1", "http://b.example:8000/v1")).toEqual({
     defaultModel: "p0/org/m0",
+    models: ["p0/org/m0", "p1/org/m1"],
     hosts: ["a.example:443", "b.example:8000"],
   });
 });

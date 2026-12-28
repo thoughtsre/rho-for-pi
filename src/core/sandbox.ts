@@ -37,6 +37,16 @@ export interface Sandboxes {
    * Starts the sandbox if it is stopped.
    */
   readSessions(name: string, workspace: string, limit: number): Promise<string>;
+  /**
+   * The model that a session used last, as untrusted JSON for
+   * `parseSessionModel`. Takes a session ID or the start of it. Starts the
+   * sandbox if it is stopped.
+   */
+  readSessionModel(
+    name: string,
+    workspace: string,
+    sessionId: string,
+  ): Promise<string>;
   /** Run Pi attached to the current terminal. Resolves to its exit code. */
   runPi(name: string, args: string[]): Promise<number>;
 }
