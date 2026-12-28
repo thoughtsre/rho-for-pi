@@ -219,6 +219,17 @@ function entries(provider: JsonObject): (JsonObject | null)[] {
   return (provider.models ?? []) as (JsonObject | null)[];
 }
 
+/**
+ * Pi offers only the levels up to `high` unless the model has a map, and sends
+ * the server whatever name the map gives for a level.
+ */
+const THINKING_LEVELS = Object.fromEntries(
+  ["off", "minimal", "low", "medium", "high", "xhigh"].map((level) => [
+    level,
+    level,
+  ]),
+);
+
 function toEntry(model: NewModel): JsonObject {
   const { id, contextWindow, maxTokens, images, thinking } = model;
   return {
@@ -226,7 +237,7 @@ function toEntry(model: NewModel): JsonObject {
     contextWindow,
     maxTokens,
     input: images ? ["text", "image"] : ["text"],
-    ...(thinking && { reasoning: true }),
+    ...(thinking && { reasoning: true, thinkingLevelMap: THINKING_LEVELS }),
   };
 }
 

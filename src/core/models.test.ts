@@ -88,6 +88,15 @@ const existing = {
   },
 };
 
+const thinkingLevelMap = {
+  off: "off",
+  minimal: "minimal",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+};
+
 test("creates the file with a new provider", async () => {
   await addModels(file, {
     provider: "new",
@@ -104,7 +113,13 @@ test("creates the file with a new provider", async () => {
         apiKey: "not-needed",
         models: [
           { id: "m2", ...sizes, input: ["text"] },
-          { id: "m1", ...sizes, input: ["text", "image"], reasoning: true },
+          {
+            id: "m1",
+            ...sizes,
+            input: ["text", "image"],
+            reasoning: true,
+            thinkingLevelMap,
+          },
         ],
       },
     },

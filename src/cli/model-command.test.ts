@@ -67,6 +67,16 @@ const provider = (host: string, ...models: string[]) => ({
   models: models.map((id) => ({ id })),
 });
 
+/** What every model with thinking on gets. */
+const thinkingLevelMap = {
+  off: "off",
+  minimal: "minimal",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+};
+
 test("sets up the first model", async () => {
   rmSync(file);
   const { asked, messages, said, out, error, left } = await rho("add", [
@@ -112,6 +122,7 @@ test("sets up the first model", async () => {
             maxTokens: 32_000,
             input: ["text", "image"],
             reasoning: true,
+            thinkingLevelMap,
           },
         ],
       },
@@ -164,6 +175,7 @@ test("explains every bad answer", async () => {
       maxTokens: 250,
       input: ["text"],
       reasoning: true,
+      thinkingLevelMap,
     },
   ]);
 });
@@ -215,6 +227,7 @@ test("changes a model's settings before saving", async () => {
       maxTokens: 2000,
       input: ["text"],
       reasoning: true,
+      thinkingLevelMap,
     },
   ]);
 });

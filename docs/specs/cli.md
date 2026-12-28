@@ -245,6 +245,8 @@ It then shows the settings for each model. Choose "Save", or choose a model to c
 - If the URL of a new server is in the file already, rho adds to that provider and doesn't ask for a name.
 - Run it again to change the model that Pi starts with. If the file has several models, press Enter without picking any to add none.
 - rho never changes the settings of a model that is in the file already. To change them, edit the file, or remove the model and add it again.
+- A model with thinking gets `"reasoning": true` and a `thinkingLevelMap` with every level from `off` to `xhigh`. Without the map, Pi doesn't offer `xhigh`.
+- rho can't detect which levels a server accepts. If it rejects one, edit the map in `models.json`. For example, some servers may expect `none` instead of `off`.
 - Sampling and `compat` options aren't detected. Add them by hand if the server needs them.
 - rho doesn't ask for an API key, and stops if the server requires one. It writes a placeholder, because Pi hides models without a key.
 - Nothing is saved until the end, so cancelling any question changes nothing.
