@@ -122,15 +122,17 @@ export function parseSessions(json: string, limit: number): Session[] {
 }
 
 /**
- * One short line without control characters, which could send escape codes to
- * the terminal, or invisible ones, which could reorder the text.
+ * Remove control characters, which could send escape codes to the terminal, and
+ * invisible ones, which could reorder the text.
  */
+export function stripControl(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, "");
+}
+
+/** One short line that is safe to print. */
 function cleanText(value: unknown): string {
   if (typeof value !== "string") return "";
-  const text = value
-    .replace(/\s+/gu, " ")
-    .replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, "")
-    .trim();
+  const text = stripControl(value.replace(/\s+/gu, " ")).trim();
   const characters = [...text];
   if (characters.length <= MAX_TEXT) return text;
   return `${characters.slice(0, MAX_TEXT - 1).join("")}…`;

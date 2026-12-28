@@ -13,7 +13,7 @@ These commands are built:
 - `rho init` makes the current repo or plain folder a project and creates its sandbox. On an existing project, it applies a profile again.
 - `rho launch [project] [-- <pi options>]` copies the project's resources and settings into the sandbox and runs Pi, with only the workspace mounted. `--interactive` chooses the project from a list.
 - `rho resume [session]` continues an earlier session of the current workspace, and `rho sessions` lists them.
-- `rho project list` lists projects.
+- `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID.
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's.
 
 The user creates `~/.config/rho/models.json` by hand. The other commands in [cli.md](docs/specs/cli.md) aren't built yet.

@@ -4,14 +4,18 @@ import {
   assertPlainPath,
   changedFiles,
   type FileTree,
-  listFolder,
   readTree,
   writeTree,
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { bullets, readLibrary } from "./library.ts";
 import { type Profile, resolveResources } from "./profile.ts";
-import { createResourceFolders, type Project, saveProject } from "./project.ts";
+import {
+  createResourceFolders,
+  listResources,
+  type Project,
+  saveProject,
+} from "./project.ts";
 import { RESOURCE_TYPES } from "./resources.ts";
 
 /**
@@ -88,12 +92,7 @@ export async function resourcesToRemove(
   prepared: PreparedProfile,
 ): Promise<string[]> {
   const keep = new Set(prepared.userLevel.map(({ key }) => key));
-  const existing: string[] = [];
-  for (const { folder } of RESOURCE_TYPES) {
-    const names = await listFolder(join(project.dir, folder));
-    existing.push(...names.map((name) => `${folder}/${name}`));
-  }
-  return existing.filter((key) => !keep.has(key));
+  return (await listResources(project.dir)).filter((key) => !keep.has(key));
 }
 
 /** Copy a prepared profile to a project, and to the workspace's `.pi/`. */

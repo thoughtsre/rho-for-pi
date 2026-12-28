@@ -42,15 +42,44 @@ export async function gitCommonDir(
   return commonDir && realpath(commonDir);
 }
 
-/** Resolves to no paths outside a repo or without Git, because Git is optional. */
+/**
+ * The worktrees linked to the repo in `folder`, ignoring any repo around it.
+ * Some may no longer exist. The sandbox can write to .git, so only show these.
+ */
+export async function linkedWorktrees(folder: string): Promise<string[]> {
+  const output = await git(folder, ["worktree", "list", "--porcelain"], {
+    GIT_CEILING_DIRECTORIES: dirname(folder),
+  });
+  const prefix = "worktree ";
+  const paths = (output ?? "")
+    .split("\n")
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => line.slice(prefix.length));
+  // The first is the main folder, or the bare repo.
+  return Promise.all(
+    paths.slice(1).map((path) => realpath(path).catch(() => path)),
+  );
+}
+
+/** Resolves to no paths outside a repo or without Git. */
 async function gitPaths(
   cwd: string,
   options: string[],
-  env: NodeJS.ProcessEnv = {},
+  env?: NodeJS.ProcessEnv,
 ): Promise<string[]> {
-  const args = ["-C", cwd, "rev-parse", "--path-format=absolute", ...options];
+  const args = ["rev-parse", "--path-format=absolute", ...options];
+  const output = await git(cwd, args, env);
+  return output?.trimEnd().split("\n") ?? [];
+}
+
+/** Undefined if Git fails, such as outside a repo. Git is optional. */
+async function git(
+  cwd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = {},
+): Promise<string | undefined> {
   try {
-    const { stdout } = await run("git", args, {
+    const { stdout } = await run("git", ["-C", cwd, ...args], {
       env: {
         ...process.env,
         // Git sets these for hooks and aliases. They would override `cwd`.
@@ -60,9 +89,9 @@ async function gitPaths(
         ...env,
       },
     });
-    return stdout.trimEnd().split("\n");
+    return stdout;
   } catch {
-    return [];
+    return undefined;
   }
 }
 

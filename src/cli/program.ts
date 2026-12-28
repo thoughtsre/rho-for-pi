@@ -4,6 +4,7 @@ import type { InitOptions } from "../core/init.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import { addProfileCommand } from "./profile-command.ts";
+import { addProjectCommand, type ProjectActions } from "./project-command.ts";
 import { addResourceCommand } from "./resource-command.ts";
 import { addSandboxCommand } from "./sandbox-command.ts";
 import { addSessionCommands, type SessionActions } from "./session-commands.ts";
@@ -14,13 +15,12 @@ export type InitChoices = Pick<
   "profile" | "mode" | "ask" | "confirm"
 >;
 
-export interface Actions extends SessionActions {
+export interface Actions extends SessionActions, ProjectActions {
   init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
   launch: (piArgs: string[], projectId?: string) => Promise<void>;
   /** Resolves to undefined if the user cancels. */
   chooseProject: (projects: Project[]) => Promise<Project | undefined>;
-  listProjects: () => Promise<Project[]>;
 }
 
 export interface Context {
@@ -120,33 +120,7 @@ export function createProgram(
 
   addSessionCommands(program, actions, ui);
 
-  program
-    .command("project")
-    .description("manage projects")
-    .command("list")
-    .description("list projects and their folders")
-    .option("--json", "print JSON")
-    .action(async (options: { json?: true }) => {
-      const projects = await actions.listProjects();
-      if (options.json) {
-        const data = projects.map(({ id, folder, folderExists }) => ({
-          id,
-          folder,
-          folderExists,
-        }));
-        ui.print(JSON.stringify(data, null, 2));
-        return;
-      }
-      if (projects.length === 0) {
-        ui.print('No projects yet. Run "rho init" in a folder to add one.');
-      }
-      const width = Math.max(...projects.map(({ id }) => id.length));
-      for (const { id, folder, folderExists } of projects) {
-        const note = folderExists ? "" : "  (folder not found)";
-        ui.print(`${id.padEnd(width)}  ${folder}${note}`);
-      }
-    });
-
+  addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
   addResourceCommand(program, libraryDir, cwd, ui);
   addProfileCommand(program, libraryDir, ui);

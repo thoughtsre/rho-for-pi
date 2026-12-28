@@ -9,8 +9,8 @@ A tick means the command is built. The others are agreed, but not built.
 | `rho sessions` | [Daily use](#daily-use) | ✅ |
 | `rho init` | [Projects](#projects) | ✅ |
 | `rho project list` | [Projects](#projects) | ✅ |
-| `rho project show` | [Projects](#projects) | |
-| `rho project remove` | [Projects](#projects) | |
+| `rho project show` | [Projects](#projects) | ✅ |
+| `rho project remove` | [Projects](#projects) | ✅ |
 | `rho sandbox list` | [Sandbox](#sandbox) | ✅ |
 | `rho sandbox reset` | [Sandbox](#sandbox) | ✅ |
 | `rho sandbox remove` | [Sandbox](#sandbox) | ✅ |
@@ -72,7 +72,7 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 | `rho init [--profile <name>]` | Create a project for the current repo or plain folder, and its sandbox |
 | `rho init [--profile <name>] [--update \| --reset]` | Apply a profile to an existing project |
 | `rho project list` | List projects and their folders, marking folders that no longer exist |
-| `rho project show [id]` | Show a project's settings, worktrees and sandboxes |
+| `rho project show [id]` | Show a project's resources, settings, worktrees and sandboxes |
 | `rho project remove [id]` | Delete the project's sandboxes, copies and sessions |
 
 - Without `--profile`, `rho init` asks which profile to use. Press Enter for none, and add resources to the project's folder by hand.
@@ -82,7 +82,17 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - `rho init` refuses in the home folder, because that folder must never be mounted.
 - If the sandbox can't be created, `rho init` keeps the project, and `rho launch` tries again.
 - Worktrees use the repo's project, so they don't need their own `rho init`.
-- `rho project remove` never touches the user's repo, including its `.pi/` folder.
+
+### Showing and removing a project
+
+`rho project show` and `rho project remove` need `sbx`, but never start a sandbox. With an ID, they also work when the project's folder no longer exists.
+
+- `show` lists the project's folder, its linked Git worktrees, and any other workspace that still has a sandbox. It marks folders that no longer exist.
+- `show` leaves out a bare repo's own folder, because it has no files to work on.
+- `remove` asks once. It lists the sandboxes that it will delete, and warns about those in use.
+- `remove` deletes the sandboxes first, with their sessions, then rho's folder for the project. That folder holds the project's resources, settings and their history.
+- If `remove` can't list the sandboxes, it deletes nothing. If it can't delete one of them, it keeps the project. Run it again to finish.
+- `remove` never touches the user's repo or folder, including its `.pi/`.
 
 ### Applying a profile to an existing project
 

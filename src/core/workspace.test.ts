@@ -2,7 +2,11 @@ import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { git, tempHome } from "./test-helpers.ts";
-import { assertSafeToMount, findWorkspace } from "./workspace.ts";
+import {
+  assertSafeToMount,
+  findWorkspace,
+  linkedWorktrees,
+} from "./workspace.ts";
 
 let home: string;
 
@@ -49,6 +53,34 @@ test("gives a linked worktree its own folder but the same Git common directory",
     linkedWorktree: true,
   });
   expect(tree.gitCommonDir).toBe(main.gitCommonDir);
+});
+
+test("lists the worktrees of a normal repo and a bare repo", async () => {
+  const repo = folder("repo");
+  git(repo, "init", "-q");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "x");
+  expect(await linkedWorktrees(repo)).toEqual([]);
+  git(repo, "worktree", "add", "-q", join(home, "tree"));
+  git(repo, "worktree", "add", "-q", join(home, "gone"));
+  rmSync(join(home, "gone"), { recursive: true });
+  const found = await linkedWorktrees(repo);
+  expect(found.sort()).toEqual([join(home, "gone"), join(home, "tree")]);
+
+  const bare = join(home, "bare.git");
+  git(home, "clone", "-q", "--bare", repo, bare);
+  git(bare, "worktree", "add", "-q", join(home, "bare-tree"));
+  expect(await linkedWorktrees(bare)).toEqual([join(home, "bare-tree")]);
+});
+
+test("a plain folder has no worktrees, even inside a repo that has some", async () => {
+  expect(await linkedWorktrees(folder("notes"))).toEqual([]);
+  expect(await linkedWorktrees(join(home, "missing"))).toEqual([]);
+
+  const repo = folder("repo");
+  git(repo, "init", "-q");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "x");
+  git(repo, "worktree", "add", "-q", join(home, "tree"));
+  expect(await linkedWorktrees(folder("repo", "notes"))).toEqual([]);
 });
 
 test("follows a symlink to the real folder", async () => {

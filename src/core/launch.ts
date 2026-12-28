@@ -7,7 +7,7 @@ import { storagePaths } from "./paths.ts";
 import {
   createResourceFolders,
   findProject,
-  listProjects,
+  getProject,
   type Project,
 } from "./project.ts";
 import { assertNoDependencies, RESOURCE_TYPES } from "./resources.ts";
@@ -153,12 +153,7 @@ async function targetForFolder(
 }
 
 async function targetById(projectsDir: string, id: string): Promise<Target> {
-  const project = (await listProjects(projectsDir)).find((p) => p.id === id);
-  if (!project) {
-    throw new UserError(
-      `There is no project "${id}". Run "rho project list" to see them.`,
-    );
-  }
+  const project = await getProject(projectsDir, id);
   const { folder } = project;
   if (!project.folderExists) {
     throw new UserError(

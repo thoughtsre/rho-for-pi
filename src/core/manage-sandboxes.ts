@@ -132,7 +132,8 @@ async function confirmDelete(
   return agreed;
 }
 
-async function exists(folder: string): Promise<boolean> {
+/** Whether a workspace is still there. */
+export async function exists(folder: string): Promise<boolean> {
   try {
     return (await entryKind(folder)) !== undefined;
   } catch {

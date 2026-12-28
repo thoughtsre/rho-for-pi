@@ -1,6 +1,7 @@
 import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { errorCode, UserError } from "./errors.ts";
+import { listFolder } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, type JsonObject, readJson, writeJson } from "./json.ts";
 import { projectId } from "./names.ts";
@@ -79,6 +80,29 @@ export async function listProjects(projectsDir: string): Promise<Project[]> {
     ids.sort().map((id) => readProject(projectsDir, id)),
   );
   return found.filter((project) => project !== undefined);
+}
+
+export async function getProject(
+  projectsDir: string,
+  id: string,
+): Promise<Project> {
+  const project = (await listProjects(projectsDir)).find((p) => p.id === id);
+  if (!project) {
+    throw new UserError(
+      `There is no project "${id}". Run "rho project list" to see them.`,
+    );
+  }
+  return project;
+}
+
+/** The resources in a project's folder, such as `skills/commit`. */
+export async function listResources(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const { folder } of RESOURCE_TYPES) {
+    const names = await listFolder(join(dir, folder));
+    found.push(...names.map((name) => `${folder}/${name}`));
+  }
+  return found;
 }
 
 /**
