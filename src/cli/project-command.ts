@@ -7,7 +7,7 @@ import {
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import { stripControl } from "../core/sessions.ts";
-import { confirmer, table, type Ui } from "./ui.ts";
+import { confirmer, table, titledTable, type Ui } from "./ui.ts";
 
 export interface ProjectActions {
   listProjects: () => Promise<Project[]>;
@@ -40,10 +40,12 @@ export function addProjectCommand(
       if (projects.length === 0) {
         ui.print('No projects yet. Run "rho init" in a folder to add one.');
       }
-      const width = Math.max(...projects.map(({ id }) => id.length));
-      for (const { id, folder, folderExists } of projects) {
-        const note = folderExists ? "" : "  (folder not found)";
-        ui.print(`${id.padEnd(width)}  ${folder}${note}`);
+      const rows = projects.map(({ id, folder, folderExists }) => [
+        id,
+        `${folder}${folderExists ? "" : "  (folder not found)"}`,
+      ]);
+      for (const line of titledTable(["PROJECT", "FOLDER"], rows)) {
+        ui.print(line);
       }
     });
 
@@ -107,15 +109,15 @@ function describe({
     ),
     `Settings: ${JSON.stringify(project.settings)}`,
     `Storage: ${project.dir}`,
-    ...section(
-      "Workspaces",
+    "Workspaces:",
+    ...titledTable(
+      ["FOLDER", "SANDBOX", "STATUS"],
       workspaces.map(({ folder, folderExists, sandbox }) => [
         `${folder}${note(folderExists)}`,
-        sandbox
-          ? `${sandbox.name}  ${sandbox.running ? "running" : "stopped"}`
-          : "no sandbox",
+        sandbox?.name ?? "none",
+        sandbox ? (sandbox.running ? "running" : "stopped") : "",
       ]),
-    ),
+    ).map((line) => `  ${line}`),
   ];
 }
 

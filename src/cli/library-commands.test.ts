@@ -61,6 +61,7 @@ test("adds, lists and removes resources", async () => {
   const { out } = await rho("resource list");
   expect(out.split("\n")).toEqual(
     [
+      "RESOURCE  DETAILS",
       "coding/skills/commit",
       "coding/skills/init-workflows              repo-level",
       "coding/prompts/sprint.md",
@@ -206,7 +207,9 @@ test("a resource can't be removed while a profile uses it", async () => {
 test("shows a profile, as text and JSON", async () => {
   await rho("resource add coding");
   await rho("profile create mine", "1 7\n\n");
-  expect((await rho("profile list")).out).toBe("mine  2 resources");
+  expect((await rho("profile list")).out).toBe(
+    "PROFILE  RESOURCES\nmine     2",
+  );
   const { out } = await rho("profile show mine");
   expect(out).toContain(`File: ${profilePath("mine")}`);
   const json = JSON.parse((await rho("profile show mine --json")).out);

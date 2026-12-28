@@ -17,7 +17,7 @@ import {
 } from "../core/profile.ts";
 import { assertGroupName } from "../core/resources.ts";
 import { chooseResources } from "./choose.ts";
-import { confirmer, table, type Ui } from "./ui.ts";
+import { confirmer, titledTable, type Ui } from "./ui.ts";
 
 /** Add `rho profile`, which manages profiles. */
 export function addProfileCommand(
@@ -66,8 +66,13 @@ export function addProfileCommand(
       if (profiles.length === 0) {
         ui.print('No profiles yet. Use "rho profile create" to add one.');
       }
-      const rows = profiles.map((item) => [item.name, countPicks(item)]);
-      for (const line of table(rows)) ui.print(line);
+      const rows = profiles.map(({ name, resources, packages }) => [
+        name,
+        String(resources.length + packages.length),
+      ]);
+      for (const line of titledTable(["PROFILE", "RESOURCES"], rows)) {
+        ui.print(line);
+      }
     });
 
   command
@@ -89,7 +94,9 @@ export function addProfileCommand(
         ]),
         ...profile.packages.map((item) => [item.name, item.version]),
       ];
-      for (const line of table(rows)) ui.print(line);
+      for (const line of titledTable(["RESOURCE", "DETAILS"], rows)) {
+        ui.print(line);
+      }
       ui.print(`Settings: ${JSON.stringify(profile.settings)}`);
       ui.print(`File: ${profileFile(libraryDir, name)}`);
     });

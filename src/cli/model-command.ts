@@ -65,8 +65,13 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
       for (const { provider, baseUrl, error, models } of compared) {
         ui.print(`${provider}  ${baseUrl}`);
         if (error) ui.print(`  ${error}`);
-        const rows = models.map((item) => [item.id, notes(item)]);
+        const added = models.filter((item) => item.added);
+        const rows = added.map((item) => [item.id, notes(item)]);
         for (const line of table(rows)) ui.print(`  ${line}`);
+        const others = models.filter((item) => !item.added);
+        if (others.length === 0) continue;
+        ui.print('\n  Not added yet (use "rho model add"):');
+        for (const { id } of others) ui.print(`  ${id}`);
       }
     });
 
@@ -149,12 +154,8 @@ async function compare(
   };
 }
 
-function notes({ start, added, offered }: ListedModel): string {
-  return [
-    start && "starts with Pi",
-    offered === false && "no longer offered",
-    !added && "not added",
-  ]
+function notes({ start, offered }: ListedModel): string {
+  return [start && "starts with Pi", offered === false && "no longer offered"]
     .filter(Boolean)
     .join(", ");
 }

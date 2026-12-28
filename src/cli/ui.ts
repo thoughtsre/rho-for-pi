@@ -46,6 +46,19 @@ export function initQuestions({ terminal }: Ui): InitQuestions | undefined {
   };
 }
 
+/**
+ * A table with a title above each column. Leaves out a column that is empty in
+ * every row, and prints nothing if there are no rows.
+ */
+export function titledTable(titles: string[], rows: string[][]): string[] {
+  const used = titles.map((_, i) => rows.some((row) => row[i]));
+  return table(
+    (rows.length > 0 ? [titles, ...rows] : []).map((row) =>
+      row.filter((_, i) => used[i]),
+    ),
+  );
+}
+
 /** Pad every column but the last, so that the columns line up. */
 export function table(rows: string[][]): string[] {
   const widths = (rows[0] ?? []).map((_, i) =>

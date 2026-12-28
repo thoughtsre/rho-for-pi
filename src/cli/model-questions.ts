@@ -292,8 +292,8 @@ function suggestOutput(contextWindow: number): number {
 }
 
 function describeOffer({ id, contextWindow, images }: ServerModel): string[] {
-  const context = contextWindow ? count(contextWindow) : "";
-  return [id, context.padStart(9), images ? "images" : ""];
+  const context = contextWindow ? `context ${count(contextWindow)}` : "";
+  return [id, context, images ? "images" : ""];
 }
 
 function describeSettings(model: NewModel): string[] {

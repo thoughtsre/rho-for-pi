@@ -198,7 +198,7 @@ It then shows the settings for each model. Press Enter to save them, or type a m
 
 ### Listing models
 
-`rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers, and shows the ones that aren't in the file yet. If a server can't be reached, rho says so and still lists its models from the file.
+`rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers. Models that aren't in the file yet are listed separately under each server. If a server can't be reached, rho says so and still lists its models from the file.
 
 ### Removing a model
 

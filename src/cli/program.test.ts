@@ -110,7 +110,7 @@ test("rejects an unknown command", async () => {
 test("lists projects and marks missing folders", async () => {
   const projects = [project("app", true), project("notes", false)];
   expect((await run(["project", "list"], projects)).out).toBe(
-    "app    /code/app\nnotes  /code/notes  (folder not found)\n",
+    "PROJECT  FOLDER\napp      /code/app\nnotes    /code/notes  (folder not found)\n",
   );
   const json = await run(["project", "list", "--json"], projects);
   expect(JSON.parse(json.out)).toEqual([

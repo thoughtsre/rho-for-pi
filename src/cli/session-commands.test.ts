@@ -69,7 +69,10 @@ test("resume opens nothing if it can't ask or the user cancels", async () => {
 
 test("sessions prints full IDs, and JSON on request", async () => {
   const { out } = await run("sessions");
-  expect(out.split("\n")[0]).toBe("id-1  2026-01-31 09:05  Fix login");
+  expect(out.split("\n").slice(0, 2)).toEqual([
+    "SESSION  LAST CHANGED      NAME OR FIRST MESSAGE",
+    "id-1     2026-01-31 09:05  Fix login",
+  ]);
   const json = JSON.parse((await run("sessions --json")).out);
   expect(json[1]).toEqual({
     id: "id-2",

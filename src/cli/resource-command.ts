@@ -9,7 +9,7 @@ import {
 } from "../core/library.ts";
 import { assertUnused } from "../core/profile.ts";
 import { askWhatToAdd } from "./add-questions.ts";
-import { confirmer, table, type Ui } from "./ui.ts";
+import { confirmer, titledTable, type Ui } from "./ui.ts";
 
 /** Add `rho resource`, which manages the library. */
 export function addResourceCommand(
@@ -76,7 +76,9 @@ export function addResourceCommand(
         ui.print('The library is empty. Add to it with "rho resource add".');
       }
       const rows = resources.map((item) => [item.id, detail(item)]);
-      for (const line of table(rows)) ui.print(line);
+      for (const line of titledTable(["RESOURCE", "DETAILS"], rows)) {
+        ui.print(line);
+      }
     });
 
   resource

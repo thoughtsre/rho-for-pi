@@ -6,7 +6,7 @@ import {
   resetSandbox,
 } from "../core/manage-sandboxes.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
-import { confirmer, table, type Ui } from "./ui.ts";
+import { confirmer, titledTable, type Ui } from "./ui.ts";
 
 /** Add `rho sandbox`, which manages the sandboxes of rho's projects. */
 export function addSandboxCommand(
@@ -44,7 +44,8 @@ export function addSandboxCommand(
           ? item.workspace
           : `${item.workspace}  (folder not found)`,
       ]);
-      for (const line of table(rows)) ui.print(line);
+      const titles = ["SANDBOX", "PROJECT", "STATUS", "WORKSPACE"];
+      for (const line of titledTable(titles, rows)) ui.print(line);
     });
 
   sandbox

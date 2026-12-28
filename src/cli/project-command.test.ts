@@ -69,6 +69,7 @@ test("shows a project as text", async () => {
     'Settings: {"theme":"dark"}',
     `Storage: ${dir}`,
     "Workspaces:",
+    `  ${"FOLDER".padEnd(repo.length)}  ${"SANDBOX".padEnd(name.length)}  STATUS`,
     `  ${repo}  ${name}  stopped`,
   ]);
 });
@@ -103,7 +104,7 @@ test("keeps escape codes in a worktree's path out of the terminal", async () => 
     join(home, "a\u001b[2Jb\u202ec"),
   );
   const cleaned = join(home, "a[2Jbc");
-  expect(await rho("show")).toContain(`  ${cleaned}  no sandbox`);
+  expect(await rho("show")).toContain(`  ${cleaned}  none`);
   const { workspaces } = JSON.parse(await rho("show", "--json"));
   expect(workspaces[1].folder).toBe(cleaned);
 });

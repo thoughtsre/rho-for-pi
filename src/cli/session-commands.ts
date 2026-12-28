@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
 import type { Session } from "../core/sessions.ts";
 import { chooseSession, localTime, sessionTitle } from "./choose.ts";
-import { table, type Ui } from "./ui.ts";
+import { titledTable, type Ui } from "./ui.ts";
 
 export interface SessionActions {
   /** The current workspace's latest sessions. */
@@ -57,6 +57,7 @@ export function addSessionCommands(
         localTime(session.modified),
         sessionTitle(session),
       ]);
-      for (const line of table(rows)) ui.print(line);
+      const titles = ["SESSION", "LAST CHANGED", "NAME OR FIRST MESSAGE"];
+      for (const line of titledTable(titles, rows)) ui.print(line);
     });
 }

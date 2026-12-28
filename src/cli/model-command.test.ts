@@ -90,8 +90,8 @@ test("sets up the first model", async () => {
   expect(left).toEqual([]);
   expect(shown).toContain(`Using ${baseUrl}\n`);
   expect(shown).toContain("Provider name [local]: ");
-  expect(shown).toContain("  1  big      1,048,576  images\n");
-  expect(shown).toContain("  2  small        8,192\n");
+  expect(shown).toContain("  1  big      context 1,048,576  images\n");
+  expect(shown).toContain("  2  small    context 8,192\n");
   expect(shown).toContain("  3  unknown\n");
   expect(shown).toContain(
     "  1  big  context 1,048,576  output 32,000  images  thinking\n",
@@ -218,7 +218,7 @@ test("a second run adds to the same provider, and can change the start", async (
   // Only what isn't in the file is numbered.
   const second = await rho("add", [`${url}/`, "1", "", "2", ""]);
   expect(second.shown).not.toContain("Provider name");
-  expect(second.shown).toContain("  1  small        8,192\n");
+  expect(second.shown).toContain("  1  small    context 8,192\n");
   expect(second.shown).toContain("  1  big  (local)\n  2  small  (local)\n");
   expect(second.out).toContain("Pi starts with small (local)");
   expect(ids("local")).toEqual(["small", "big"]);
@@ -291,10 +291,12 @@ test("lists models and compares them with each server", async () => {
   other.close();
   expect(out.split("\n")).toEqual([
     `here  ${otherUrl}`,
-    "  gone     starts with Pi, no longer offered",
+    "  gone   starts with Pi, no longer offered",
     "  small",
-    "  big      not added",
-    "  unknown  not added",
+    "",
+    '  Not added yet (use "rho model add"):',
+    "  big",
+    "  unknown",
     `down  ${baseUrl}`,
     expect.stringContaining(`  Can't reach ${url}/models`),
     "  m",
