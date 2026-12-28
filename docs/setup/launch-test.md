@@ -1,6 +1,8 @@
 # Launch test
 
-Run this by hand on macOS before writing the app. **It has not been run yet.** The `sbx` commands and flags exist in version 0.57.0, according to its help text. Check them again if your version differs.
+This passed on 28 December 2026 with `sbx` 0.57.0 and Pi 1.12.0. The results are in [ADR-003](../decisions/003-sbx-as-the-sandbox.md). Run it again after a major `sbx` or Pi update.
+
+The case where the model server listens on this Mac's `localhost` has not been tested.
 
 ## Before you start
 
@@ -56,6 +58,12 @@ cat > "$P/agent/models.json" <<EOF
 EOF
 ```
 
+Grant project trust, or Pi won't load the repo-level skill:
+
+```bash
+echo '{ "defaultProjectTrust": "always" }' > "$P/agent/settings.json"
+```
+
 Change `contextWindow` to the length the server really loads. Then put one test skill in `$P/agent/skills` and one test extension in `$P/agent/extensions`.
 
 ## 3. Create the sandbox
@@ -71,8 +79,6 @@ sbx create --name rho-demo --skills=off \
 sbx policy allow network --sandbox rho-demo "$RULE"
 sbx exec rho-demo -- curl -s "$SANDBOX_URL/models"
 ```
-
-If `docker.io/sbx/pi:latest` is refused, try `sbx/pi:latest`, the form on the image's Docker Hub page.
 
 If the last command fails, run `sbx policy log rho-demo` to see what was blocked.
 
@@ -114,4 +120,4 @@ sbx run --name rho-demo -- --model "local/$MODEL_ID" --continue
 
 ## Record the result
 
-Write an ADR in `docs/decisions/` for the sandbox choice. Include the `sbx` and Pi versions, the commands that worked, and any criteria that failed.
+If a later run fails or changes the design, write a new ADR in `docs/decisions/`. Include the `sbx` and Pi versions and the criteria that failed.

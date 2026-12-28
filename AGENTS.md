@@ -6,10 +6,9 @@ rho launches the Pi coding agent in a Docker sandbox with per-project skills, ex
 
 ## Status
 
-There is no code yet. The next step is the [launch test](docs/setup/launch-test.md), which checks that Pi runs properly in `sbx`.
+There is no code yet. The [launch test](docs/setup/launch-test.md) passed on 28 December 2026, so `sbx` is confirmed as the sandbox.
 
-- **If it fails:** revisit the choice of `sbx` before writing code.
-- **If it passes:** build one thin path end to end. That means one skill, one profile, one project, launch, delete the sandbox, resume.
+The next step is one thin path end to end: one skill, one profile, one project, launch, delete the sandbox, resume.
 
 ## Documentation structure
 
@@ -25,6 +24,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
 - `docs/decisions/` — ADRs
   - [001](docs/decisions/001-project-copies-are-forks.md) — [Accepted] project copies never sync with their templates
   - [002](docs/decisions/002-typescript-cli-before-tauri.md) — [Accepted] TypeScript CLI first, Tauri app later
+  - [003](docs/decisions/003-sbx-as-the-sandbox.md) — [Accepted] Pi runs in Docker's `sbx`, with one sandbox per project
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [launch-test.md](docs/setup/launch-test.md) — manual test of Pi in `sbx`
@@ -65,7 +65,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Never mount a `.git` folder that rho uses on the host.
 - Never execute library or project-copy content on the host, including install scripts. Install packages inside the sandbox.
 - Don't follow symlinks when copying or committing files that the sandbox could have changed.
-- For model access, allow only the model server's host and port, and only for that sandbox.
+- For model access, add a rule for only the model server's host and port, and only for that sandbox. Never widen the machine-wide `sbx` policy.
 - Never store API keys. Don't run `/login` inside a sandbox. Have Git ignore `auth.json`.
 - Never overwrite a user's file without asking, including existing files in `.pi/`.
 
@@ -75,7 +75,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - For a server on the host's `localhost`, Pi must use `host.docker.internal`, but the `sbx` network rule must name `localhost:<port>`.
 - Deleting a sandbox also deletes its network rules. Restore them when recreating it.
 - Create sandboxes with `--skills=off`, so that `sbx`'s shared skills don't mix with rho's.
-- Pi loads a repo's `.pi/` files only after project trust is granted. `--approve` grants it for one run.
+- Pi loads a repo's `.pi/` files only after project trust is granted. Set `defaultProjectTrust` to `always` in the project's `agent/settings.json`, because our agent folder bypasses the image's own setting.
 - Pin Pi packages to exact versions.
 - Pi extensions run on Linux inside the sandbox, so Mac-only extensions may not work.
 - Test that a session resumes after its sandbox is deleted.
@@ -98,8 +98,8 @@ Out of scope: hosted model providers, the Tauri UI, risk scanning, importing arb
 
 Ask before building anything that depends on one of these. Remove an item once it is designed.
 
-- **Sandbox:** `sbx` is chosen, provided the launch test passes.
-- **Remote model servers:** whether a sandbox can reach a Tailscale or local network address is untested.
+- **Tighter network access:** the machine-wide `sbx` policy lets sandboxes reach more than the model server. The first version accepts this. How to restrict it is undecided.
+- **Copying files into the sandbox:** mounts are enough so far. Which files rho should copy in instead, such as the image's own Pi guidance, is undecided.
 - **Moving the model server:** an existing sandbox keeps its old network rule. How rho replaces it is undecided.
 - **Packs:** whether to group a workflow with its extension, scripts, prompts and config.
 - **Several profiles per folder:** whether one folder can have two projects.

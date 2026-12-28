@@ -42,8 +42,8 @@ Storing data as JSON is settled. The fields below are proposed. Each file carrie
 
 - `scope` is `user` or `repo`. See [key concepts](../architecture/key-concepts.md#scope).
 - `packages` lists published Pi packages, always pinned to an exact version.
-- `settings` is merged into Pi's own `settings.json`.
-- `network.allow` lists hosts the sandbox may reach, in addition to the model server.
+- `settings` is merged into Pi's own `settings.json`. rho also sets `defaultProjectTrust` to `always` there, so that repo-level items load.
+- `network.allow` lists hosts to allow for the sandbox, in addition to the model server. The machine-wide `sbx` policy may already allow others.
 
 ## Project: `projects/<id>/project.json`
 
@@ -81,4 +81,4 @@ This is Pi's own format. rho writes it at launch from `config.json`, so it shoul
 
 - `baseUrl` comes from `url`. For a `localhost` server, rho replaces the host with `host.docker.internal`.
 - `apiKey` is a placeholder. Pi hides the model when it has no value.
-- Pi also accepts a `compat` object for servers that differ from OpenAI's behaviour. `config.json` has no field for it yet. Add one only if the launch test shows it's needed.
+- Pi also accepts a `compat` object for servers that differ from OpenAI's behaviour. `config.json` has no field for it yet. The launch test didn't need one, so add it only when a server requires it.

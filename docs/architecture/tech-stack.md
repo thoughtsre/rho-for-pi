@@ -6,6 +6,7 @@ What to install, and the versions checked, are in the [requirements](../setup/re
 | --- | --- |
 | Language | TypeScript |
 | Runtime | Node.js |
+| Sandbox | Docker's `sbx` |
 | Package manager | npm |
 | Code layout | One package, with `src/core` and `src/cli` |
 | First interface | Command line |
@@ -18,6 +19,4 @@ What to install, and the versions checked, are in the [requirements](../setup/re
 | Linting and formatting | Biome |
 | CLI argument parsing | Commander |
 
-The order of the CLI and the desktop app is covered in [ADR-002](../decisions/002-typescript-cli-before-tauri.md).
-
-Docker's `sbx` is the chosen sandbox, provided the [launch test](../setup/launch-test.md) passes. It gets an ADR once the test has a result.
+The order of the CLI and the desktop app is covered in [ADR-002](../decisions/002-typescript-cli-before-tauri.md). The sandbox is covered in [ADR-003](../decisions/003-sbx-as-the-sandbox.md).

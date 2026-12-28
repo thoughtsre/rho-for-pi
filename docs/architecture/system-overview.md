@@ -1,6 +1,6 @@
 # System overview
 
-This describes the intended design. None of it is built yet. The storage location and code layout are settled. The folder layout inside the storage location and the launch sequence are proposed, and depend on the [launch test](../setup/launch-test.md).
+This describes the intended design. None of it is built yet. The storage location and code layout are settled. The folder layout inside the storage location and the launch sequence are proposed. The [launch test](../setup/launch-test.md) showed that the mounts and environment variables work.
 
 ## Components
 
@@ -40,6 +40,8 @@ rho is one npm package with two source folders:
     ├── agent/                # mounted: Pi's agent folder for this project
     │   ├── settings.json
     │   ├── models.json       # written by rho at launch, ignored by Git
+    │   ├── auth.json         # created by Pi, ignored by Git
+    │   ├── models-store.json # created by Pi, ignored by Git
     │   ├── skills/
     │   └── extensions/
     └── sessions/             # mounted, ignored by Git
@@ -51,8 +53,8 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 
 1. Find the project for the current folder.
 2. Check that `sbx` is installed, signed in and a supported version, and that the model server answers.
-3. Write the project's `models.json` from `config.json`.
-4. Reuse the project's sandbox if it exists. Otherwise create it with the saved mounts and network rules, including the model server's address.
+3. Write the project's `models.json` from `config.json`, and make sure its `settings.json` grants project trust.
+4. Reuse the project's sandbox if it exists. Otherwise create it with the saved mounts, then add its network rules, including the model server's address.
 5. Start Pi attached to the current terminal, new or resumed.
 6. When Pi exits, commit any changes in the project's user-level copies. Changes Pi makes to a skill stay in that project's fork.
 
@@ -65,9 +67,9 @@ rho points Pi at the mounted folders with `PI_CODING_AGENT_DIR` and `PI_CODING_A
 | `localhost` on this machine | `host.docker.internal`, same port | `localhost:<port>` |
 | Any other host, such as a Tailscale hostname | The configured URL, unchanged | `<host>:<port>` |
 
-The first row follows Docker's documentation. The `sbx` proxy translates `host.docker.internal` to `localhost`, so the rule must name `localhost`.
+The first row follows Docker's documentation and hasn't been tested. The `sbx` proxy translates `host.docker.internal` to `localhost`, so the rule must name `localhost`.
 
-The second row is untested. The Docker pages checked don't say whether a sandbox can reach Tailscale or local network addresses.
+The second row was tested with an HTTPS address served through Tailscale from another machine.
 
 ## Trust boundary
 
@@ -76,4 +78,5 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **Mounted folders are writable by Pi.** Treat their contents as untrusted when rho reads, copies or commits them.
 - **rho's `.git` sits one level above the mounted folders.** If Pi could write to it, Pi could plant a hook that runs on the host.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
+- **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

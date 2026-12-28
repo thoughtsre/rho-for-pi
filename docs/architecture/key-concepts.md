@@ -21,7 +21,7 @@ The copy is a fork. After creation, nothing syncs between the project and its pr
 
 ## Session
 
-One run of Pi in a sandbox, started from a project. It is new or resumed. Session files live on the host, so they should outlast the sandbox.
+One run of Pi in a sandbox, started from a project. It is new or resumed. Session files live on the host, so they outlast the sandbox.
 
 ## Scope
 
