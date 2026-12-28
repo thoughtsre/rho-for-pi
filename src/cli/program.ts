@@ -1,9 +1,13 @@
 import { Command } from "commander";
+import { UserError } from "../core/errors.ts";
 import type { Project } from "../core/project.ts";
 
 export interface Actions {
   init: () => Promise<void>;
-  launch: (piArgs: string[]) => Promise<void>;
+  /** Without a project ID, launch the current folder's project. */
+  launch: (piArgs: string[], projectId?: string) => Promise<void>;
+  /** Resolves to undefined if the user cancels. */
+  chooseProject: (projects: Project[]) => Promise<Project | undefined>;
   listProjects: () => Promise<Project[]>;
   print: (line: string) => void;
 }
@@ -38,9 +42,33 @@ export function createProgram(
 
   program
     .command("launch")
-    .description("run Pi in the current project's sandbox")
-    .usage("[options] [-- <pi options>]")
-    .action(() => actions.launch(piArgs));
+    .description("run Pi in a project's sandbox")
+    .usage("[options] [project] [-- <pi options>]")
+    .argument("[project]", "project ID (default: the current folder's project)")
+    .option("-i, --interactive", "choose the project from a list")
+    .action(
+      async (
+        id: string | undefined,
+        options: { interactive?: true },
+        command: Command,
+      ) => {
+        if (!options.interactive) return actions.launch(piArgs, id);
+        if (id) {
+          command.error("error: use either a project ID or --interactive");
+        }
+        const projects = (await actions.listProjects()).filter(
+          (project) => project.folderExists,
+        );
+        if (projects.length === 0) {
+          throw new UserError(
+            'There are no projects to choose from. Run "rho init" in a folder to add one.',
+          );
+        }
+        const chosen = await actions.chooseProject(projects);
+        if (!chosen) throw new UserError("No project was chosen.");
+        return actions.launch(piArgs, chosen.id);
+      },
+    );
 
   program
     .command("project")

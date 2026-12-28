@@ -27,6 +27,8 @@ function options(cwd: string) {
 const runInit = (cwd = work) => init(options(cwd));
 const runLaunch = (cwd = work, piArgs: string[] = []) =>
   launch({ ...options(cwd), piArgs });
+const runLaunchById = (projectId: string) =>
+  launch({ ...options(home), piArgs: [], projectId });
 
 test("creates the sandbox once, and copies files in at every launch", async () => {
   const project = await runInit();
@@ -142,4 +144,40 @@ test("checks models.json and extensions before creating a sandbox", async () => 
   rmSync(join(home, ".config", "rho", "models.json"));
   await expect(runLaunch()).rejects.toThrow("No model is set up");
   expect(fake.calls).toEqual([]);
+});
+
+test("launches a project by ID from any folder", async () => {
+  const { id } = await runInit();
+  expect(await runLaunchById(id)).toBe(7);
+  expect(fake.existing.map(({ mounts }) => mounts)).toEqual([[work]]);
+});
+
+test("launching by ID mounts only the project, not a repo around it", async () => {
+  const notes = join(work, "notes");
+  mkdirSync(notes);
+  const { id } = await runInit(notes);
+  git(work, "init", "-q");
+  await runLaunchById(id);
+  expect(fake.existing.map(({ mounts }) => mounts)).toEqual([[notes]]);
+});
+
+test("explains an ID that can't be launched", async () => {
+  await expect(runLaunchById("nope")).rejects.toThrow("rho project list");
+
+  const { id } = await runInit();
+  rmSync(work, { recursive: true });
+  fake.calls.length = 0;
+  await expect(runLaunchById(id)).rejects.toThrow("no longer exists");
+  expect(fake.calls).toEqual([]);
+});
+
+test("refuses to launch a bare repo by ID", async () => {
+  const bare = join(home, "bare");
+  const tree = join(home, "tree");
+  git(work, "init", "-q");
+  git(work, "commit", "-q", "--allow-empty", "-m", "x");
+  git(home, "clone", "-q", "--bare", work, bare);
+  git(bare, "worktree", "add", "-q", tree);
+  const { id } = await runInit(tree);
+  await expect(runLaunchById(id)).rejects.toThrow("bare repo");
 });

@@ -1,4 +1,4 @@
-import type { Command } from "commander";
+import { type Command, CommanderError } from "commander";
 import { expect, test } from "vitest";
 import type { Project } from "../core/project.ts";
 import { createProgram, splitArgs } from "./program.ts";
@@ -11,7 +11,11 @@ const project = (id: string, folderExists: boolean): Project => ({
   extensionsDir: "",
 });
 
-async function run(args: string[], projects: Project[] = []) {
+async function run(
+  args: string[],
+  projects: Project[] = [],
+  choose = (choices: Project[]): Project | undefined => choices.at(-1),
+) {
   let out = "";
   let err = "";
   const calls: string[] = [];
@@ -20,8 +24,12 @@ async function run(args: string[], projects: Project[] = []) {
     init: async () => {
       calls.push("init");
     },
-    launch: async (piArgs) => {
-      calls.push(["launch", ...piArgs].join(" "));
+    launch: async (piArgs, id = "current") => {
+      calls.push(["launch", id, ...piArgs].join(" "));
+    },
+    chooseProject: async (choices) => {
+      calls.push(`choose ${choices.map(({ id }) => id).join(" ")}`);
+      return choose(choices);
     },
     listProjects: async () => projects,
     print: (line) => {
@@ -45,7 +53,8 @@ async function run(args: string[], projects: Project[] = []) {
   try {
     await program.parseAsync(own, { from: "user" });
   } catch (error) {
-    code = (error as { exitCode: number }).exitCode;
+    if (!(error instanceof CommanderError)) throw error;
+    code = error.exitCode;
   }
   return { out, err, code, calls };
 }
@@ -63,7 +72,7 @@ test("prints help instead of launching with no command", async () => {
 
 test("passes everything after -- to Pi", async () => {
   const result = await run(["launch", "--", "--continue", "--version", "--"]);
-  expect(result.calls).toEqual(["launch --continue --version --"]);
+  expect(result.calls).toEqual(["launch current --continue --version --"]);
 });
 
 test.each([[["init"]], [["project", "list"]]])(
@@ -96,4 +105,32 @@ test("lists projects and marks missing folders", async () => {
 test("explains an empty list, except in JSON", async () => {
   expect((await run(["project", "list"])).out).toContain("rho init");
   expect((await run(["project", "list", "--json"])).out).toBe("[]\n");
+});
+
+test("launches a project by ID", async () => {
+  const result = await run(["launch", "app", "--", "--continue"]);
+  expect(result.calls).toEqual(["launch app --continue"]);
+});
+
+test("launches the chosen project, offering only those with a folder", async () => {
+  const projects = [
+    project("app", true),
+    project("gone", false),
+    project("notes", true),
+  ];
+  const result = await run(["launch", "-i", "--", "--continue"], projects);
+  expect(result.calls).toEqual(["choose app notes", "launch notes --continue"]);
+});
+
+test("launches nothing if no project is chosen", async () => {
+  const choices = [project("app", true)];
+  await expect(
+    run(["launch", "--interactive"], choices, () => undefined),
+  ).rejects.toThrow("No project was chosen");
+  await expect(run(["launch", "--interactive"])).rejects.toThrow("rho init");
+});
+
+test("refuses an ID together with --interactive", async () => {
+  const result = await run(["launch", "app", "-i"], [project("app", true)]);
+  expect(result).toMatchObject({ code: 1, calls: [] });
 });

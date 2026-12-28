@@ -51,8 +51,8 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 
 ## Launch sequence
 
-1. Find the project, and stop if there is none. In Git, it is the repo's project. Outside Git, it is the nearest parent folder that is a project.
-2. Choose the workspace to mount: the top of the current Git repo or worktree, or the project's folder outside Git.
+1. Find the project, and stop if there is none. In Git, it is the repo's project. Outside Git, it is the nearest parent folder that is a project. The user can also name or choose one.
+2. Choose the workspace to mount: the top of the current Git repo or worktree. Outside Git, or for a project that the user named or chose, it is the project's folder.
 3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
 4. Read `models.json`, and stop if no model is set up. Stop too if an extension needs npm packages.
 5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.

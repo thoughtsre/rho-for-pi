@@ -8,7 +8,8 @@ Every command that returns data supports `--json`, so that the desktop app can u
 
 | Command | What it does |
 | --- | --- |
-| `rho launch [-- <pi options>]` | Run Pi in the current workspace's sandbox, creating it if needed |
+| `rho launch [project] [-- <pi options>]` | Run Pi in the current workspace's sandbox, creating it if needed. With a project ID, use that project instead. |
+| `rho launch --interactive` | Choose the project from a list. `-i` is the short form. |
 | `rho resume [session]` | Resume a session, or the latest one if none is given |
 | `rho sessions` | List the current workspace's sessions |
 
@@ -17,6 +18,9 @@ A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` p
 - `rho launch` needs a project. Without one it stops and suggests `rho init`, so a folder is never exposed to Pi by accident.
 - In a repo, it uses the repo's project and mounts only the current worktree.
 - Outside Git, it uses the nearest parent folder that is a project, and mounts that folder.
+- With a project ID or `--interactive`, it works from any folder and mounts the project's own folder. In a repo, that is the main repo folder. To use a worktree, run `rho launch` inside it.
+- A bare repo has no main folder, so its project can only be launched from a worktree.
+- `--interactive` needs a terminal, and leaves out projects whose folder no longer exists.
 - It replaces the sandbox's skills and extensions with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
 - Only `rho launch` accepts options after `--`.
 

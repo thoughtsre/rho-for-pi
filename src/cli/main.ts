@@ -7,6 +7,7 @@ import { launch } from "../core/launch.ts";
 import { storagePaths } from "../core/paths.ts";
 import { listProjects } from "../core/project.ts";
 import { sbx } from "../core/sbx.ts";
+import { chooseProject } from "./choose.ts";
 import { createProgram, splitArgs } from "./program.ts";
 
 const packageFile = new URL("../../package.json", import.meta.url);
@@ -25,8 +26,16 @@ const program = createProgram(version, args.pi, {
   async init() {
     await init(context);
   },
-  async launch(piArgs) {
-    process.exitCode = await launch({ ...context, piArgs });
+  async launch(piArgs, projectId) {
+    process.exitCode = await launch({ ...context, piArgs, projectId });
+  },
+  async chooseProject(projects) {
+    if (!process.stdin.isTTY) {
+      throw new UserError(
+        "--interactive needs a terminal. Give a project ID instead.",
+      );
+    }
+    return chooseProject(projects, process.stdin, process.stderr);
   },
   listProjects: () => listProjects(storagePaths(context.home).projectsDir),
   print: (line) => console.log(line),

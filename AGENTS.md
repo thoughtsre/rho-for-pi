@@ -9,7 +9,7 @@ rho launches the Pi coding agent in a Docker sandbox with per-project skills, ex
 These commands are built:
 
 - `rho init` makes the current repo or plain folder a project and creates its sandbox.
-- `rho launch [-- <pi options>]` copies the project's skills and extensions into the sandbox and runs Pi, with only the workspace mounted.
+- `rho launch [project] [-- <pi options>]` copies the project's skills and extensions into the sandbox and runs Pi, with only the workspace mounted. `--interactive` chooses the project from a list.
 - `rho project list` lists projects.
 
 The user creates `~/.config/rho/models.json`, and fills each project's `skills/` and `extensions/` by hand.
