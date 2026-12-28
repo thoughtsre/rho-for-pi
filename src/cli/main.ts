@@ -6,17 +6,18 @@ import { fileURLToPath } from "node:url";
 import { doctor } from "../core/doctor.ts";
 import { UserError } from "../core/errors.ts";
 import { init } from "../core/init.ts";
-import { launch } from "../core/launch.ts";
+import { launch, prepareLaunch } from "../core/launch.ts";
 import { readMachine } from "../core/machine.ts";
 import { storagePaths } from "../core/paths.ts";
 import { listProjects } from "../core/project.ts";
 import { sbx } from "../core/sbx.ts";
 import { listSessions, resume } from "../core/sessions.ts";
 import { wizard } from "../core/wizard.ts";
+import { describeError } from "./json-errors.ts";
 import { chooseCommand } from "./menu.ts";
 import { type Actions, createProgram, splitArgs } from "./program.ts";
 import { clackPrompts } from "./prompts.ts";
-import { printOver, spin, type Ui } from "./ui.ts";
+import { printOver, readInput, spin, type Ui } from "./ui.ts";
 import { commandHelp, createWizardProgram } from "./wizard-program.ts";
 
 const packageFile = new URL("../../package.json", import.meta.url);
@@ -39,6 +40,7 @@ const ui: Ui = {
   notify: (line) => printOver(stderr, line),
   busy: (message, work) =>
     stderr.isTTY ? spin(stderr, message, work) : work(),
+  input: () => readInput(stdin),
   prompts:
     stdin.isTTY && stderr.isTTY
       ? clackPrompts({ input: stdin, output: stderr })
@@ -49,17 +51,21 @@ const actions: Actions = {
   async init(choices) {
     await init({ ...context, ...choices });
   },
-  async launch(piArgs, projectId) {
-    process.exitCode = await launch({ ...context, piArgs, projectId });
+  async launch(piArgs, projectId, prepared) {
+    const options = { ...context, piArgs, projectId, prepared };
+    process.exitCode = await launch(options);
   },
+  prepareLaunch: (report, projectId) =>
+    prepareLaunch({ ...context, projectId, report }),
   listProjects: () => listProjects(projectsDir),
-  listSessions: () => listSessions(context),
+  listSessions: (options) => listSessions({ ...context, ...options }),
   async resume(sessionId) {
     process.exitCode = await resume({ ...context, sessionId });
   },
-  doctor: async () =>
+  doctor: async (options) =>
     doctor({
       ...context,
+      ...options,
       machine: await readMachine(),
       nodeRange: engines.node,
     }),
@@ -87,6 +93,8 @@ try {
 } catch (error) {
   if (!(error instanceof UserError)) throw error;
   console.error(`error: ${error.message}`);
+  const json = describeError(args.own, error);
+  if (json) console.log(json);
   // Don't wait for a request to a server that the user stopped waiting for.
   process.exit(1);
 }

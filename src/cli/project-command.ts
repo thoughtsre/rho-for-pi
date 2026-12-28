@@ -1,5 +1,7 @@
+import { resolve } from "node:path";
 import type { Command } from "commander";
 import {
+  moveProject,
   type ProjectDetails,
   removeProject,
   showProject,
@@ -7,7 +9,12 @@ import {
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import { stripControl } from "../core/sessions.ts";
-import { confirmer, table, titledTable, type Ui } from "./ui.ts";
+import {
+  type ApprovalOptions,
+  addApprovalOptions,
+  withApproval,
+} from "./approval.ts";
+import { table, titledTable, type Ui } from "./ui.ts";
 
 export interface ProjectActions {
   listProjects: () => Promise<Project[]>;
@@ -29,10 +36,11 @@ export function addProjectCommand(
     .action(async (options: { json?: true }) => {
       const projects = await actions.listProjects();
       if (options.json) {
-        const data = projects.map(({ id, folder, folderExists }) => ({
+        const data = projects.map(({ id, folder, folderExists, profile }) => ({
           id,
           folder,
           folderExists,
+          profile,
         }));
         ui.print(JSON.stringify(data, null, 2));
         return;
@@ -64,25 +72,48 @@ export function addProjectCommand(
           ...workspace,
           folder: stripControl(workspace.folder),
         }));
-        const cleaned = { ...details, workspaces };
+        const repoResources = details.repoResources.map(stripControl);
+        const cleaned = { ...details, repoResources, workspaces };
         if (json) ui.print(JSON.stringify(toJson(cleaned), null, 2));
         else for (const line of describe(cleaned)) ui.print(line);
       },
     );
 
   project
+    .command("move")
+    .description("say where a project's folder is now, after you moved it")
+    .argument("<id>", "project ID")
+    .argument("<folder>", "the folder's new place")
+    .option("--json", "print JSON")
+    .action(
+      async (projectId: string, folder: string, { json }: { json?: true }) => {
+        const moved = await moveProject(
+          { home: context.home, projectId },
+          resolve(context.cwd, folder),
+        );
+        ui.print(
+          json
+            ? JSON.stringify(moved, null, 2)
+            : `Project ${moved.id} is now in ${moved.folder}. The next "rho launch" there creates a new sandbox.`,
+        );
+      },
+    );
+
+  const remove = project
     .command("remove")
     .description("delete a project, its sandboxes and their sessions")
-    .argument("[id]", "project ID (default: the current folder's project)")
-    .option("-y, --yes", "don't ask first")
-    .action((projectId: string | undefined, { yes }: { yes?: true }) =>
-      removeProject({
-        ...context,
-        projectId,
-        notify: ui.notify,
-        confirm: confirmer(ui, yes),
-      }),
-    );
+    .argument("[id]", "project ID (default: the current folder's project)");
+  addApprovalOptions(remove, "don't ask first").action(
+    (projectId: string | undefined, options: ApprovalOptions) =>
+      withApproval(ui, options, (approval) =>
+        removeProject({
+          ...context,
+          projectId,
+          notify: ui.notify,
+          ...approval,
+        }),
+      ),
+  );
 }
 
 function describe({
@@ -121,14 +152,22 @@ function describe({
   ];
 }
 
-function toJson({ project, resources, workspaces }: ProjectDetails) {
+function toJson({
+  project,
+  resources,
+  repoResources,
+  git,
+  workspaces,
+}: ProjectDetails) {
   return {
     id: project.id,
     folder: project.folder,
     folderExists: project.folderExists,
     profile: project.profile,
     dir: project.dir,
+    git,
     resources,
+    repoResources,
     packages: project.packages.map(({ source }) => source),
     settings: project.settings,
     workspaces,

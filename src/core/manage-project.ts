@@ -1,21 +1,34 @@
-import { rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { UserError } from "./errors.ts";
+import { entryKind } from "./files.ts";
 import type { LaunchOptions } from "./launch.ts";
 import { bullets } from "./library.ts";
 import {
   exists,
   listSandboxes,
   type ProjectSandbox,
+  planSandboxes,
+  withUse,
 } from "./manage-sandboxes.ts";
 import { storagePaths } from "./paths.ts";
+import type { Approve, PlannedSandbox } from "./plan.ts";
 import {
   findProject,
   getProject,
+  listProjects,
   listResources,
   type Project,
+  saveFolder,
 } from "./project.ts";
 import { stripControl } from "./sessions.ts";
-import { findWorkspace, gitCommonDir, linkedWorktrees } from "./workspace.ts";
+import {
+  assertSafeToMount,
+  findWorkspace,
+  gitCommonDir,
+  linkedWorktrees,
+  projectFolder,
+} from "./workspace.ts";
 
 /** Without a project ID, these act on the project for `cwd`. */
 type Options = Pick<LaunchOptions, "cwd" | "home" | "sandboxes" | "projectId">;
@@ -25,13 +38,22 @@ export interface ProjectWorkspace {
   folder: string;
   /** False if the folder was moved or deleted. */
   folderExists: boolean;
-  sandbox?: Pick<ProjectSandbox, "name" | "running">;
+  /** Git doesn't work in the sandbox of a linked worktree. */
+  linkedWorktree: boolean;
+  sandbox?: Pick<ProjectSandbox, "name" | "running"> & {
+    /** Whether a terminal is attached. */
+    inUse: boolean;
+  };
 }
 
 export interface ProjectDetails {
   project: Project;
   /** Such as `skills/commit`. */
   resources: string[];
+  /** The same for the folder's own `.pi/`, which Pi can change. */
+  repoResources: string[];
+  /** Whether the folder is in Git. */
+  git: boolean;
   /** The project's folder, its Git worktrees, and any other with a sandbox. */
   workspaces: ProjectWorkspace[];
 }
@@ -39,12 +61,17 @@ export interface ProjectDetails {
 export async function showProject(options: Options): Promise<ProjectDetails> {
   const project = await selectProject(options);
   const { folder } = project;
-  const sandboxes = await projectSandboxes(project, options);
+  const sandboxes = await withUse(
+    await projectSandboxes(project, options),
+    options.sandboxes,
+  );
   // A bare repo has no files of its own to work on.
-  const isBare = (await gitCommonDir(folder)) === folder;
+  const commonDir = await gitCommonDir(folder);
+  const isBare = commonDir === folder;
+  const worktrees = await linkedWorktrees(folder);
   const folders = new Set([
     ...(isBare ? [] : [folder]),
-    ...(await linkedWorktrees(folder)),
+    ...worktrees,
     ...sandboxes.map(({ workspace }) => workspace),
   ]);
   const workspaces: ProjectWorkspace[] = [];
@@ -53,28 +80,51 @@ export async function showProject(options: Options): Promise<ProjectDetails> {
     workspaces.push({
       folder,
       folderExists: await exists(folder),
+      linkedWorktree: worktrees.includes(folder),
       ...(sandbox && {
-        sandbox: { name: sandbox.name, running: sandbox.running },
+        sandbox: {
+          name: sandbox.name,
+          running: sandbox.running,
+          inUse: sandbox.inUse,
+        },
       }),
     });
   }
-  return { project, resources: await listResources(project.dir), workspaces };
+  // Pi could make this a link to somewhere else.
+  const repoFolder = join(folder, ".pi");
+  const hasOwn = (await entryKind(repoFolder)) === "folder";
+  return {
+    project,
+    resources: await listResources(project.dir),
+    repoResources: hasOwn ? await listResources(repoFolder) : [],
+    git: commonDir !== undefined,
+    workspaces,
+  };
 }
 
 /** Delete a project's sandboxes and rho's own folder for it, after asking. */
 export async function removeProject(
   options: Options & {
     confirm: (question: string) => Promise<boolean>;
+    approve?: Approve | undefined;
     notify: (message: string) => void;
   },
 ): Promise<void> {
-  const { sandboxes, confirm, notify } = options;
+  const { sandboxes, confirm, approve, notify } = options;
   const project = await selectProject(options);
-  const found = await projectSandboxes(project, options);
-  if (!(await confirm(await removalQuestion(project, found, options)))) {
+  const found = await planSandboxes(
+    await projectSandboxes(project, options),
+    sandboxes,
+  );
+  if (!(await confirm(removalQuestion(project, found)))) {
     notify("Nothing changed.");
     return;
   }
+  const { id, dir, folder, folderExists } = project;
+  await approve?.({
+    ...{ kind: "deleteProject", project: id, dir, folder, folderExists },
+    sandboxes: found,
+  });
   // The project goes last. Without it, rho couldn't find a sandbox that is left.
   for (const { name, workspace } of found) {
     try {
@@ -91,23 +141,56 @@ export async function removeProject(
   notify(`Deleted project ${project.id}`);
 }
 
-async function removalQuestion(
+/**
+ * Point a project at the folder that its own was moved to. Its old sandboxes
+ * stay, with their sessions, until the user deletes them.
+ */
+export async function moveProject(
+  { home, projectId }: { home: string; projectId: string },
+  to: string,
+): Promise<{ id: string; folder: string }> {
+  const { projectsDir } = storagePaths(home);
+  const project = await getProject(projectsDir, projectId);
+  if (project.folderExists) {
+    throw new UserError(
+      `${project.folder} still exists, so project ${project.id} stays there.`,
+    );
+  }
+  if ((await entryKind(await realpath(to).catch(() => to))) !== "folder") {
+    throw new UserError(`${to} isn't a folder.`, "folder-missing");
+  }
+  const workspace = await findWorkspace(to);
+  const folder = projectFolder(workspace);
+  await assertSafeToMount(folder, home);
+  const other = (await listProjects(projectsDir)).find(
+    (item) => item.folder === folder,
+  );
+  const owner = other ?? (await findProject(projectsDir, workspace));
+  // A plain folder inside another project can still be its own project.
+  if (owner && (workspace.gitCommonDir || owner.folder === folder)) {
+    throw new UserError(
+      `${folder} already has a project, ${owner.id}.`,
+      "project-exists",
+    );
+  }
+  await saveFolder(project, folder);
+  return { id: project.id, folder };
+}
+
+function removalQuestion(
   { id, dir, folder, folderExists }: Project,
-  found: ProjectSandbox[],
-  { sandboxes }: Options,
-): Promise<string> {
+  found: PlannedSandbox[],
+): string {
   const lines = [`This deletes project ${id}. It can't be undone.`];
   lines.push(
     "This folder will go, with the project's resources, settings and their history:",
     bullets([dir]),
   );
   if (found.length > 0) {
-    const workspaces: string[] = [];
-    for (const { name, workspace, running } of found) {
-      const inUse = running && (await sandboxes.inUse(name));
+    const workspaces = found.map(({ workspace, inUse }) => {
       const warning = inUse ? "  (in use now, and Pi will be stopped)" : "";
-      workspaces.push(`${stripControl(workspace)}${warning}`);
-    }
+      return `${stripControl(workspace)}${warning}`;
+    });
     lines.push(
       "So will the sandboxes for these workspaces, with their sessions and anything installed in them:",
       bullets(workspaces),
@@ -133,6 +216,7 @@ async function selectProject({
   if (!project) {
     throw new UserError(
       `${workspace.folder} isn't a rho project. Give an ID from "rho project list" to choose one.`,
+      "no-project",
     );
   }
   return project;

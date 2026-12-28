@@ -14,9 +14,13 @@ import {
   type Provider,
   sameUrl,
 } from "../core/models.ts";
+import {
+  assertModelId,
+  suggestName,
+  suggestOutput,
+} from "../core/new-models.ts";
 import { assertGroupName } from "../core/resources.ts";
-import { stripControl } from "../core/sessions.ts";
-import { parseTokens, suggestName, suggestOutput } from "./model-questions.ts";
+import { parseTokens } from "./model-questions.ts";
 import type { Ui } from "./ui.ts";
 
 /** The options of `rho model add`, which replace its questions. */
@@ -29,6 +33,7 @@ export interface AddModelOptions {
   images?: boolean;
   thinking?: true;
   start?: true;
+  jsonInput?: true;
 }
 
 export function addModelOptions(command: Command): Command {
@@ -44,7 +49,11 @@ export function addModelOptions(command: Command): Command {
     .option("--images", "the models accept images")
     .option("--no-images", "the models don't accept images")
     .option("--thinking", "the models support thinking")
-    .option("--start", "make Pi start with this model, new or in the file");
+    .option("--start", "make Pi start with this model, new or in the file")
+    .option(
+      "--json-input",
+      "read a provider and models with all their settings from stdin, and don't ask the server",
+    );
 }
 
 /** Do what `askModels` does, with options for answers. */
@@ -100,10 +109,7 @@ function assertIds(ids: string[], options: AddModelOptions): void {
       'Say which models to add, by ID. "rho model list" shows what the servers in the file offer.',
     );
   }
-  const bad = ids.find((id) => !id || stripControl(id) !== id);
-  if (bad !== undefined) {
-    throw new UserError(`${JSON.stringify(bad)} can't be a model ID.`);
-  }
+  ids.forEach(assertModelId);
   const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
   if (repeated) throw new UserError(`${repeated} is listed twice.`);
   if (options.start && ids.length > 1) {

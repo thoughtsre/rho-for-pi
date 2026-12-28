@@ -279,3 +279,28 @@ test("resumes with the session's model, if models.json still has it", async () =
   expect(fake.calls.at(-1)).toBe("pi --model local/m --session a");
   expect(messages.join()).toContain("anthropic/x isn't in models.json");
 });
+
+test("doesn't start a stopped sandbox if told not to", async () => {
+  const fake = fakeSandboxes();
+  const options = {
+    ...{ cwd: work, home, sandboxes: fake.sandboxes, notify: () => {} },
+  };
+  await init({ ...options, confirm: async () => false });
+  fake.calls.length = 0;
+  let reads = 0;
+  fake.sandboxes.readSessions = async () => {
+    reads++;
+    return "[]";
+  };
+  const [sandbox] = fake.existing;
+  if (sandbox) sandbox.running = false;
+  await expect(
+    listSessions({ ...options, noStart: true }),
+  ).rejects.toMatchObject({ code: "sandbox-stopped" });
+  expect(reads).toBe(0);
+  expect(fake.calls).toEqual([]);
+
+  if (sandbox) sandbox.running = true;
+  await listSessions({ ...options, noStart: true });
+  expect(reads).toBe(1);
+});

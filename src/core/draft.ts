@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import {
   type Change,
   findChanges,
+  MODELS,
   type Settings,
   USE_CASE_FILE,
 } from "./draft-changes.ts";
@@ -21,6 +22,7 @@ import { gitEnvironment, withHistory } from "./history.ts";
 import { type FileResource, isFileResource, readLibrary } from "./library.ts";
 import { readModelConfig, replaceModels } from "./models.ts";
 import { storagePaths } from "./paths.ts";
+import { hashTrees } from "./plan.ts";
 import { listProfiles } from "./profile.ts";
 import {
   assertGroupName,
@@ -30,13 +32,15 @@ import {
 
 const run = promisify(execFile);
 
-/** Files in the tree of a user's settings. */
-export const MODELS = "models.json";
 const LIBRARY = "library/";
 
 /** What Pi may add to the draft, in bytes. */
 const MAX_ADDED = 50_000_000;
 const MAX_DIFF = 200_000_000;
+
+/** The most lines of one file's changes, and of them all, in a review. */
+const FILE_LINES = 5_000;
+const ALL_LINES = 20_000;
 
 /** The user's library and models.json, as they are now. */
 export async function readSettings(home: string): Promise<FileTree> {
@@ -97,11 +101,29 @@ async function readDraft(home: string, before: FileTree): Promise<FileTree> {
   return addLibrary(tree, libraryDir, limit);
 }
 
+/** What changed in one file. Safe to print. */
+export interface FileDiff {
+  /** Where the file is in the settings. */
+  path: string;
+  /** As in a unified diff, without its headers. */
+  lines: string[];
+  /** How many more lines there are than `lines` has. */
+  omitted: number;
+  /** Whether the file can run as a program, if that changed. */
+  executable?: boolean;
+}
+
 export interface Review {
+  /** The same for two drafts only if saving them would do the same. */
+  id: string;
   /** Empty if the draft is the same as the user's settings were. */
   changes: Change[];
   /** Every changed line, safe to print. */
   diff: () => Promise<string>;
+  /** The same for each file, for a program to show. */
+  files: () => Promise<FileDiff[]>;
+  /** What the user changed meanwhile, which stops `save`, if anything. */
+  conflict: () => Promise<string | undefined>;
   /** Save the changes to the user's settings. */
   save: () => Promise<void>;
 }
@@ -130,10 +152,22 @@ export async function reviewDraft<T>(
         if (!(error instanceof UserError)) throw error;
         // Name the file in the draft, because this copy is about to go.
         const message = error.message.replaceAll(copy, draftHome);
-        throw new UserError(message);
+        throw new UserError(message, "bad-draft");
       });
+    const trees: [string, FileTree][] = [
+      ["old", pick(before, changed)],
+      ["new", pick(after, changed)],
+    ];
     return await use({
+      id: hashTrees(trees),
       changes: findChanges(old, draft),
+      files: () => diffFiles(copies, before, after, changed),
+      conflict: async () => {
+        const current = await readSettings(home).catch((error) => {
+          if (errorCode(error) !== "ENOENT") throw error;
+        });
+        return current ? findConflict(current, before, changed) : MODELS;
+      },
       diff: () =>
         diffTrees(copies, pick(before, changed), pick(after, changed)),
       save: () => save(home, before, after, changed),
@@ -257,6 +291,52 @@ async function diffTrees(
   }
 }
 
+/** Compare each file, and split what Git says by file. */
+async function diffFiles(
+  copies: string,
+  before: FileTree,
+  after: FileTree,
+  changed: string[],
+): Promise<FileDiff[]> {
+  if (changed.length === 0) return [];
+  // Numbers for names keep Git's order the same, and its headers predictable.
+  const numbered = (tree: FileTree) => {
+    const found: FileTree = new Map();
+    for (const [i, path] of changed.entries()) {
+      const file = tree.get(path);
+      if (file) found.set(String(i).padStart(8, "0"), file);
+    }
+    return found;
+  };
+  const text = await diffTrees(copies, numbered(before), numbered(after));
+  // Only a header can start like this, because other lines start with a sign.
+  const sections = text.split(/^diff --git /m).slice(1);
+  if (sections.length !== changed.length) {
+    throw new Error("Git compared other files than expected");
+  }
+  let left = ALL_LINES;
+  return changed.map((path, i) => {
+    const all = (sections[i] ?? "").replace(/\n$/, "").split("\n");
+    const start = all.findIndex((line) => line.startsWith("@@"));
+    const lines = start === -1 ? [] : all.slice(start);
+    const shown = lines.slice(0, Math.min(FILE_LINES, left));
+    left -= shown.length;
+    const [a, b] = [before.get(path), after.get(path)];
+    const executable = b?.executable ?? false;
+    return {
+      path: oneLine(path),
+      lines: shown,
+      omitted: lines.length - shown.length,
+      ...(b && executable !== (a?.executable ?? false) && { executable }),
+    };
+  });
+}
+
+/** Make text safe to print, and to show as one line. */
+export function oneLine(text: string): string {
+  return showHidden(text).replaceAll("\n", "<U+000A>").replaceAll("\t", " ");
+}
+
 /**
  * Show control and invisible characters as codes, so that they can't hide or
  * reorder text, or control the terminal. Keeps line breaks and tabs.
@@ -283,19 +363,11 @@ async function save(
     if (errorCode(error) !== "ENOENT") throw error;
     throw new UserError(`${modelsFile} is gone, so nothing was saved.`);
   });
-  const conflict = changed.find((path) => {
-    // Two edits to one resource don't mix, even in different files.
-    const folder = resourceFolder(path);
-    const files = (tree: FileTree) =>
-      pick(
-        tree,
-        [...tree.keys()].filter((key) => isWithin(key, folder)),
-      );
-    return !sameTree(files(before), files(current));
-  });
-  if (conflict) {
+  const conflict = findConflict(current, before, changed);
+  if (conflict !== undefined) {
     throw new UserError(
-      `You changed ${resourceFolder(conflict)} while the wizard was open, so nothing was saved.`,
+      `You changed ${conflict} while the wizard was open, so nothing was saved.`,
+      "conflict",
     );
   }
   const inLibrary = changed.filter((path) => path.startsWith(LIBRARY));
@@ -308,6 +380,25 @@ async function save(
   if (models && changed.includes(MODELS)) {
     await replaceModels(modelsFile, models.data);
   }
+}
+
+/** What the user changed that the draft changes too, if anything. */
+function findConflict(
+  current: FileTree,
+  before: FileTree,
+  changed: string[],
+): string | undefined {
+  const conflict = changed.find((path) => {
+    // Two edits to one resource don't mix, even in different files.
+    const folder = resourceFolder(path);
+    const files = (tree: FileTree) =>
+      pick(
+        tree,
+        [...tree.keys()].filter((key) => isWithin(key, folder)),
+      );
+    return !sameTree(files(before), files(current));
+  });
+  return conflict === undefined ? undefined : resourceFolder(conflict);
 }
 
 /** The path of the resource that a file belongs to, or of any other file. */

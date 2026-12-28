@@ -3,6 +3,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -10,11 +11,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import {
   assertReadable,
+  type FileDiff,
+  oneLine,
   type Review,
   readSettings,
   reviewDraft,
   writeSettings,
 } from "./draft.ts";
+import type { Change } from "./draft-changes.ts";
 import { errorCode, UserError } from "./errors.ts";
 import { entryKind, type FileTree } from "./files.ts";
 import { isObject, readJson } from "./json.ts";
@@ -46,48 +50,53 @@ export interface WizardOptions {
   sandboxes: Sandboxes;
   notify: (message: string) => void;
   confirm: (question: string) => Promise<boolean>;
-  /** Show the changes, and ask what to do with them. */
-  decide: (review: Pick<Review, "changes" | "diff">) => Promise<Decision>;
+  /**
+   * Show the changes, and ask what to do with them. Without it, the draft waits
+   * for `reviewWizard`.
+   */
+  decide?:
+    | ((review: Pick<Review, "changes" | "diff">) => Promise<Decision>)
+    | undefined;
 }
 
 export interface WizardResult {
-  outcome: "unchanged" | "saved" | "discarded";
+  outcome: "unchanged" | "saved" | "discarded" | "waiting";
   /** Pi's exit code. */
   code: number;
 }
 
 /** Let Pi change a draft of the user's settings, then have the user review it. */
 export async function wizard(options: WizardOptions): Promise<WizardResult> {
-  const { home, notify } = options;
+  const { home, notify, decide } = options;
   await assertReadable(home);
   const models = await readModelConfig(storagePaths(home).modelsFile);
-  const cache = join(home, ".cache", "rho");
-  await mkdir(cache, { recursive: true });
-  const unlock = await lock(join(cache, "wizard.pid"));
+  const places = await findPlaces(home);
+  const { draftHome } = places;
+  const unlock = await lock(places.lockFile);
   try {
-    const draftHome = join(await realpath(cache), "wizard");
     await assertSafeToMount(draftHome, home);
-    if (!(await clearEarlier(draftHome, options))) {
+    if (!(await clearEarlier(places, options))) {
       throw new UserError(
         `The earlier draft is still in ${draftHome}. Nothing changed.`,
       );
     }
     const before = await readSettings(home);
-    const code = await runInSandbox(draftHome, before, models, options);
+    const code = await runInSandbox(places, before, models, options);
     try {
       const outcome = await reviewDraft(
         { home, draftHome },
         before,
         async ({ changes, diff, save }) => {
           if (changes.length === 0) return "unchanged";
-          const decision = await options.decide({ changes, diff });
+          if (!decide) return "waiting";
+          const decision = await decide({ changes, diff });
           if (decision === "keep") throw new UserError("Nothing was saved.");
           if (decision === "discard") return "discarded";
           await save();
           return "saved";
         },
       );
-      await rm(draftHome, { recursive: true, force: true });
+      if (outcome !== "waiting") await removeDraft(places);
       return { outcome, code };
     } catch (error) {
       notify(
@@ -98,6 +107,210 @@ export async function wizard(options: WizardOptions): Promise<WizardResult> {
   } finally {
     await unlock();
   }
+}
+
+interface Places {
+  /** The draft, in the place of a home folder. The only thing Pi can see. */
+  draftHome: string;
+  /**
+   * The settings as they were, in the same way. It exists only once the draft
+   * is complete.
+   */
+  beforeHome: string;
+  /** Has the process ID of the wizard that is open. */
+  lockFile: string;
+}
+
+async function findPlaces(home: string): Promise<Places> {
+  const cache = join(home, ".cache", "rho");
+  await mkdir(cache, { recursive: true });
+  const real = await realpath(cache);
+  return {
+    draftHome: join(real, "wizard"),
+    beforeHome: join(real, "wizard-before"),
+    lockFile: join(real, "wizard.pid"),
+  };
+}
+
+async function removeDraft({ draftHome, beforeHome }: Places): Promise<void> {
+  await rm(draftHome, { recursive: true, force: true });
+  await rm(beforeHome, { recursive: true, force: true });
+}
+
+/** Create the draft, and keep the settings that it was made from. */
+async function createDraft(
+  { draftHome, beforeHome }: Places,
+  before: FileTree,
+): Promise<void> {
+  await writeSettings(draftHome, before);
+  const unfinished = `${beforeHome}.new`;
+  await rm(unfinished, { recursive: true, force: true });
+  await mkdir(unfinished, { mode: 0o700 });
+  await writeSettings(unfinished, before);
+  await rename(unfinished, beforeHome);
+}
+
+/** What there is of a wizard, from `rho wizard` in any terminal. */
+export interface WizardStatus {
+  state:
+    | "none"
+    /** Pi is open, or a terminal has the review. */
+    | "open"
+    /** Its terminal was closed, so its sandbox is still there. */
+    | "interrupted"
+    /** The draft can be reviewed. */
+    | "waiting"
+    /** The draft can only be discarded. */
+    | "unusable";
+  /** Where the draft is, if there is one. */
+  draft: string | null;
+}
+
+type AfterOptions = Pick<WizardOptions, "home" | "sandboxes">;
+
+/** Find out what there is of a wizard. Changes nothing. */
+export async function wizardStatus({
+  home,
+  sandboxes,
+}: AfterOptions): Promise<WizardStatus> {
+  const { draftHome, beforeHome, lockFile } = await findPlaces(home);
+  const draft = (await entryKind(draftHome)) ? draftHome : null;
+  if ((await lockedBy(lockFile)) !== undefined) return { state: "open", draft };
+  if (!draft) return { state: "none", draft };
+  if (await hasSandbox(sandboxes)) {
+    const inUse = await sandboxes.inUse(SANDBOX);
+    return { state: inUse ? "open" : "interrupted", draft };
+  }
+  const complete = await entryKind(beforeHome);
+  return { state: complete ? "waiting" : "unusable", draft };
+}
+
+/** What the user has to see before saving a draft. Safe to print. */
+export interface WizardReview {
+  /** Names exactly these changes, for `saveWizard`. */
+  id: string;
+  changes: Change[];
+  /** Every changed file, including any that no change covers. */
+  files: FileDiff[];
+  /** What the user changed meanwhile, which stops the changes. */
+  conflict: string | null;
+  draft: string;
+}
+
+/** Check the draft that waits, and show what saving it would do. */
+export function reviewWizard(options: AfterOptions): Promise<WizardReview> {
+  return withDraft(
+    options,
+    async (places, { id, changes, files, conflict }) => ({
+      id,
+      changes: changes.map((change) => ({
+        ...change,
+        name: oneLine(change.name),
+        path: oneLine(change.path),
+        details: change.details.map(oneLine),
+      })),
+      files: await files(),
+      conflict: oneLineOrNull(await conflict()),
+      draft: places.draftHome,
+    }),
+  );
+}
+
+function oneLineOrNull(text: string | undefined): string | null {
+  return text === undefined ? null : oneLine(text);
+}
+
+/** Save the draft, if it still has the changes of the review with this ID. */
+export function saveWizard(options: AfterOptions, id: string): Promise<void> {
+  return withDraft(options, async (places, review) => {
+    if (review.id !== id) {
+      throw new UserError(
+        "The draft isn't the one that was reviewed, so nothing was saved. Review it again.",
+        "changed",
+      );
+    }
+    await review.save();
+    await removeDraft(places);
+  });
+}
+
+/** Delete the draft, and a sandbox that a closed terminal left. */
+export async function discardWizard(
+  options: AfterOptions & Pick<WizardOptions, "confirm">,
+): Promise<boolean> {
+  const places = await findPlaces(options.home);
+  const unlock = await lock(places.lockFile);
+  try {
+    return await clearEarlier(places, options);
+  } finally {
+    await unlock();
+  }
+}
+
+/** Delete a sandbox that a closed terminal left, and keep the draft. */
+export async function finishWizard({
+  home,
+  sandboxes,
+}: AfterOptions): Promise<void> {
+  const { lockFile } = await findPlaces(home);
+  const unlock = await lock(lockFile);
+  try {
+    if (await hasIdleSandbox(sandboxes)) await sandboxes.remove(SANDBOX);
+  } finally {
+    await unlock();
+  }
+}
+
+/** Read the draft that waits, once nothing can change it any more. */
+async function withDraft<T>(
+  { home, sandboxes }: AfterOptions,
+  use: (places: Places, review: Review) => Promise<T>,
+): Promise<T> {
+  const places = await findPlaces(home);
+  const { draftHome, beforeHome, lockFile } = places;
+  const unlock = await lock(lockFile);
+  try {
+    if (await hasSandbox(sandboxes)) {
+      throw new UserError(
+        'The wizard\'s sandbox still exists, so Pi could change the draft. Exit Pi, or run "rho wizard finish" if its terminal is closed.',
+        "wizard-open",
+      );
+    }
+    if (!(await entryKind(draftHome))) {
+      throw new UserError(
+        'There is no draft. "rho wizard" makes one.',
+        "no-draft",
+      );
+    }
+    if (!(await entryKind(beforeHome))) {
+      throw new UserError(
+        `The draft in ${draftHome} isn't complete, so it can only be discarded.`,
+        "bad-draft",
+      );
+    }
+    const before = await readSettings(beforeHome);
+    return await reviewDraft({ home, draftHome }, before, (review) =>
+      use(places, review),
+    );
+  } finally {
+    await unlock();
+  }
+}
+
+async function hasSandbox(sandboxes: Sandboxes): Promise<boolean> {
+  return (await sandboxes.list()).some(({ name }) => name === SANDBOX);
+}
+
+/** Whether there is a sandbox. Stops if Pi is open in it. */
+async function hasIdleSandbox(sandboxes: Sandboxes): Promise<boolean> {
+  if (!(await hasSandbox(sandboxes))) return false;
+  if (await sandboxes.inUse(SANDBOX)) {
+    throw new UserError(
+      "Pi is still open in an earlier wizard. Exit it there first.",
+      "wizard-open",
+    );
+  }
+  return true;
 }
 
 /**
@@ -112,14 +325,21 @@ async function lock(file: string): Promise<() => Promise<void>> {
     } catch (error) {
       if (errorCode(error) !== "EEXIST") throw error;
     }
-    const pid = Number(await readFile(file, "utf8").catch(() => ""));
-    if (pid > 0 && isRunning(pid)) {
+    const pid = await lockedBy(file);
+    if (pid !== undefined) {
       throw new UserError(
         `Another "rho wizard" is open, as process ${pid}. Finish that one first. If that process is something else, delete ${file}.`,
+        "wizard-open",
       );
     }
     await rm(file, { force: true });
   }
+}
+
+/** The process that holds the lock, unless it has ended. */
+async function lockedBy(file: string): Promise<number | undefined> {
+  const pid = Number(await readFile(file, "utf8").catch(() => ""));
+  return pid > 0 && isRunning(pid) ? pid : undefined;
 }
 
 function isRunning(pid: number): boolean {
@@ -134,21 +354,17 @@ function isRunning(pid: number): boolean {
 
 /** Remove what a wizard that was cut off left. False if the user says no. */
 async function clearEarlier(
-  draftHome: string,
-  { sandboxes, confirm }: WizardOptions,
+  places: Places,
+  { sandboxes, confirm }: Pick<WizardOptions, "sandboxes" | "confirm">,
 ): Promise<boolean> {
-  const left = (await sandboxes.list()).some(({ name }) => name === SANDBOX);
-  if (left && (await sandboxes.inUse(SANDBOX))) {
-    throw new UserError(
-      "Pi is still open in an earlier wizard. Exit it there first.",
-    );
-  }
+  const { draftHome } = places;
+  const left = await hasIdleSandbox(sandboxes);
   if (await entryKind(draftHome)) {
     const question = `An earlier wizard left a draft that wasn't saved, in ${draftHome}. Discard it?`;
     if (!(await confirm(question))) return false;
   }
   if (left) await sandboxes.remove(SANDBOX);
-  await rm(draftHome, { recursive: true, force: true });
+  await removeDraft(places);
   return true;
 }
 
@@ -157,16 +373,17 @@ async function clearEarlier(
  * that nothing can change the draft any more. Resolves to Pi's exit code.
  */
 async function runInSandbox(
-  draftHome: string,
+  places: Places,
   before: FileTree,
   models: ModelConfig,
   options: WizardOptions,
 ): Promise<number> {
   const { sandboxes, notify } = options;
+  const { draftHome } = places;
   const staging = await mkdtemp(join(tmpdir(), "rho-wizard-"));
   let started = false;
   try {
-    await writeSettings(draftHome, before);
+    await createDraft(places, before);
     const copies = await stage(staging, draftHome, before, options);
     notify("Creating a sandbox for the wizard");
     try {
@@ -196,7 +413,7 @@ async function runInSandbox(
     }
   } catch (error) {
     if (started) notify(`The draft is still in ${draftHome}.`);
-    else await rm(draftHome, { recursive: true, force: true });
+    else await removeDraft(places);
     throw error;
   } finally {
     await rm(staging, { recursive: true, force: true });

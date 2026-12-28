@@ -1,11 +1,16 @@
 import { Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
 import type { InitOptions } from "../core/init.ts";
-import { NoProjectError } from "../core/launch.ts";
+import { type LaunchEvent, NoProjectError } from "../core/launch.ts";
 import type { ServerAccess } from "../core/model-server.ts";
 import { storagePaths } from "../core/paths.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import {
+  type ApprovalOptions,
+  addApprovalOptions,
+  withApproval,
+} from "./approval.ts";
 import { chooseProject, initQuestions } from "./choose.ts";
 import { addDoctorCommand, type DoctorActions } from "./doctor-command.ts";
 import { addModelCommand } from "./model-command.ts";
@@ -15,12 +20,12 @@ import type { Prompts } from "./prompts.ts";
 import { addResourceCommand } from "./resource-command.ts";
 import { addSandboxCommand } from "./sandbox-command.ts";
 import { addSessionCommands, type SessionActions } from "./session-commands.ts";
-import { confirmer, type Ui } from "./ui.ts";
+import type { Ui } from "./ui.ts";
 import { addWizardCommand, type WizardActions } from "./wizard-command.ts";
 
 export type InitChoices = Pick<
   InitOptions,
-  "profile" | "mode" | "ask" | "confirm"
+  "profile" | "mode" | "ask" | "keepExisting" | "confirm" | "approve"
 >;
 
 export interface Actions
@@ -30,7 +35,16 @@ export interface Actions
     WizardActions {
   init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
-  launch: (piArgs: string[], projectId?: string) => Promise<void>;
+  launch: (
+    piArgs: string[],
+    projectId?: string,
+    prepared?: boolean,
+  ) => Promise<void>;
+  /** Do everything that `launch` does before it runs Pi. */
+  prepareLaunch: (
+    report: (event: LaunchEvent) => void,
+    projectId?: string,
+  ) => Promise<void>;
 }
 
 export interface Context {
@@ -65,7 +79,7 @@ export function createProgram(
       }
     });
 
-  program
+  const initCommand = program
     .command("init")
     .description(
       "make the current repo or folder a project, or apply a profile to it",
@@ -81,21 +95,29 @@ export function createProgram(
       "--reset",
       "for an existing project: replace everything with the profile",
     )
-    .option("-y, --yes", "overwrite and remove without asking")
-    .action(
-      (options: {
+    .option(
+      "--keep-existing",
+      "leave files in .pi/ that differ from the profile's",
+    );
+  addApprovalOptions(initCommand, "overwrite and remove without asking").action(
+    (
+      options: ApprovalOptions & {
         profile?: string;
         update?: true;
         reset?: true;
-        yes?: true;
-      }) =>
+        keepExisting?: true;
+      },
+    ) =>
+      withApproval(ui, options, (approval) =>
         actions.init({
           profile: options.profile,
           mode: options.update ? "update" : options.reset && "reset",
           ask: initQuestions(ui),
-          confirm: confirmer(ui, options.yes),
+          keepExisting: options.keepExisting,
+          ...approval,
         }),
-    );
+      ),
+  );
 
   const launchable = async () =>
     (await actions.listProjects()).filter((project) => project.folderExists);
@@ -111,13 +133,43 @@ export function createProgram(
     .usage("[options] [project] [-- <pi options>]")
     .argument("[project]", "project ID (default: the current folder's project)")
     .option("-i, --interactive", "choose the project from a list")
+    .addOption(
+      new Option(
+        "--prepare",
+        "do everything except run Pi, for --prepared later",
+      ).conflicts(["interactive", "prepared"]),
+    )
+    .addOption(
+      new Option(
+        "--prepared",
+        "only check the sandbox and run Pi, after --prepare",
+      ).conflicts("interactive"),
+    )
+    .option("--json", "with --prepare, print each step as a line of JSON")
     .action(
       async (
         id: string | undefined,
-        options: { interactive?: true },
+        options: {
+          interactive?: true;
+          prepare?: true;
+          prepared?: true;
+          json?: true;
+        },
         command: Command,
       ) => {
         const { prompts } = ui;
+        if (options.json && !options.prepare) {
+          command.error("error: --json needs --prepare");
+        }
+        if (options.prepare) {
+          if (piArgs.length > 0) {
+            command.error("error: give Pi's options with --prepared instead");
+          }
+          return actions.prepareLaunch((event) => {
+            if (options.json) ui.print(JSON.stringify(event));
+          }, id);
+        }
+        if (options.prepared) return actions.launch(piArgs, id, true);
         if (!options.interactive) {
           try {
             return await actions.launch(piArgs, id);
@@ -154,7 +206,7 @@ export function createProgram(
   addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
   addSettingsCommands(program, context);
-  addWizardCommand(program, actions, ui);
+  addWizardCommand(program, actions, context);
   addDoctorCommand(program, actions, ui);
   return program;
 }

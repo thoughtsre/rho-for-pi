@@ -3,6 +3,9 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -97,6 +100,11 @@ export function fakeSandboxes() {
       calls.push(`model of ${workspace} ${sessionId}`);
       return sessions.model;
     },
+    start: async (name) => {
+      calls.push(`start ${name}`);
+      const found = existing.find((item) => item.name === name);
+      if (found) found.running = true;
+    },
     replace: async (_name, copies) => {
       for (const { from, to } of copies) {
         calls.push(`replace ${to} with ${from}`);
@@ -158,4 +166,15 @@ export function writeUseCase(home: string): void {
     write(join(home, "coding"), path, text);
   }
   chmodSync(join(home, "coding", "pi", "bin", "test-slot"), 0o755);
+}
+
+/** Every path below a folder with its content, to show that nothing changed. */
+export function snapshot(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true, recursive: true })
+    .map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      if (entry.isSymbolicLink()) return `${path} -> ${readlinkSync(path)}`;
+      return entry.isFile() ? `${path}: ${readFileSync(path, "base64")}` : path;
+    })
+    .sort();
 }

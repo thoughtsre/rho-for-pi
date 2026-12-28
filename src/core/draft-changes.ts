@@ -17,6 +17,8 @@ export interface Change {
   action: "added" | "changed" | "removed";
   /** What changed, such as `profile research`. Not safe to print as it is. */
   name: string;
+  /** The file or folder in the settings that has it. The same warning. */
+  path: string;
   /** More about the change. Not safe to print as it is. */
   details: string[];
   /** Why the user should look at this first, if there is a reason. */
@@ -26,6 +28,9 @@ export interface Change {
 /** Where a use-case keeps what its folders can't show. */
 export const USE_CASE_FILE =
   /^library\/use-cases\/([a-z][a-z0-9-]*)\/use-case\.json$/;
+
+/** Where the user's models are. */
+export const MODELS = "models.json";
 
 /** Types that run code in the sandboxes of the projects that get them. */
 const CODE_TYPES = ["extension", "workflow", "script", "package"];
@@ -45,7 +50,7 @@ export function findChanges(before: Settings, after: Settings): Change[] {
   const files = new Set([...before.files.keys(), ...after.files.keys()]);
   for (const path of files) {
     const [, useCase] = USE_CASE_FILE.exec(path) ?? [];
-    if (path !== "models.json" && !useCase) continue;
+    if (path !== MODELS && !useCase) continue;
     const covered = useCase
       ? resources.some(({ name }) => name.includes(` ${useCase}/`))
       : addresses.length + models.length > 0;
@@ -54,6 +59,7 @@ export function findChanges(before: Settings, after: Settings): Change[] {
     changes.push({
       action: a ? (b ? "changed" : "removed") : "added",
       name: path,
+      path,
       details: ["only the full diff shows how"],
     });
   }
@@ -95,6 +101,7 @@ function addressChanges(before: unknown, after: unknown): Change[] {
     (a, b) => a === b,
     (name, a, b) => ({
       name: `server address of ${name}`,
+      path: MODELS,
       details: [a && b && `was ${showUrl(a)}`, b && `now ${showUrl(b)}`].filter(
         (line) => line !== undefined,
       ),
@@ -163,10 +170,19 @@ function resourceChanges(before: Settings, after: Settings): Change[] {
     }
     return {
       name: `${type} ${id}`,
+      path: resourcePath((b ?? a) as Resource),
       details,
       ...(b && CODE_TYPES.includes(type) && { risk: "code" }),
     };
   });
+}
+
+/** A package has no files of its own, only a line in its use-case. */
+function resourcePath(item: Resource): string {
+  const { id, useCase } = item;
+  return isPackage(item)
+    ? `library/use-cases/${useCase}/use-case.json`
+    : `library/use-cases/${id}`;
 }
 
 function profileChanges(before: Settings, after: Settings): Change[] {
@@ -179,6 +195,7 @@ function profileChanges(before: Settings, after: Settings): Change[] {
     sameJson,
     (name, a, b) => ({
       name: `profile ${name}`,
+      path: `library/profiles/${name}.json`,
       details: b ? profileDetails({ name, ...empty, ...a }, b) : [],
     }),
   );
@@ -194,7 +211,8 @@ function profileChanges(before: Settings, after: Settings): Change[] {
       if (known.has(source)) continue;
       const details = [`only in profile ${profile}, not in the library`];
       const name = `package ${source}`;
-      changes.push({ action: "added", name, details, risk: "code" });
+      const path = `library/profiles/${profile}.json`;
+      changes.push({ action: "added", name, path, details, risk: "code" });
     }
   }
   return changes;
@@ -216,6 +234,7 @@ function profileDetails(before: Profile, after: Profile): string[] {
   const same = (a: string, b: string) => a === b;
   const describe = (name: string, _a?: string, b?: string) => ({
     name,
+    path: "",
     details: b === undefined ? [] : [b],
   });
   return [
@@ -235,14 +254,14 @@ function modelChanges(before: Settings, after: Settings): Change[] {
     findModels(before.models),
     findModels(after.models),
     sameJson,
-    (name) => ({ name: `model ${name}`, details: [] }),
+    (name) => ({ name: `model ${name}`, path: MODELS, details: [] }),
   );
   const start = ({ models }: Settings) =>
     parseModelConfig(JSON.stringify(models)).defaultModel;
   if (start(before) !== start(after)) {
     const details = [`${start(before)} → ${start(after)}`];
     const name = "the model that Pi starts with";
-    changes.push({ action: "changed", name, details });
+    changes.push({ action: "changed", name, path: MODELS, details });
   }
   const providers = compare(
     providerSettings(before.models),
@@ -250,6 +269,7 @@ function modelChanges(before: Settings, after: Settings): Change[] {
     sameJson,
     (name) => ({
       name: `provider ${name}`,
+      path: MODELS,
       details: [],
     }),
   );

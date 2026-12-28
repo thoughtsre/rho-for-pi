@@ -3,12 +3,15 @@ import { join } from "node:path";
 import {
   assertPlainPath,
   changedFiles,
+  entryKind,
   type FileTree,
   readTree,
+  sameTree,
   writeTree,
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { bullets, readLibrary } from "./library.ts";
+import { type ApplyPlan, hash, hashTrees } from "./plan.ts";
 import { type Profile, resolveResources } from "./profile.ts";
 import {
   createResourceFolders,
@@ -35,6 +38,10 @@ export interface PreparedProfile {
   profile: Profile;
   userLevel: Item[];
   repoLevel: Item[];
+  /** Files in `.pi/` that the profile replaces. */
+  overwrites: string[];
+  /** Resources in `.pi/` that differ, and stay as they are. */
+  left: string[];
 }
 
 /**
@@ -46,6 +53,8 @@ export async function prepareProfile(options: {
   profile: Profile;
   /** The workspace whose `.pi/` gets the repo-level resources. */
   folder: string;
+  /** Leave files in `.pi/` that differ, instead of asking. */
+  keepExisting?: boolean | undefined;
   confirm: (question: string) => Promise<boolean>;
   notify: (message: string) => void;
 }): Promise<PreparedProfile> {
@@ -74,25 +83,86 @@ export async function prepareProfile(options: {
     conflicts.push(...changed);
   }
   if (conflicting.length > 0) {
-    const replace = await options.confirm(
-      `These files already exist, and differ from the profile's:\n${bullets(conflicts)}\nOverwrite them?`,
-    );
-    if (replace) repoLevel.push(...conflicting);
-    else {
-      const keys = conflicting.map(({ key }) => key).join(", ");
-      options.notify(`Left as they are in .pi/: ${keys}`);
+    const replace =
+      !options.keepExisting &&
+      (await options.confirm(
+        `These files already exist, and differ from the profile's:\n${bullets(conflicts)}\nOverwrite them?`,
+      ));
+    if (replace) {
+      repoLevel.push(...conflicting);
+      return { profile, userLevel, repoLevel, overwrites: conflicts, left: [] };
     }
   }
-  return { profile, userLevel, repoLevel };
+  const left = conflicting.map(({ key }) => key);
+  if (left.length > 0) {
+    options.notify(`Left as they are in .pi/: ${left.join(", ")}`);
+  }
+  return { profile, userLevel, repoLevel, overwrites: [], left };
 }
 
-/** What a reset would remove from the project's own resources. */
-export async function resourcesToRemove(
-  project: Project,
+/** What applying a prepared profile would change. Changes nothing itself. */
+export async function planProfile(
+  project: Project | undefined,
+  folder: string,
   prepared: PreparedProfile,
-): Promise<string[]> {
-  const keep = new Set(prepared.userLevel.map(({ key }) => key));
-  return (await listResources(project.dir)).filter((key) => !keep.has(key));
+  mode: ApplyMode,
+): Promise<Pick<ApplyPlan, "adds" | "replaces" | "removes" | "contents">> {
+  const { profile, userLevel, repoLevel, overwrites } = prepared;
+  const adds: string[] = [];
+  const replaces: string[] = [];
+  const compare = (key: string, exists: boolean, same: boolean) => {
+    if (!exists) adds.push(key);
+    else if (!same) replaces.push(key);
+  };
+  const current = project ? await listResources(project.dir) : [];
+  for (const { key, tree } of userLevel) {
+    const exists = project !== undefined && current.includes(key);
+    const same =
+      exists && sameTree(tree, await readTree(join(project.dir, key)));
+    compare(key, exists, same);
+  }
+  const overwritten: Item[] = [];
+  for (const { key } of repoLevel) {
+    const path = join(folder, ".pi", key);
+    const changed = overwrites.filter(
+      (file) => file === path || file.startsWith(`${path}/`),
+    );
+    compare(key, (await entryKind(path)) !== undefined, changed.length === 0);
+    for (const file of changed) {
+      overwritten.push({ key: file, tree: await readTree(file) });
+    }
+  }
+  const packages = project?.packages ?? [];
+  for (const { name, source } of profile.packages) {
+    const existing = packages.find((item) => item.name === name);
+    compare(`packages/${name}`, !!existing, existing?.source === source);
+  }
+  const settings = project?.settings ?? {};
+  for (const [name, value] of Object.entries(profile.settings)) {
+    const same = JSON.stringify(settings[name]) === JSON.stringify(value);
+    compare(`settings/${name}`, Object.hasOwn(settings, name), same);
+  }
+  const keep = new Set([
+    ...userLevel.map(({ key }) => key),
+    ...profile.packages.map(({ name }) => `packages/${name}`),
+    ...Object.keys(profile.settings).map((name) => `settings/${name}`),
+  ]);
+  const all = [
+    ...current,
+    ...packages.map(({ name }) => `packages/${name}`),
+    ...Object.keys(settings).map((name) => `settings/${name}`),
+  ];
+  const trees = [...userLevel, ...repoLevel, ...overwritten].map(
+    ({ key, tree }): [string, FileTree] => [key, tree],
+  );
+  return {
+    adds,
+    replaces,
+    removes: mode === "reset" ? all.filter((key) => !keep.has(key)) : [],
+    contents: hash(
+      JSON.stringify([hashTrees(trees), profile.packages, profile.settings]),
+    ),
+  };
 }
 
 /** Copy a prepared profile to a project, and to the workspace's `.pi/`. */

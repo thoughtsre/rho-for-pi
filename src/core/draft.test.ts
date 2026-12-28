@@ -277,3 +277,71 @@ test("leaves ordinary text as it is", () => {
   const text = "Tab\tline\nÜber 漢字 → 😀";
   expect(showHidden(text)).toBe(text);
 });
+
+test("shows what changed in each file, by its place in the settings", async () => {
+  const skill = "library/use-cases/coding/skills/commit";
+  write(draft, SKILL, "Commit well.\n");
+  write(draft, `${skill}/a\nb.md`, "diff --git x\rdiff --git y\u2028z\n");
+  chmodSync(join(draft, `${skill}/notes.md`), 0o755);
+  rmSync(join(draft, "library/use-cases/coding/bin/tool"));
+  await review(async ({ files, changes }) => {
+    expect(await files()).toEqual([
+      {
+        path: "library/use-cases/coding/bin/tool",
+        lines: ["@@ -1 +0,0 @@", "-#!/bin/sh"],
+        omitted: 0,
+      },
+      {
+        path: SKILL,
+        lines: ["@@ -1 +1 @@", "-Commit.", "+Commit well."],
+        omitted: 0,
+      },
+      {
+        path: `${skill}/a<U+000A>b.md`,
+        lines: ["@@ -0,0 +1 @@", "+diff --git x<U+000D>diff --git y<U+2028>z"],
+        omitted: 0,
+      },
+      {
+        path: `${skill}/notes.md`,
+        lines: [],
+        omitted: 0,
+        executable: true,
+      },
+    ]);
+    expect(changes.map(({ path }) => path).sort()).toEqual([
+      "library/use-cases/coding/bin/tool",
+      skill,
+    ]);
+  });
+});
+
+test("says how much of a long file it leaves out", async () => {
+  write(draft, SKILL, "x\n".repeat(6000));
+  const [file] = await review(({ files }) => files());
+  expect(file?.lines).toHaveLength(5000);
+  expect(file?.omitted).toBe(6002 - 5000);
+});
+
+test("a review's ID changes with anything that would be saved", async () => {
+  const id = () => review(async ({ id }) => id);
+  const ids = [await id()];
+  write(draft, SKILL, "Commit well.\n");
+  ids.push(await id());
+  expect(await id()).toBe(ids[1]);
+  chmodSync(join(draft, SKILL), 0o755);
+  ids.push(await id());
+  // Nothing describes this change, but it would be saved.
+  write(draft, PROFILE, `${read(draft, PROFILE)} `);
+  ids.push(await id());
+  expect(new Set(ids).size).toBe(4);
+});
+
+test("finds a conflict before the user tries to save", async () => {
+  write(draft, SKILL, "Commit well.\n");
+  const conflict = () => review(({ conflict }) => conflict());
+  expect(await conflict()).toBeUndefined();
+  write(settings, SKILL, "Mine.\n");
+  expect(await conflict()).toBe("library/use-cases/coding/skills/commit");
+  rmSync(join(settings, "models.json"));
+  expect(await conflict()).toBe("models.json");
+});

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { UserError } from "./errors.ts";
 
@@ -105,6 +105,7 @@ export async function assertSafeToMount(
     if (contains(folder, secret) || contains(secret, folder)) {
       throw new UserError(
         `rho won't open ${folder}, because the sandbox could then reach ${secret}. Use a project folder instead.`,
+        "unsafe-folder",
       );
     }
   }
@@ -112,8 +113,19 @@ export async function assertSafeToMount(
   if (folder.includes(":")) {
     throw new UserError(
       `rho can't open ${folder}, because its path contains a colon.`,
+      "unsafe-folder",
     );
   }
+}
+
+/** The main repo folder, or the plain folder, that a workspace belongs to. */
+export function projectFolder(workspace: Workspace): string {
+  const { folder, gitCommonDir, linkedWorktree } = workspace;
+  if (!linkedWorktree || !gitCommonDir) return folder;
+  // A bare repo has no main folder, so its own folder stands in for one.
+  return basename(gitCommonDir) === ".git"
+    ? dirname(gitCommonDir)
+    : gitCommonDir;
 }
 
 function contains(outer: string, inner: string): boolean {

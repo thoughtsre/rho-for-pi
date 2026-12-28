@@ -11,13 +11,14 @@ These commands are built:
 - `rho resource add|list|remove` manages the library.
 - `rho profile create|edit|list|show|remove` manages profiles, which pick resources from the library.
 - `rho init` makes the current repo or plain folder a project and creates its sandbox. On an existing project, it applies a profile again.
-- `rho launch [project] [-- <pi options>]` copies the project's resources and settings into the sandbox and runs Pi, with only the workspace mounted. `--interactive` chooses the project from a list.
+- `rho launch [project] [-- <pi options>]` copies the project's resources and settings into the sandbox and runs Pi, with only the workspace mounted. `--interactive` chooses the project from a list. `--prepare` and `--prepared` split it in two for the app.
 - `rho resume [session]` continues an earlier session of the current workspace, and `rho sessions` lists them.
-- `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID.
-- `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's.
-- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. The user can also edit that file by hand.
-- `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them.
+- `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID. `rho project move` follows a moved folder.
+- `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's, or on one given by name.
+- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. The user can also edit that file by hand. `rho model probe` shows what a server offers.
+- `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them. With `--review-later`, `rho wizard status|review|save|discard|finish` do that afterwards.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
+- Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
 
 ## Documentation structure
 
@@ -39,6 +40,8 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [006](docs/decisions/006-library-of-resources-by-use-case.md) — [Accepted] the library holds resources, grouped by use-case
   - [007](docs/decisions/007-reapply-a-profile-on-request.md) — [Accepted] a profile can be applied to a project again, on request
   - [008](docs/decisions/008-wizard-works-on-a-draft.md) — [Accepted] Pi changes rho's settings on a draft, which the user reviews
+  - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
+  - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
@@ -120,6 +123,8 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
 - To support another resource type, add it to the table in `src/core/resources.ts`.
 - `src/cli/wizard-program.ts` has the commands that Pi gets in the wizard. Add a new command there, or to its list of unavailable ones.
+- A command that deletes or overwrites goes through `withApproval`, and calls `approve` with a plan before its first change. Put everything that its question says in the plan, and add the command to `previews.test.ts`.
+- The app depends on the `--json` output, the plans and the error codes in [cli.md](docs/specs/cli.md#for-other-programs). Don't rename them.
 - The scripts in `src/core/settings.ts` and `src/core/sessions.ts` run inside the sandbox as text, so they can't use anything from outside their function.
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.

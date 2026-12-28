@@ -10,10 +10,16 @@ import { fetchModels, modelsUrl, UnreachableError } from "./model-server.ts";
 import { type Provider, readModelConfig, readProviders } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
-import type { Sandboxes } from "./sandbox.ts";
+import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
+
+export type CheckGroup = "machine" | "models" | "sandbox";
 
 export interface Check {
   name: string;
+  /** What it is about: this machine, the models, or the folder's sandbox. */
+  group: CheckGroup;
+  /** The provider whose server this checks, if it does. */
+  provider?: string;
   status: "pass" | "warn" | "fail" | "skip";
   /** What was found, how to fix it, or why it was skipped. */
   message: string;
@@ -25,8 +31,15 @@ export interface DoctorOptions {
   machine: Machine;
   /** The versions of Node that rho supports, such as `>=26.15.0`. */
   nodeRange: string;
+  /** Check this project's own folder, instead of `cwd`. */
+  projectId?: string | undefined;
+  /** Skip a stopped sandbox instead of starting it. */
+  noStart?: boolean | undefined;
   sandboxes: Sandboxes;
 }
+
+/** A check before it has a group. */
+type Result = Omit<Check, "group">;
 
 /**
  * Check whether a launch from `cwd` would give Pi a model that works. Changes
@@ -38,16 +51,26 @@ export async function doctor(options: DoctorOptions): Promise<Check[]> {
   const sbx = await checkSbx(sandboxes);
   const { check: models, providers } = await checkModels(home);
   const servers = await Promise.all(providers.map(checkServer));
+  const inGroup = (group: CheckGroup, checks: Result[]) =>
+    checks.map((check): Check => ({ ...check, group }));
   const checks = [
-    checkPlatform(machine),
-    checkNode(machine, nodeRange),
-    git,
-    ...sbx,
-    models,
-    ...servers.map(({ check }) => check),
+    ...inGroup("machine", [
+      checkPlatform(machine),
+      checkNode(machine, nodeRange),
+      git,
+      ...sbx,
+    ]),
+    ...inGroup("models", [
+      models,
+      ...servers.map(({ provider: { name }, check }) => ({
+        ...check,
+        provider: name,
+      })),
+    ]),
   ];
   if (models.status === "fail") {
-    checks.push(skip("Model servers", "Not checked, because Models failed."));
+    const message = "Not checked, because Models failed.";
+    checks.push(...inGroup("models", [skip("Model servers", message)]));
   }
 
   const broken = [
@@ -57,12 +80,13 @@ export async function doctor(options: DoctorOptions): Promise<Check[]> {
   ].filter((name) => name !== false);
   if (broken.length > 0) {
     const reason = `Not checked, because ${broken.join(" and ")} failed.`;
-    return [...checks, skip("Sandbox", reason)];
+    return [...checks, ...inGroup("sandbox", [skip("Sandbox", reason)])];
   }
-  return [...checks, ...(await checkSandbox(options, servers))];
+  const found = await checkSandbox(options, servers);
+  return [...checks, ...inGroup("sandbox", found)];
 }
 
-function checkPlatform({ platform, appleSilicon }: Machine): Check {
+function checkPlatform({ platform, appleSilicon }: Machine): Result {
   const name = "Platform";
   if (platform !== "darwin") {
     return fail(name, "rho only supports macOS for now.");
@@ -71,7 +95,7 @@ function checkPlatform({ platform, appleSilicon }: Machine): Check {
   return pass(name, "macOS on Apple silicon");
 }
 
-function checkNode({ node }: Machine, range: string): Check {
+function checkNode({ node }: Machine, range: string): Result {
   const name = "Node.js";
   const wanted = range.replace(">=", "");
   if (!isOlder(node, wanted)) return pass(name, node);
@@ -92,13 +116,13 @@ function isOlder(version: string, wanted: string): boolean {
   return at !== -1 && (a[at] ?? 0) < (b[at] ?? 0);
 }
 
-function checkGit({ git }: Machine): Check {
+function checkGit({ git }: Machine): Result {
   if ("version" in git) return pass("Git", git.version);
   return fail("Git", withHint(git.error, 'Try "xcode-select --install".'));
 }
 
 /** One check if all is well, or one for each problem that `sbx` reports. */
-async function checkSbx(sandboxes: Sandboxes): Promise<Check[]> {
+async function checkSbx(sandboxes: Sandboxes): Promise<Result[]> {
   try {
     const { version, signedIn, problems } = await sandboxes.diagnose();
     const found = problems.map(({ status, name, message, hint }) =>
@@ -117,7 +141,7 @@ async function checkSbx(sandboxes: Sandboxes): Promise<Check[]> {
 
 async function checkModels(
   home: string,
-): Promise<{ check: Check; providers: Provider[] }> {
+): Promise<{ check: Result; providers: Provider[] }> {
   const name = "Models";
   const { modelsFile } = storagePaths(home);
   try {
@@ -139,7 +163,7 @@ interface Server {
   provider: Provider;
   /** Whether this machine got a list of models from it. */
   answered: boolean;
-  check: Check;
+  check: Result;
 }
 
 async function checkServer(provider: Provider): Promise<Server> {
@@ -178,48 +202,53 @@ async function checkServer(provider: Provider): Promise<Server> {
 
 /** Check each server from the workspace's sandbox, if there is one. */
 async function checkSandbox(
-  { cwd, home, sandboxes }: DoctorOptions,
+  { cwd, home, projectId, noStart, sandboxes }: DoctorOptions,
   servers: Server[],
-): Promise<Check[]> {
+): Promise<Result[]> {
   const name = "Sandbox";
   let sandbox: string;
   try {
-    const target = await findTarget(storagePaths(home).projectsDir, cwd);
+    const { projectsDir } = storagePaths(home);
+    const target = await findTarget(projectsDir, cwd, projectId);
     const found = await findSandbox(sandboxes, target);
     if (!found) {
       return [
         skip(name, 'There is none for this folder. "rho launch" creates it.'),
       ];
     }
-    sandbox = found;
+    if (noStart && !found.running) {
+      return [skip(name, "It is stopped, so rho didn't look inside.")];
+    }
+    sandbox = found.name;
   } catch (error) {
     if (error instanceof NoProjectError) return [skip(name, error.message)];
     return [fail(name, explain(error))];
   }
-  const checks: Check[] = [];
+  const checks: Result[] = [];
   // One at a time, because the first request may have to start the sandbox.
   for (const server of servers) {
-    checks.push(await checkFromSandbox(sandboxes, sandbox, server));
+    const check = await checkFromSandbox(sandboxes, sandbox, server);
+    checks.push({ ...check, provider: server.provider.name });
   }
   return checks;
 }
 
-/** Resolves to the name of the workspace's sandbox, if it exists. */
+/** Resolves to the workspace's sandbox, if it exists. */
 async function findSandbox(
   sandboxes: Sandboxes,
   { project, folder }: Target,
-): Promise<string | undefined> {
+): Promise<SandboxInfo | undefined> {
   const name = sandboxName(project.id, folder);
   const existing = (await sandboxes.list()).find((s) => s.name === name);
   if (existing) assertMounts(existing, folder);
-  return existing?.name;
+  return existing;
 }
 
 async function checkFromSandbox(
   sandboxes: Sandboxes,
   sandbox: string,
   { provider, answered }: Server,
-): Promise<Check> {
+): Promise<Result> {
   const name = `${title(provider)} from the sandbox`;
   if (!answered) {
     return skip(name, "Not checked, because the check from this Mac failed.");
@@ -272,7 +301,11 @@ function withHint(message: string, hint: string): string {
   return [message.replace(/\.$/, ""), hint].filter(Boolean).join(". ");
 }
 
-function check(name: string, status: Check["status"], message: string): Check {
+function check(
+  name: string,
+  status: Result["status"],
+  message: string,
+): Result {
   // Errors from other tools can have several lines.
   return { name, status, message: message.replace(/\s+/g, " ").trim() };
 }

@@ -440,20 +440,27 @@ export async function removeProfile(
   );
 }
 
+/** The names of the profiles that pick a resource. */
+export function usersOf(resource: Resource, profiles: Profile[]): string[] {
+  return profiles
+    .filter((profile) =>
+      isPackage(resource)
+        ? profile.packages.some(({ name }) => name === resource.name)
+        : profile.resources.some((item) => item.resource === resource.id),
+    )
+    .map(({ name }) => name);
+}
+
 /** Refuse if a profile still uses a resource that is about to be removed. */
 export async function assertUnused(
   libraryDir: string,
   resource: Resource,
 ): Promise<void> {
-  const users = (await listProfiles(libraryDir)).filter((profile) =>
-    isPackage(resource)
-      ? profile.packages.some(({ name }) => name === resource.name)
-      : profile.resources.some((item) => item.resource === resource.id),
-  );
-  if (users.length > 0) {
-    const names = users.map(({ name }) => name).join(", ");
+  const names = usersOf(resource, await listProfiles(libraryDir));
+  if (names.length > 0) {
     throw new UserError(
-      `${resource.id} is still used by: ${names}. Remove it there first, with "rho profile edit".`,
+      `${resource.id} is still used by: ${names.join(", ")}. Remove it there first, with "rho profile edit".`,
+      "in-use",
     );
   }
 }

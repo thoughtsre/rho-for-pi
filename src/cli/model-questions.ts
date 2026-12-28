@@ -2,7 +2,6 @@ import { UserError } from "../core/errors.ts";
 import {
   fetchModels,
   findServer,
-  HOST_MACHINE,
   parseServerUrl,
   type ServerModel,
 } from "../core/model-server.ts";
@@ -13,13 +12,12 @@ import {
   type Provider,
   sameUrl,
 } from "../core/models.ts";
+import { suggestName, suggestOutput } from "../core/new-models.ts";
 import { assertGroupName } from "../core/resources.ts";
 import { answered } from "./add-questions.ts";
 import { chooseModel, rows } from "./choose.ts";
 import { type Prompts, problemOf } from "./prompts.ts";
 import type { Ui } from "./ui.ts";
-
-const MAX_OUTPUT = 32_000;
 
 /**
  * Ask for a server, which of its models to add, and which model Pi starts with.
@@ -153,20 +151,6 @@ async function askName(
   );
 }
 
-/** The first part of the host, or `local` for this machine or an IP address. */
-export function suggestName(baseUrl: string, taken: string[]): string {
-  const { hostname } = new URL(baseUrl);
-  const isAddress = /^[\d.]+$|^\[/.test(hostname);
-  const label = hostname.split(".")[0] ?? "";
-  const name =
-    hostname !== HOST_MACHINE && !isAddress && /^[a-z][a-z0-9-]*$/.test(label)
-      ? label
-      : "local";
-  let unique = name;
-  for (let i = 2; taken.includes(unique); i++) unique = `${name}-${i}`;
-  return unique;
-}
-
 /** Ask for what the server can't say, and suggest the rest. */
 async function askSettings(
   chosen: ServerModel[],
@@ -289,10 +273,6 @@ async function askTokens(
 export function parseTokens(text: string): number {
   const digits = text.replace(/[,_\s]/g, "");
   return /^\d+$/.test(digits) ? Number(digits) : 0;
-}
-
-export function suggestOutput(contextWindow: number): number {
-  return Math.min(MAX_OUTPUT, Math.max(1, Math.floor(contextWindow / 4)));
 }
 
 function describeOffer({ id, contextWindow, images }: ServerModel): string[] {

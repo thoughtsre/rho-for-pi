@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { UserError } from "./errors.ts";
@@ -142,4 +142,32 @@ test("a workspace that can't be read isn't missing", async () => {
     chmodSync(locked, 0o700);
   }
   expect(questions).toEqual([]);
+});
+
+test("acts on a sandbox by its name, from any folder", async () => {
+  const name = fake.existing[0]?.name ?? "";
+  fake.existing.push({ name: "mine", mounts: [work], running: true });
+  const by = (name: string) => ({ ...options(home), name });
+  await resetSandbox(by(name));
+  expect(fake.calls.slice(0, 2)).toEqual([`remove ${name}`, `create ${work}`]);
+  await removeSandbox(by(name));
+  expect(fake.existing.map(({ name }) => name)).toEqual(["mine"]);
+  for (const other of ["mine", "", name]) {
+    await expect(removeSandbox(by(other))).rejects.toThrow("None of rho's");
+  }
+});
+
+test("removes a sandbox without a workspace, but can't reset it", async () => {
+  const name = fake.existing[0]?.name ?? "";
+  const by = { ...options(home), name };
+  // Something else is there now, which the old sandbox never saw.
+  rmSync(work, { recursive: true });
+  mkdirSync(join(home, "elsewhere"));
+  symlinkSync(join(home, "elsewhere"), work);
+  await expect(resetSandbox(by)).rejects.toThrow(/rho project|no longer/);
+  rmSync(work);
+  await expect(resetSandbox(by)).rejects.toThrow("no longer exists");
+  expect(fake.calls).toEqual([]);
+  await removeSandbox(by);
+  expect(fake.existing).toEqual([]);
 });

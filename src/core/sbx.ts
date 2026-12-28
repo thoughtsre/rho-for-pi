@@ -53,6 +53,10 @@ export const sbx: Sandboxes = {
     };
     return (details.sessions ?? 0) > 0;
   },
+  async start(name) {
+    // sbx has no command for this, but starts a sandbox to run something in it.
+    await capture(["exec", name, "true"]);
+  },
   async replace(name, copies) {
     const asRoot = ["exec", "-u", "root", name];
     const targets = copies.map(({ to }) => to);
@@ -146,11 +150,13 @@ export function parseList(json: string): SandboxInfo[] {
     name: string;
     status?: string;
     workspaces?: string[];
+    last_used_at?: string;
   }[];
   return items.map((item) => ({
     name: item.name,
     mounts: item.workspaces ?? [],
     running: item.status === "running",
+    ...(item.last_used_at && { lastUsed: item.last_used_at }),
   }));
 }
 
@@ -252,6 +258,7 @@ function start(
         error.code === "ENOENT"
           ? new UserError(
               "sbx isn't installed. See https://docs.docker.com/sandboxes-cli/install/",
+              "sbx-missing",
             )
           : error,
       );

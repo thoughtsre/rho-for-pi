@@ -4,9 +4,18 @@ import { UserError } from "../core/errors.ts";
 import type { Ui } from "./ui.ts";
 
 export interface DoctorActions {
-  /** Check the machine, the model servers and the current folder's sandbox. */
-  doctor: () => Promise<Check[]>;
+  /**
+   * Check the machine, the model servers, and the sandbox of a project or of
+   * the current folder.
+   */
+  doctor: (options: {
+    projectId?: string | undefined;
+    noStart: boolean;
+  }) => Promise<Check[]>;
 }
+
+/** The code of the error when the checks worked, but found a problem. */
+export const CHECKS_FAILED = "checks-failed";
 
 const SYMBOLS = { pass: "✓", warn: "!", fail: "✗", skip: "-" };
 
@@ -19,11 +28,13 @@ export function addDoctorCommand(
   program
     .command("doctor")
     .description("check that Pi would be able to use its model")
+    .argument("[project]", "project ID (default: the current folder's project)")
     .option("--json", "print JSON")
-    .action(async ({ json }: { json?: true }) => {
-      const checks = json
-        ? await actions.doctor()
-        : await ui.busy("Checking", actions.doctor);
+    .option("--no-start", "skip the sandbox if it is stopped")
+    .action(async (projectId: string | undefined, options) => {
+      const { json, start }: { json?: true; start: boolean } = options;
+      const run = () => actions.doctor({ projectId, noStart: !start });
+      const checks = json ? await run() : await ui.busy("Checking", run);
       if (json) {
         ui.print(JSON.stringify(checks, null, 2));
       } else {
@@ -35,6 +46,7 @@ export function addDoctorCommand(
       if (failed > 0) {
         throw new UserError(
           failed === 1 ? "1 check failed." : `${failed} checks failed.`,
+          CHECKS_FAILED,
         );
       }
     });

@@ -24,7 +24,11 @@ const MAX_BYTES = 5_000_000;
 class NotFoundError extends UserError {}
 
 /** The server gave no answer at all. */
-export class UnreachableError extends UserError {}
+export class UnreachableError extends UserError {
+  constructor(message: string) {
+    super(message, "unreachable");
+  }
+}
 
 /** Check a URL that the user typed, and return it as models.json needs it. */
 export function parseServerUrl(text: string): string {
@@ -99,6 +103,7 @@ export async function fetchModels(
   if (status === 401 || status === 403) {
     throw new UserError(
       `${url} needs an API key, which rho doesn't support (status ${status}).`,
+      "needs-key",
     );
   }
   if (status >= 300 && status < 400) {

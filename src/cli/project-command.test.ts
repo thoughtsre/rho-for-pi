@@ -72,17 +72,24 @@ test("shows a project as text", async () => {
 
 test("shows a project as JSON", async () => {
   const name = addSandbox(true);
+  fake.attached.add(name);
+  write(repo, ".pi/prompts/own.md");
   expect(JSON.parse(await rho("show", "app", "--json"))).toEqual({
     id: "app",
     folder: repo,
     folderExists: true,
     profile: "coding",
     dir,
+    git: false,
     resources: ["skills/commit"],
+    repoResources: ["prompts/own.md"],
     packages: ["npm:@a/b@1.2.3"],
     settings: { theme: "dark" },
     workspaces: [
-      { folder: repo, folderExists: true, sandbox: { name, running: true } },
+      {
+        ...{ folder: repo, folderExists: true, linkedWorktree: false },
+        sandbox: { name, running: true, inUse: true },
+      },
     ],
   });
 });
@@ -103,6 +110,17 @@ test("keeps escape codes in a worktree's path out of the terminal", async () => 
   expect(await rho("show")).toContain(`  ${cleaned}  none`);
   const { workspaces } = JSON.parse(await rho("show", "--json"));
   expect(workspaces[1].folder).toBe(cleaned);
+});
+
+test("moves a project to the folder that the user names", async () => {
+  const moved = join(home, "moved");
+  mkdirSync(moved);
+  await expect(rho("move", "app", "../moved")).rejects.toThrow("still exists");
+  rmSync(repo, { recursive: true });
+  expect(JSON.parse(await rho("move", "app", "../moved", "--json"))).toEqual({
+    id: "app",
+    folder: moved,
+  });
 });
 
 test("remove needs --yes without a terminal", async () => {

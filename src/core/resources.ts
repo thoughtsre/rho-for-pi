@@ -138,6 +138,7 @@ export async function assertNoDependencies(extension: string): Promise<void> {
   if (names.length > 0) {
     throw new UserError(
       `The extension ${extension} needs npm packages (${names.join(", ")}), and rho can't install those yet.`,
+      "npm-dependencies",
     );
   }
 }

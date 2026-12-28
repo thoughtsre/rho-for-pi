@@ -7,10 +7,15 @@ import {
   readLibrary,
   removeResource,
 } from "../core/library.ts";
-import { assertUnused } from "../core/profile.ts";
+import { assertUnused, listProfiles, usersOf } from "../core/profile.ts";
 import { askWhatToAdd } from "./add-questions.ts";
+import {
+  type ApprovalOptions,
+  addApprovalOptions,
+  withApproval,
+} from "./approval.ts";
 import { resourceDetail, rows } from "./choose.ts";
-import { confirmer, titledTable, type Ui } from "./ui.ts";
+import { titledTable, type Ui } from "./ui.ts";
 
 /** Add `rho resource`, which manages the library. */
 export function addResourceCommand(
@@ -25,7 +30,7 @@ export function addResourceCommand(
       "manage the skills, packages and other resources for profiles",
     );
 
-  resource
+  const add = resource
     .command("add")
     .description("copy resources, or a whole use-case folder, into the library")
     .argument(
@@ -34,21 +39,27 @@ export function addResourceCommand(
     )
     .option("--use-case <name>", "the group to put them in, such as coding")
     .option("--type <type>", "the type, if the path doesn't show it")
-    .option("-y, --yes", "replace changed resources without asking")
-    .action(
-      async (
-        sources: string[],
-        options: { useCase?: string; type?: string; yes?: true },
-      ) => {
-        const chosen =
-          sources.length > 0
-            ? { sources, useCase: options.useCase, type: options.type }
-            : await askWhatToAdd(libraryDir, cwd, options, ui.prompts);
+    .option("--keep-existing", "keep the library's version of changed ones");
+  addApprovalOptions(add, "replace changed resources without asking").action(
+    async (
+      sources: string[],
+      options: ApprovalOptions & {
+        useCase?: string;
+        type?: string;
+        keepExisting?: true;
+      },
+    ) => {
+      const chosen =
+        sources.length > 0
+          ? { sources, useCase: options.useCase, type: options.type }
+          : await askWhatToAdd(libraryDir, cwd, options, ui.prompts);
+      await withApproval(ui, options, async (approval) => {
         const result = await addResources({
           libraryDir,
           cwd,
           ...chosen,
-          confirm: confirmer(ui, options.yes),
+          keepExisting: options.keepExisting,
+          ...approval,
         });
         const report = (title: string, lines: string[]) => {
           if (lines.length === 0) return;
@@ -60,8 +71,9 @@ export function addResourceCommand(
         report("Kept the library's version", result.kept);
         report("Already up to date", result.unchanged);
         report("Skipped", result.skipped);
-      },
-    );
+      });
+    },
+  );
 
   resource
     .command("list")
@@ -70,7 +82,12 @@ export function addResourceCommand(
     .action(async (options: { json?: true }) => {
       const resources = await readLibrary(libraryDir);
       if (options.json) {
-        ui.print(JSON.stringify(resources.map(toJson), null, 2));
+        const profiles = await listProfiles(libraryDir);
+        const data = resources.map((item) => ({
+          ...toJson(item),
+          profiles: usersOf(item, profiles),
+        }));
+        ui.print(JSON.stringify(data, null, 2));
         return;
       }
       if (resources.length === 0) {
@@ -82,7 +99,7 @@ export function addResourceCommand(
       }
     });
 
-  resource
+  const remove = resource
     .command("remove")
     .description(
       "remove a resource from the library. Projects keep their copies.",
@@ -90,17 +107,20 @@ export function addResourceCommand(
     .argument(
       "[resource]",
       "its name, such as coding/skills/commit. Without one, rho shows a list.",
-    )
-    .option("-y, --yes", "don't ask first")
-    .action(async (name: string | undefined, options: { yes?: true }) => {
+    );
+  addApprovalOptions(remove, "don't ask first").action(
+    async (name: string | undefined, options: ApprovalOptions) => {
       const found = await selectResource(await readLibrary(libraryDir), name);
       const { id } = found;
       await assertUnused(libraryDir, found);
-      const confirm = confirmer(ui, options.yes);
-      if (!(await confirm(`Remove ${id} from the library?`))) return;
-      await removeResource(libraryDir, found);
-      ui.print(`Removed ${id}`);
-    });
+      await withApproval(ui, options, async ({ confirm, approve }) => {
+        if (!(await confirm(`Remove ${id} from the library?`))) return;
+        await approve({ kind: "removeResource", resource: id });
+        await removeResource(libraryDir, found);
+        ui.print(`Removed ${id}`);
+      });
+    },
+  );
 
   /** Find a resource by its name, or ask for one. */
   async function selectResource(
@@ -137,5 +157,5 @@ function toJson(item: Resource) {
   const { id, useCase, type, name } = item;
   return isPackage(item)
     ? { id, useCase, type, name, source: item.source }
-    : { id, useCase, type, name, scope: item.scope };
+    : { id, useCase, type, name, scope: item.scope, path: item.path };
 }

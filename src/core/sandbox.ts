@@ -5,6 +5,8 @@ export interface SandboxInfo {
   /** Host folders mounted in the sandbox. */
   mounts: string[];
   running: boolean;
+  /** When something last ran in it, if the sandbox tool says so. */
+  lastUsed?: string | undefined;
 }
 
 /** Pi's agent folder in a sandbox. */
@@ -44,6 +46,8 @@ export interface Sandboxes {
   remove(name: string): Promise<void>;
   /** Whether anything is attached to a sandbox, such as Pi in a terminal. */
   inUse(name: string): Promise<boolean>;
+  /** Start a stopped sandbox. Does nothing to one that is running. */
+  start(name: string): Promise<void>;
   /** Copy host files and folders in, replacing what is there, for Pi to use. */
   replace(name: string, copies: Copy[]): Promise<void>;
   /** Merge into Pi's settings.json, undoing what the last merge set. */

@@ -10,6 +10,7 @@ A tick means the command is built.
 | `rho init` | [Projects](#projects) | ✅ |
 | `rho project list` | [Projects](#projects) | ✅ |
 | `rho project show` | [Projects](#projects) | ✅ |
+| `rho project move` | [Projects](#projects) | ✅ |
 | `rho project remove` | [Projects](#projects) | ✅ |
 | `rho sandbox list` | [Sandbox](#sandbox) | ✅ |
 | `rho sandbox reset` | [Sandbox](#sandbox) | ✅ |
@@ -24,12 +25,50 @@ A tick means the command is built.
 | `rho profile show` | [Profiles](#profiles) | ✅ |
 | `rho profile remove` | [Profiles](#profiles) | ✅ |
 | `rho model add` | [Models](#models) | ✅ |
+| `rho model probe` | [Models](#models) | ✅ |
 | `rho model list` | [Models](#models) | ✅ |
 | `rho model remove` | [Models](#models) | ✅ |
 | `rho wizard` | [Wizard](#wizard) | ✅ |
 | `rho doctor` | [Machine](#machine) | ✅ |
 
 Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete or overwrite something ask first, unless `--yes` is given. Without a terminal, they stop instead of asking.
+
+## For other programs
+
+The desktop app uses these options. See [ADR-009](../decisions/009-app-calls-the-bundled-cli.md).
+
+### Previews
+
+`rho init`, `project remove`, `sandbox reset|remove|prune`, `resource add|remove`, `profile remove` and `model remove` have these options:
+
+| Option | What it does |
+| --- | --- |
+| `--preview` | Print what the command would do as JSON, with an `id`, and change nothing |
+| `--approve <id>` | Do it, but only if a new preview would have the same `id` |
+
+- `kind` says which sort of plan it is. The plans are defined in `src/core/plan.ts`.
+- If something changed since the preview, `--approve` does nothing and stops with the code `changed`.
+- `--keep-existing` leaves files that differ. `rho init` applies it to `.pi/`, and `rho resource add` to the library.
+
+### Errors
+
+With `--json`, `--preview`, `--approve` or `--json-input`, an error also goes to stdout as `{"error": {"code": "...", "message": "..."}}`. The exit code is 1. `rho doctor` prints only its checks.
+
+| Code | Meaning |
+| --- | --- |
+| `changed` | The preview or review is out of date |
+| `no-project`, `project-exists` | The folder isn't a project, or is one already |
+| `folder-missing`, `unsafe-folder` | The folder is gone, or must not be mounted |
+| `no-sandbox`, `sandbox-stopped`, `wrong-mounts` | The sandbox doesn't exist, isn't running, or can see other folders |
+| `sandbox-not-ready` | The main change is done, but its new sandbox isn't ready |
+| `sbx-missing` | `sbx` isn't installed |
+| `no-model` | `models.json` doesn't exist |
+| `unreachable`, `needs-key` | The model server gives no answer, or wants an API key |
+| `name-taken` | Another provider has this name |
+| `in-use` | A profile still uses the resource |
+| `npm-dependencies` | The extension needs npm packages |
+| `wizard-open`, `no-draft`, `bad-draft`, `conflict` | The wizard is open, or its draft doesn't exist, can't be used, or conflicts with the user's edits |
+| `other` | Anything else. Show the message. |
 
 ## Menu and questions
 
@@ -52,6 +91,8 @@ In a terminal, `rho` on its own shows a menu of its commands. A group, such as `
 | `rho resume` | Choose one of the current workspace's latest 20 sessions, and continue it |
 | `rho resume <session>` | Continue the session with this ID. The start of the ID is enough. |
 | `rho sessions` | List the current workspace's latest 20 sessions, with their IDs |
+| `rho launch [project] --prepare` | Do everything except run Pi |
+| `rho launch [project] --prepared [-- <pi options>]` | Check the sandbox's mounts again, then run Pi |
 
 A workspace is the repo, one of its worktrees, or a plain folder.
 
@@ -64,13 +105,15 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - It replaces the sandbox's resources with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
 - It merges the project's packages and settings into Pi's own. Pi installs missing packages when it starts. If that fails, Pi warns and starts without the package.
 - Only `rho launch` accepts options after `--`.
+- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied and allowed.
+- `--prepared` doesn't copy anything, so use it right after `--prepare`.
 
 `rho resume` and `rho sessions` work on the sessions in the current workspace's sandbox:
 
 - The list is newest first. It shows when each session last changed, and its name or first message.
 - Without an ID, `rho resume` needs a terminal.
 - An ID also works for a session that is too old for the list.
-- Listing starts a stopped sandbox, but never creates one.
+- Listing starts a stopped sandbox, but never creates one. With `--no-start`, it stops instead.
 - `rho resume` prepares the sandbox as `rho launch` does, including replacing its resources.
 - `rho resume` keeps the model that the session used last. If `models.json` no longer has it, rho says so and uses the first model in the file.
 - Sessions that Pi stores outside its default folder aren't listed. A `sessionDir` in the repo's `.pi/settings.json` can cause this.
@@ -85,6 +128,7 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 | `rho init [--profile <name>] [--update \| --reset]` | Apply a profile to an existing project |
 | `rho project list` | List projects and their folders, marking folders that no longer exist |
 | `rho project show [id]` | Show a project's resources, settings, worktrees and sandboxes |
+| `rho project move <id> <folder>` | Say where a project's folder is now, after the user moved it |
 | `rho project remove [id]` | Delete the project's sandboxes, copies and sessions |
 
 - Without `--profile`, `rho init` asks which profile to use. Choose "none" to add resources to the project's folder by hand.
@@ -106,6 +150,14 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - If `remove` can't list the sandboxes, it deletes nothing. If it can't delete one of them, it keeps the project. Run it again to finish.
 - `remove` never touches the user's repo or folder, including its `.pi/`.
 
+### Moving a project's folder
+
+If the user moves or renames a project's folder, `rho project move` points the project at its new place.
+
+- It refuses while the old folder still exists.
+- It checks the new folder as `rho init` does, and refuses one that has a project.
+- The next launch creates a new sandbox. The old one keeps its sessions until `rho sandbox prune` deletes it.
+
 ### Applying a profile to an existing project
 
 If the repo or folder is a project already, `rho init` applies a profile to it. It asks whether to update or reset, unless an option says so:
@@ -120,18 +172,20 @@ Both keep the sandbox and its sessions. `--update` or `--reset` without `--profi
 | Command | What it does |
 | --- | --- |
 | `rho sandbox list` | List every project's sandboxes and their workspaces, marking workspaces that no longer exist |
-| `rho sandbox reset` | Delete the current workspace's sandbox and create it again, with its resources, settings and network rules |
-| `rho sandbox remove` | Delete the current workspace's sandbox |
+| `rho sandbox reset [name]` | Delete the current workspace's sandbox and create it again, with its resources, settings and network rules |
+| `rho sandbox remove [name]` | Delete the current workspace's sandbox |
 | `rho sandbox prune` | Delete every project's sandboxes whose workspace no longer exists |
 
 These commands cover everyday use, so that users only need `sbx` itself to install it and sign in. Error messages name `rho` commands, not `sbx` ones.
 
 Deleting a sandbox deletes its sessions and anything installed in it. `reset`, `remove` and `prune` say so before asking.
 
+- With a name from the list, `reset` and `remove` act on that sandbox from any folder.
 - `reset` and `remove` also warn if a terminal is attached to the sandbox. They can't tell if Pi kept running after its terminal closed.
 - `reset` checks `models.json` and the extensions before it deletes anything.
 - `prune` lists the workspaces first. A folder on a disconnected drive looks missing too, so check the list.
 - rho only lists or prunes a sandbox that matches one of its projects.
+- `list --json` also says when each sandbox was last used, and whether a terminal is attached.
 
 ## Resources
 
@@ -218,6 +272,7 @@ These commands manage `models.json`, which every project shares. Changes apply a
 | --- | --- |
 | `rho model add` | Connect to a model server, and choose which of its models to add |
 | `rho model add <id>... [<options>]` | Add models by ID, without questions |
+| `rho model probe <url>` | Show which models a server offers, and change nothing |
 | `rho model list` | List the models in `models.json`, and compare them with what each server offers |
 | `rho model remove [id]` | Remove a model from `models.json` |
 
@@ -281,9 +336,28 @@ rho model add MODEL_ID --provider local --start
 - Any other use of an ID that is in the file already is an error.
 - If anything is refused, nothing is saved.
 
+### Adding models from another program
+
+`rho model add --json-input` reads a provider and its models from stdin. It needs every setting, so it doesn't contact the server.
+
+```json
+{
+  "provider": "office",
+  "baseUrl": "https://host/v1",
+  "models": [
+    { "id": "MODEL_ID", "contextWindow": 131072, "maxTokens": 32000, "images": false, "thinking": true }
+  ],
+  "start": { "provider": "office", "id": "MODEL_ID" }
+}
+```
+
+- `start` is optional, and says which model Pi starts with.
+- rho refuses unknown fields, so it never saves an API key from here.
+- `rho model probe <url> --json` gives the URL that works, a name for the provider, and suggested settings.
+
 ### Listing models
 
-`rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers. Models that aren't in the file yet are listed separately under each server. If a server can't be reached, rho says so and still lists its models from the file.
+`rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers. Models that aren't in the file yet are listed separately under each server. If a server can't be reached, rho says so and still lists its models from the file. With `--no-check`, it doesn't ask the servers.
 
 ### Removing a model
 
@@ -300,6 +374,12 @@ rho model add MODEL_ID --provider local --start
 | Command | What it does |
 | --- | --- |
 | `rho wizard` | Tell Pi what to change in the library, the profiles or `models.json`, then review it |
+| `rho wizard --review-later` | Do the same, but leave the changes for the commands below |
+| `rho wizard status` | Say whether the wizard is open, or left changes |
+| `rho wizard review` | Show the changes that wait, and their ID |
+| `rho wizard save <id>` | Save them, if they are still the ones that the review showed |
+| `rho wizard discard` | Delete them |
+| `rho wizard finish` | Delete the sandbox that a closed terminal left, and keep the changes |
 
 Pi works on a draft in its own sandbox, and nothing is saved until the user agrees. See [ADR-008](../decisions/008-wizard-works-on-a-draft.md).
 
@@ -321,7 +401,8 @@ The review:
 - rho refuses a draft with a symlink, a file that belongs to nothing, or a file that rho can't read.
 - If the user changed the same resource, profile or file meanwhile, rho saves nothing.
 - The library's Git history has the earlier version of each file. The previous `models.json` is kept as `models.json.bak`, which replaces any older one.
-- If the review is cancelled or fails, the draft stays. The next `rho wizard` asks before discarding it.
+- If the review is cancelled or fails, the draft stays. `rho wizard review` shows it again, and the next `rho wizard` asks before discarding it.
+- `review` and `save` refuse while the wizard's sandbox exists. If the terminal was closed while Pi was open, run `rho wizard finish` first. See [ADR-010](../decisions/010-review-the-draft-later.md).
 
 The wizard needs a terminal and a model that works, so add the first model with `rho model add`. Only one wizard can be open at a time.
 
@@ -329,7 +410,7 @@ The wizard needs a terminal and a model that works, so add the first model with 
 
 | Command | What it does |
 | --- | --- |
-| `rho doctor` | Check whether `rho launch` in this folder would give Pi a model that works |
+| `rho doctor [project]` | Check whether `rho launch` in this folder, or of this project, would give Pi a model that works |
 
 It makes these checks, in this order:
 
@@ -346,10 +427,11 @@ It makes these checks, in this order:
 The sandbox check is skipped if:
 
 - Git, `sbx` or Models failed.
+- It is stopped, and `--no-start` was given.
 - The folder isn't in a project, or its workspace has no sandbox.
 - The check of that server from this Mac got no valid answer.
 
-Each check is marked `✓` for passed, `!` for a warning, `✗` for failed or `-` for skipped. In `--json`, its `status` is `pass`, `warn`, `fail` or `skip`.
+Each check is marked `✓` for passed, `!` for a warning, `✗` for failed or `-` for skipped. In `--json`, its `status` is `pass`, `warn`, `fail` or `skip`, and its `group` is `machine`, `models` or `sandbox`.
 
 - The exit code is 1 if a check failed. Warnings and skipped checks don't count.
 - `rho doctor` never creates a sandbox or changes a setting. It can start this folder's sandbox if it is stopped.

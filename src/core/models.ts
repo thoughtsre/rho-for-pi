@@ -24,7 +24,10 @@ export async function readModelConfig(file: string): Promise<ModelConfig> {
     text = await readFile(file, "utf8");
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error;
-    throw new UserError('No model is set up. Add one with "rho model add".');
+    throw new UserError(
+      'No model is set up. Add one with "rho model add".',
+      "no-model",
+    );
   }
   try {
     return parseModelConfig(text);
@@ -88,6 +91,38 @@ function checkProviders(file: string, data: unknown): Provider[] {
   } catch (error) {
     throw new UserError(`${file}: ${(error as Error).message}`);
   }
+}
+
+/** What models.json says about one model. */
+export interface ModelSettings {
+  contextWindow?: number;
+  maxTokens?: number;
+  images: boolean;
+  thinking: boolean;
+}
+
+/** The settings of every model in models.json, by its `provider/id`. */
+export async function readModelSettings(
+  file: string,
+): Promise<Map<string, ModelSettings>> {
+  const data = await readJson(file);
+  checkProviders(file, data);
+  const providers =
+    isObject(data) && isObject(data.providers) ? data.providers : {};
+  const found = new Map<string, ModelSettings>();
+  for (const [name, provider] of Object.entries(providers)) {
+    for (const model of entries(provider as JsonObject)) {
+      if (typeof model?.id !== "string") continue;
+      const { contextWindow, maxTokens, input, reasoning } = model;
+      found.set(`${name}/${model.id}`, {
+        ...(typeof contextWindow === "number" && { contextWindow }),
+        ...(typeof maxTokens === "number" && { maxTokens }),
+        images: Array.isArray(input) && input.includes("image"),
+        thinking: reasoning === true,
+      });
+    }
+  }
+  return found;
 }
 
 /** One model, and the provider that has it. */

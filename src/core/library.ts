@@ -11,6 +11,7 @@ import {
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, readJson, writeJson } from "./json.ts";
+import { type Approve, hashTrees } from "./plan.ts";
 import {
   assertGroupName,
   assertNoDependencies,
@@ -103,7 +104,10 @@ export interface AddOptions {
   useCase?: string | undefined;
   /** The type of a single resource, if its path doesn't show it. */
   type?: string | undefined;
+  /** Keep the library's resources where they differ, without asking. */
+  keepExisting?: boolean | undefined;
   confirm: (question: string) => Promise<boolean>;
+  approve?: Approve | undefined;
 }
 
 export interface AddResult {
@@ -166,10 +170,33 @@ export async function addResources(options: AddOptions): Promise<AddResult> {
   }
   const replace =
     changed.length > 0 &&
+    !options.keepExisting &&
     (await options.confirm(
       `These are already in the library, but differ:\n${bullets(changed.map(idOf))}\nReplace them?`,
     ));
   const accepted = replace ? [...added, ...changed] : added;
+  const result = {
+    added: added.map(idOf),
+    replaced: replace ? changed.map(idOf) : [],
+    unchanged: unchanged.map(idOf),
+    kept: replace ? [] : changed.map(idOf),
+    skipped,
+  };
+  await options.approve?.({
+    kind: "addResources",
+    adds: result.added,
+    replaces: result.replaced,
+    keeps: result.kept,
+    unchanged: result.unchanged,
+    skipped,
+    contents: hashTrees(
+      accepted.map((item) => [
+        // A package's source, or the scope that a folder asks for.
+        `${idOf(item)} ${"package" in item ? item.package.source : item.scope}`,
+        "package" in item ? new Map() : item.tree,
+      ]),
+    ),
+  });
   if (accepted.length > 0) {
     const [first, ...rest] = accepted.map(idOf);
     const what = rest.length > 0 ? `${accepted.length} resources` : first;
@@ -177,13 +204,7 @@ export async function addResources(options: AddOptions): Promise<AddResult> {
       write(libraryDir, accepted),
     );
   }
-  return {
-    added: added.map(idOf),
-    replaced: replace ? changed.map(idOf) : [],
-    unchanged: unchanged.map(idOf),
-    kept: replace ? [] : changed.map(idOf),
-    skipped,
-  };
+  return result;
 }
 
 /** Remove a resource. Check first that no profile uses it. */

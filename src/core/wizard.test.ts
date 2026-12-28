@@ -13,7 +13,15 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { Change } from "./draft-changes.ts";
 import { fakeSandboxes, tempHome, write } from "./test-helpers.ts";
-import { type Decision, wizard } from "./wizard.ts";
+import {
+  type Decision,
+  discardWizard,
+  finishWizard,
+  reviewWizard,
+  saveWizard,
+  wizard,
+  wizardStatus,
+} from "./wizard.ts";
 
 const PROMPT = "library/use-cases/web/prompts/ask.md";
 
@@ -50,7 +58,7 @@ const editDraft = async () => {
   return 0;
 };
 
-async function run(decision: Decision = "save", confirmed = true) {
+async function run(decision: Decision | "later" = "save", confirmed = true) {
   const seen: Change[][] = [];
   const questions: string[] = [];
   const notes: string[] = [];
@@ -64,12 +72,15 @@ async function run(decision: Decision = "save", confirmed = true) {
       questions.push(question);
       return confirmed;
     },
-    decide: async ({ changes }) => {
-      // Nothing can change the draft while the user reviews it.
-      expect(fake.existing).toEqual([]);
-      seen.push(changes);
-      return decision;
-    },
+    decide:
+      decision === "later"
+        ? undefined
+        : async ({ changes }) => {
+            // Nothing can change the draft while the user reviews it.
+            expect(fake.existing).toEqual([]);
+            seen.push(changes);
+            return decision;
+          },
   }).catch((error: Error) => error.message);
   return { result, seen, questions, notes: notes.join("\n") };
 }
@@ -223,4 +234,119 @@ test("needs a model, and settings that rho can read", async () => {
   rmSync(join(settings, "models.json"));
   expect((await run()).result).toContain("rho model add");
   expect(fake.calls).toEqual([]);
+});
+
+const after = () => ({ home, sandboxes: fake.sandboxes });
+const state = async () => (await wizardStatus(after())).state;
+const discard = () => discardWizard({ ...after(), confirm: async () => true });
+
+test("leaves the changes for a review in another program", async () => {
+  expect(await wizardStatus(after())).toEqual({ state: "none", draft: null });
+  fake.pi.run = async () => {
+    expect(await state()).toBe("open");
+    await expect(reviewWizard(after())).rejects.toMatchObject({
+      code: "wizard-open",
+    });
+    return editDraft();
+  };
+  expect((await run("later")).result).toEqual({ outcome: "waiting", code: 0 });
+  expect(await wizardStatus(after())).toEqual({
+    state: "waiting",
+    draft: draftHome,
+  });
+  const review = await reviewWizard(after());
+  expect(review).toMatchObject({
+    changes: [{ action: "added", name: "prompt web/prompts/ask.md" }],
+    files: [{ path: PROMPT, lines: ["@@ -0,0 +1 @@", "+Ask."], omitted: 0 }],
+    conflict: null,
+  });
+  expect(existsSync(join(settings, PROMPT))).toBe(false);
+  await saveWizard(after(), review.id);
+  expect(readFileSync(join(settings, PROMPT), "utf8")).toBe("Ask.\n");
+  expect(readdirSync(cache)).toEqual([]);
+  await expect(reviewWizard(after())).rejects.toMatchObject({
+    code: "no-draft",
+  });
+});
+
+test("cleans up by itself if Pi changed nothing", async () => {
+  fake.pi.run = async () => 3;
+  expect((await run("later")).result).toEqual({
+    outcome: "unchanged",
+    code: 3,
+  });
+  expect(readdirSync(cache)).toEqual([]);
+});
+
+test("saves only the draft that was reviewed", async () => {
+  fake.pi.run = editDraft;
+  await run("later");
+  const { id } = await reviewWizard(after());
+  writeFileSync(draft(PROMPT), "Something else.\n");
+  await expect(saveWizard(after(), id)).rejects.toMatchObject({
+    code: "changed",
+  });
+  expect(existsSync(join(settings, PROMPT))).toBe(false);
+  expect(await state()).toBe("waiting");
+});
+
+test("keeps the draft if the user changed the same thing meanwhile", async () => {
+  fake.pi.run = editDraft;
+  await run("later");
+  write(settings, PROMPT, "Mine.\n");
+  const { id, conflict } = await reviewWizard(after());
+  expect(conflict).toBe(PROMPT);
+  await expect(saveWizard(after(), id)).rejects.toMatchObject({
+    code: "conflict",
+  });
+  expect(readFileSync(join(settings, PROMPT), "utf8")).toBe("Mine.\n");
+  expect(await state()).toBe("waiting");
+  expect(await discard()).toBe(true);
+  expect(readdirSync(cache)).toEqual([]);
+});
+
+test("refuses a review while the sandbox exists, whoever left it", async () => {
+  fake.pi.run = editDraft;
+  await run("later");
+  // As if the terminal had been closed while Pi was open.
+  fake.existing.push({ name: "rho-wizard", mounts: [], running: true });
+  for (const act of [reviewWizard, () => saveWizard(after(), "x")]) {
+    await expect(act(after())).rejects.toMatchObject({ code: "wizard-open" });
+  }
+  expect(await state()).toBe("interrupted");
+
+  fake.attached.add("rho-wizard");
+  expect(await state()).toBe("open");
+  for (const act of [finishWizard, discard]) {
+    await expect(act(after())).rejects.toThrow("Pi is still open");
+  }
+  expect(fake.existing).toHaveLength(1);
+
+  fake.attached.clear();
+  await finishWizard(after());
+  expect(fake.existing).toEqual([]);
+  expect(await state()).toBe("waiting");
+  expect((await reviewWizard(after())).changes).toHaveLength(1);
+});
+
+test("never offers a draft that rho didn't finish making", async () => {
+  // Cut off while it copied the settings, so the rest would look removed.
+  write(draftHome, ".config/rho/models.json", "{}");
+  expect(await state()).toBe("unusable");
+  await expect(reviewWizard(after())).rejects.toThrow("only be discarded");
+  await discard();
+  expect(await state()).toBe("none");
+});
+
+test("keeps the settings from before out of the sandbox", async () => {
+  write(settings, PROMPT, "Old.\n");
+  fake.pi.run = async () => {
+    const before = join(cache, "wizard-before");
+    expect(existsSync(before)).toBe(true);
+    expect(statSync(before).mode & 0o777).toBe(0o700);
+    expect(fake.existing.flatMap(({ mounts }) => mounts)).toEqual([draftHome]);
+    return 0;
+  };
+  expect((await run()).result).toMatchObject({ outcome: "unchanged" });
+  expect.assertions(4);
 });

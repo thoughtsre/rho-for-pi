@@ -2,17 +2,22 @@ import {
   type ApplyMode,
   applyProfile,
   type PreparedProfile,
+  planProfile,
   prepareProfile,
-  resourcesToRemove,
 } from "./apply.ts";
 import { UserError } from "./errors.ts";
 import { ensureSandbox } from "./launch.ts";
 import { bullets } from "./library.ts";
 import { storagePaths } from "./paths.ts";
+import type { Approve } from "./plan.ts";
 import { listProfiles, type Profile, readProfile } from "./profile.ts";
 import { createProject, findProject, type Project } from "./project.ts";
 import type { Sandboxes } from "./sandbox.ts";
-import { assertSafeToMount, findWorkspace } from "./workspace.ts";
+import {
+  assertSafeToMount,
+  findWorkspace,
+  type Workspace,
+} from "./workspace.ts";
 
 export interface InitOptions {
   cwd: string;
@@ -24,7 +29,10 @@ export interface InitOptions {
   sandboxes: Sandboxes;
   /** Asks for what the options leave out. Undefined if there is nobody to ask. */
   ask?: InitQuestions | undefined;
+  /** Leave files in `.pi/` that differ from the profile's, without asking. */
+  keepExisting?: boolean | undefined;
   confirm: (question: string) => Promise<boolean>;
+  approve?: Approve | undefined;
   /** Called with progress and warnings for the user. */
   notify: (message: string) => void;
 }
@@ -51,7 +59,7 @@ export async function init(options: InitOptions): Promise<Project> {
   const existing = await findProject(projectsDir, workspace);
   // A plain folder inside another project can still become its own project.
   if (existing && (workspace.gitCommonDir || existing.folder === folder)) {
-    return applyToExisting(existing, folder, options);
+    return applyToExisting(existing, workspace, options);
   }
 
   if (options.mode) {
@@ -62,6 +70,16 @@ export async function init(options: InitOptions): Promise<Project> {
   const { notify } = options;
   const profile = await findProfile(options, undefined);
   const prepared = profile && (await prepare(profile, folder, options));
+  await options.approve?.({
+    kind: "applyProfile",
+    folder,
+    git: workspace.gitCommonDir !== undefined,
+    profile: profile?.name,
+    mode: "create",
+    ...(prepared
+      ? await describe(undefined, folder, prepared, "reset")
+      : NOTHING),
+  });
   let project = await createProject(projectsDir, workspace);
   notify(`Created project ${project.id} for ${project.folder}`);
   if (!workspace.gitCommonDir) {
@@ -77,6 +95,7 @@ export async function init(options: InitOptions): Promise<Project> {
     if (!(error instanceof UserError)) throw error;
     throw new UserError(
       `The project is ready, but its sandbox isn't. "rho launch" will try again. ${error.message}`,
+      "sandbox-not-ready",
     );
   }
   if (!prepared) {
@@ -85,9 +104,28 @@ export async function init(options: InitOptions): Promise<Project> {
   return project;
 }
 
+const NOTHING = {
+  ...{ adds: [], replaces: [], removes: [], repoLevel: [] },
+  ...{ overwrites: [], leaves: [], contents: "" },
+};
+
+async function describe(
+  project: Project | undefined,
+  folder: string,
+  prepared: PreparedProfile,
+  mode: ApplyMode,
+) {
+  return {
+    ...(await planProfile(project, folder, prepared, mode)),
+    repoLevel: prepared.repoLevel.map(({ key }) => key),
+    overwrites: prepared.overwrites,
+    leaves: prepared.left,
+  };
+}
+
 async function applyToExisting(
   project: Project,
-  folder: string,
+  { folder, gitCommonDir }: Workspace,
   options: InitOptions,
 ): Promise<Project> {
   const { ask, notify } = options;
@@ -100,17 +138,25 @@ async function applyToExisting(
   if (!mode) {
     throw new UserError(
       `${project.folder} already has a project, ${project.id}. Use --update to add the profile to it, or --reset to replace what it has.`,
+      "project-exists",
     );
   }
   const prepared = await prepare(profile, folder, options);
-  if (mode === "reset") {
-    const removed = await resourcesToRemove(project, prepared);
-    const question = `This removes from project ${project.id}:\n${bullets(removed)}\nContinue?`;
-    if (removed.length > 0 && !(await options.confirm(question))) {
-      notify("Nothing changed.");
-      return project;
-    }
+  const plan = await describe(project, folder, prepared, mode);
+  const question = `This removes from project ${project.id}:\n${bullets(plan.removes)}\nContinue?`;
+  if (plan.removes.length > 0 && !(await options.confirm(question))) {
+    notify("Nothing changed.");
+    return project;
   }
+  await options.approve?.({
+    kind: "applyProfile",
+    project: project.id,
+    folder,
+    git: gitCommonDir !== undefined,
+    profile: profile.name,
+    mode,
+    ...plan,
+  });
   const applied = await applyProfile(project, folder, prepared, mode);
   report(prepared, folder, notify);
   notify('The sandbox gets the changes at the next "rho launch".');
@@ -133,16 +179,20 @@ async function findProfile(
   if (!existing) return undefined;
   throw new UserError(
     `${existing.folder} already has a project, ${existing.id}. Run "rho launch" to use it, or "rho init --profile <name>" to apply a profile to it.`,
+    "project-exists",
   );
 }
 
 function prepare(
   profile: Profile,
   folder: string,
-  { home, confirm, notify }: InitOptions,
+  { home, keepExisting, confirm, notify }: InitOptions,
 ): Promise<PreparedProfile> {
   const { libraryDir } = storagePaths(home);
-  return prepareProfile({ libraryDir, profile, folder, confirm, notify });
+  return prepareProfile({
+    ...{ libraryDir, profile, folder },
+    ...{ keepExisting, confirm, notify },
+  });
 }
 
 function report(

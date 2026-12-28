@@ -26,7 +26,7 @@ test("lists every command, and those in each group", async () => {
     program.commands.map((command) => command.name()),
   );
   for (const group of program.commands) {
-    if (group.commands.length === 0) continue;
+    if (group.commands.length === 0 || group.name() === "wizard") continue;
     const { asked, args } = await menu(group.name());
     expect(args).toBeUndefined();
     expect(asked[1]?.message).toBe(`rho ${group.name()}`);
@@ -38,6 +38,7 @@ test("lists every command, and those in each group", async () => {
 
 test("returns the arguments of the chosen command", async () => {
   expect((await menu("doctor")).args).toEqual(["doctor"]);
+  expect((await menu("wizard")).args).toEqual(["wizard"]);
   expect((await menu("profile", "list")).args).toEqual(["profile", "list"]);
 });
 

@@ -1,6 +1,6 @@
 import { type Command, CommanderError } from "commander";
 import { expect, test } from "vitest";
-import { NoProjectError } from "../core/launch.ts";
+import { type LaunchEvent, NoProjectError } from "../core/launch.ts";
 import type { Project } from "../core/project.ts";
 import type { Session } from "../core/sessions.ts";
 import { fakeSandboxes } from "../core/test-helpers.ts";
@@ -30,9 +30,18 @@ async function run(
     init: async ({ profile, mode }: InitChoices) => {
       calls.push(["init", profile, mode].filter(Boolean).join(" "));
     },
-    launch: async (piArgs: string[], id = "current") => {
+    launch: async (piArgs: string[], id = "current", prepared = false) => {
       if (outside && id === "current") throw new NoProjectError("not one");
-      calls.push(["launch", id, ...piArgs].join(" "));
+      const command = prepared ? "launch prepared" : "launch";
+      calls.push([command, id, ...piArgs].join(" "));
+    },
+    prepareLaunch: async (
+      report: (event: LaunchEvent) => void,
+      id = "current",
+    ) => {
+      calls.push(`prepare ${id}`);
+      report({ type: "started", step: "folder" });
+      report({ type: "ready", sandbox: "s" });
     },
     listProjects: async () => projects,
     listSessions: async (): Promise<Session[]> => [],
@@ -128,6 +137,31 @@ test("explains an empty list, except in JSON", async () => {
 test("launches a project by ID", async () => {
   const result = await run(["launch", "app", "--", "--continue"]);
   expect(result.calls).toEqual(["launch app --continue"]);
+});
+
+test("prepares a launch in steps, and then runs only Pi", async () => {
+  const prepared = await run(["launch", "app", "--prepare", "--json"]);
+  expect(prepared.calls).toEqual(["prepare app"]);
+  expect(
+    prepared.out
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line)),
+  ).toEqual([
+    { type: "started", step: "folder" },
+    { type: "ready", sandbox: "s" },
+  ]);
+  expect((await run(["launch", "--prepare"])).out).toBe("");
+  const args = ["launch", "app", "--prepared", "--", "--continue"];
+  expect((await run(args)).calls).toEqual(["launch prepared app --continue"]);
+  for (const wrong of [
+    ["launch", "--json"],
+    ["launch", "--prepare", "--prepared"],
+    ["launch", "--prepare", "--interactive"],
+    ["launch", "--prepare", "--", "--continue"],
+  ]) {
+    expect(await run(wrong)).toMatchObject({ code: 1, calls: [] });
+  }
 });
 
 test("launches the chosen project, offering only those with a folder", async () => {

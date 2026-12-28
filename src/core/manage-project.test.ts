@@ -1,10 +1,16 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { UserError } from "./errors.ts";
 import { init } from "./init.ts";
 import { launch } from "./launch.ts";
-import { removeProject, showProject } from "./manage-project.ts";
+import { moveProject, removeProject, showProject } from "./manage-project.ts";
 import { storagePaths } from "./paths.ts";
 import { listProjects } from "./project.ts";
 import { fakeSandboxes, git, tempHome, write } from "./test-helpers.ts";
@@ -77,10 +83,12 @@ test("shows a project from its worktree, which may have no sandbox", async () =>
     {
       folder: repo,
       folderExists: true,
-      sandbox: { name: fake.existing[0]?.name, running: true },
+      linkedWorktree: false,
+      sandbox: { name: fake.existing[0]?.name, running: true, inUse: false },
     },
-    { folder: tree, folderExists: true },
+    { folder: tree, folderExists: true, linkedWorktree: true },
   ]);
+  expect(found.git).toBe(true);
   expect(fake.calls).toEqual([]);
 });
 
@@ -189,6 +197,63 @@ test("deletes nothing if the sandboxes can't be listed", async () => {
   await expect(removeProject(options(repo))).rejects.toThrow("sbx");
   expect(questions).toEqual([]);
   expect(existsSync(projectDir(id))).toBe(true);
+});
+
+test("lists what is in .pi/, but doesn't follow it elsewhere", async () => {
+  await addProject(join(home, "notes"));
+  const notes = options(join(home, "notes"));
+  expect(await showProject(notes)).toMatchObject({
+    repoResources: [],
+    git: false,
+  });
+  write(home, "notes/.pi/skills/mine/SKILL.md");
+  expect((await showProject(notes)).repoResources).toEqual(["skills/mine"]);
+  rmSync(join(home, "notes/.pi"), { recursive: true });
+  write(home, "elsewhere/skills/secret/SKILL.md");
+  symlinkSync(join(home, "elsewhere"), join(home, "notes/.pi"));
+  expect((await showProject(notes)).repoResources).toEqual([]);
+});
+
+test("moves a project to its folder's new place", async () => {
+  const id = await addRepo();
+  const moved = join(home, "moved");
+  await expect(moveProject({ home, projectId: id }, tree)).rejects.toThrow(
+    "still exists",
+  );
+  renameSync(repo, moved);
+  // A subfolder of a repo stands for the repo, as in `rho init`.
+  mkdirSync(join(moved, "src"));
+  const to = join(moved, "src");
+  expect(await moveProject({ home, projectId: id }, to)).toEqual({
+    id,
+    folder: moved,
+  });
+  const found = await showProject(options(moved));
+  expect(found.project).toMatchObject({ id, folder: moved });
+  expect(found.workspaces).toMatchObject([
+    { folder: moved, folderExists: true },
+    ...(found.workspaces.length > 2 ? [{ folder: tree }] : []),
+    { folder: repo, folderExists: false, sandbox: { running: true } },
+  ]);
+  expect(git(projectDir(id), "status", "--porcelain")).toBe("");
+});
+
+test("refuses to move a project where init would refuse", async () => {
+  const id = await addProject(join(home, "notes"));
+  const taken = await addProject(join(home, "other"));
+  rmSync(join(home, "notes"), { recursive: true });
+  const move = (to: string) => moveProject({ home, projectId: id }, to);
+  write(home, "file.txt");
+  mkdirSync(join(home, ".ssh"));
+  symlinkSync(join(home, ".ssh"), join(home, "link"));
+  await expect(move(join(home, "nowhere"))).rejects.toThrow("isn't a folder");
+  await expect(move(join(home, "file.txt"))).rejects.toThrow("isn't a folder");
+  await expect(move(join(home, "other"))).rejects.toThrow(taken);
+  for (const secret of [home, join(home, ".ssh"), join(home, "link")]) {
+    await expect(move(secret)).rejects.toThrow("the sandbox could then reach");
+  }
+  const { project } = await showProject(options(home, id));
+  expect(project.folder).toBe(join(home, "notes"));
 });
 
 test("explains an unknown ID and a folder that isn't a project", async () => {

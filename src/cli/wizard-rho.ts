@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { UserError } from "../core/errors.ts";
-import type { Ui } from "./ui.ts";
+import { readInput, type Ui } from "./ui.ts";
 import { createWizardProgram } from "./wizard-program.ts";
 
 // The wizard starts this inside its sandbox, with the draft's path before the
@@ -14,6 +14,7 @@ const ui: Ui = {
   print: (line) => console.log(line),
   notify: (line) => console.error(line),
   busy: (_message, work) => work(),
+  input: () => readInput(process.stdin),
   // Pi can't answer questions, even if its shell has a terminal.
   prompts: undefined,
 };

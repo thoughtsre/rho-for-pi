@@ -18,9 +18,14 @@ import {
 } from "../core/profile.ts";
 import { assertGroupName } from "../core/resources.ts";
 import { parseSettingArgs } from "../core/settings.ts";
+import {
+  type ApprovalOptions,
+  addApprovalOptions,
+  withApproval,
+} from "./approval.ts";
 import { chooseResources } from "./choose.ts";
 import { problemOf } from "./prompts.ts";
-import { confirmer, titledTable, type Ui } from "./ui.ts";
+import { titledTable, type Ui } from "./ui.ts";
 
 const NAME = "its name. Without one, rho shows a list.";
 
@@ -32,6 +37,7 @@ interface ChangeOptions {
   userLevel?: string[];
   set?: string[];
   unset?: string[];
+  json?: true;
 }
 
 /** Add `rho profile`, which manages profiles. */
@@ -125,19 +131,22 @@ export function addProfileCommand(
       ui.print(`File: ${profileFile(libraryDir, name)}`);
     });
 
-  command
+  const remove = command
     .command("remove")
     .description("remove a profile. Projects keep their copies.")
-    .argument("[name]", NAME)
-    .option("-y, --yes", "don't ask first")
-    .action(async (given: string | undefined, options: { yes?: true }) => {
+    .argument("[name]", NAME);
+  addApprovalOptions(remove, "don't ask first").action(
+    async (given: string | undefined, options: ApprovalOptions) => {
       const name = await selectProfile(libraryDir, given, "remove", ui);
       await assertProfileExists(libraryDir, name);
-      const confirm = confirmer(ui, options.yes);
-      if (!(await confirm(`Remove profile ${name}?`))) return;
-      await removeProfile(libraryDir, name);
-      ui.print(`Removed ${name}`);
-    });
+      await withApproval(ui, options, async ({ confirm, approve }) => {
+        if (!(await confirm(`Remove profile ${name}?`))) return;
+        await approve({ kind: "removeProfile", profile: name });
+        await removeProfile(libraryDir, name);
+        ui.print(`Removed ${name}`);
+      });
+    },
+  );
 }
 
 function addChangeOptions(command: Command): Command {
@@ -152,10 +161,11 @@ function addChangeOptions(command: Command): Command {
     .option(
       "--set <setting=value...>",
       "set Pi settings, such as defaultThinkingLevel=high",
-    );
+    )
+    .option("--json", "print an error as JSON");
 }
 
-function hasChanges(options: ChangeOptions): boolean {
+function hasChanges({ json: _json, ...options }: ChangeOptions): boolean {
   return Object.keys(options).length > 0;
 }
 

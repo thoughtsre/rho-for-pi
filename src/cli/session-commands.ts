@@ -6,7 +6,7 @@ import { titledTable, type Ui } from "./ui.ts";
 
 export interface SessionActions {
   /** The current workspace's latest sessions. */
-  listSessions: () => Promise<Session[]>;
+  listSessions: (options?: { noStart?: boolean }) => Promise<Session[]>;
   /** Run Pi with one of them, given its ID or the start of it. */
   resume: (sessionId: string) => Promise<void>;
 }
@@ -35,7 +35,7 @@ export function addSessionCommands(
           'Choosing a session needs a terminal. Give an ID from "rho sessions" instead.',
         );
       }
-      const sessions = await ui.busy(LISTING, actions.listSessions);
+      const sessions = await ui.busy(LISTING, () => actions.listSessions());
       if (sessions.length === 0) {
         throw new UserError("This workspace has no sessions to resume.");
       }
@@ -48,10 +48,10 @@ export function addSessionCommands(
     .command("sessions")
     .description("list the current workspace's latest sessions")
     .option("--json", "print JSON")
-    .action(async ({ json }: { json?: true }) => {
-      const sessions = json
-        ? await actions.listSessions()
-        : await ui.busy(LISTING, actions.listSessions);
+    .option("--no-start", "stop if the sandbox would have to be started")
+    .action(async ({ json, start }: { json?: true; start: boolean }) => {
+      const list = () => actions.listSessions({ noStart: !start });
+      const sessions = json ? await list() : await ui.busy(LISTING, list);
       if (json) {
         ui.print(JSON.stringify(sessions, null, 2));
         return;

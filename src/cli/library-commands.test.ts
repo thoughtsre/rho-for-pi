@@ -77,6 +77,8 @@ test("adds, lists and removes resources", async () => {
     type: "skill",
     name: "commit",
     scope: "user",
+    path: join(libraryDir, "use-cases/coding/skills/commit"),
+    profiles: [],
   });
 
   await rho("resource remove coding/skills/commit", false);

@@ -29,11 +29,22 @@ export interface Session {
 type Options = Omit<LaunchOptions, "piArgs" | "projectId" | "model">;
 
 /** The latest sessions of the current workspace, newest first. */
-export async function listSessions(options: Options): Promise<Session[]> {
+export async function listSessions(
+  options: Options & {
+    /** Refuse a stopped sandbox instead of starting it. */
+    noStart?: boolean | undefined;
+  },
+): Promise<Session[]> {
   const found = await findSandbox(options);
   if (!found) return [];
   const { sandbox, folder } = found;
   assertMounts(sandbox, folder);
+  if (options.noStart && !sandbox.running) {
+    throw new UserError(
+      "The sandbox is stopped, and rho has to start it to read its sessions.",
+      "sandbox-stopped",
+    );
+  }
   options.notify(
     sandbox.running
       ? "Reading sessions from the sandbox"

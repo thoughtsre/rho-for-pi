@@ -23,7 +23,7 @@ rho is one npm package with two source folders:
 - `src/core` holds all logic. It never prints to the terminal or reads command-line arguments.
 - `src/cli` is a thin layer that reads commands, calls core and prints results.
 - `src/cli` may import from `src/core`, but never the other way round. Biome enforces this.
-- `apps/desktop` will hold the Tauri app, with its own `package.json`. It calls the bundled CLI and reads its `--json` output.
+- `apps/desktop` will hold the Tauri app, with its own `package.json`. It calls the bundled CLI and reads its `--json` output. See [ADR-009](../decisions/009-app-calls-the-bundled-cli.md).
 - Every `sbx` call goes through one sandbox interface in core, with a fake version for tests. `sbx` changes quickly, and Linux may need different handling.
 
 ## Storage on the host
@@ -48,7 +48,7 @@ A project's six resource folders are copied into the sandbox at launch. They hav
 
 rho commits to these Git repos itself, before and after each change it makes. Edits made by hand get their own commit. Hooks, signing and the user's Git settings are off, and `auth.json` is ignored.
 
-While `rho wizard` is open, `~/.cache/rho/wizard/` holds the draft that Pi works on. `wizard.pid` next to it stops a second wizard.
+While `rho wizard` is open, `~/.cache/rho/wizard/` holds the draft that Pi works on. `wizard-before/` next to it has the settings that the draft was made from. `wizard.pid` stops a second wizard. A draft that waits for its review stays there after the wizard ends.
 
 The JSON files are defined in [file formats](../specs/file-formats.md).
 

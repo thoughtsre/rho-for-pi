@@ -8,11 +8,20 @@ import {
 import {
   addModels,
   type ModelRef,
+  type ModelSettings,
   type NewModels,
   type Provider,
+  readModelSettings,
   readProviders,
   removeModel,
 } from "../core/models.ts";
+import { parseNewModels, probeServer } from "../core/new-models.ts";
+import type { Plan } from "../core/plan.ts";
+import {
+  type ApprovalOptions,
+  addApprovalOptions,
+  withApproval,
+} from "./approval.ts";
 import { chooseModel, modelTitle } from "./choose.ts";
 import {
   type AddModelOptions,
@@ -20,7 +29,7 @@ import {
   modelsFromOptions,
 } from "./model-options.ts";
 import { askModels } from "./model-questions.ts";
-import { confirmer, table, type Ui } from "./ui.ts";
+import { table, type Ui } from "./ui.ts";
 
 /** Add `rho model`, which manages models.json. */
 export function addModelCommand(
@@ -42,7 +51,14 @@ export function addModelCommand(
       const { prompts, busy } = ui;
       const before = await readProviders(file);
       let answers: NewModels;
-      if (ids.length > 0 || Object.keys(options).length > 0) {
+      if (options.jsonInput) {
+        if (ids.length > 0 || Object.keys(options).length > 1) {
+          throw new UserError(
+            "--json-input has everything, so leave out IDs and other options.",
+          );
+        }
+        answers = parseNewModels(await ui.input(), before);
+      } else if (ids.length > 0 || Object.keys(options).length > 0) {
         answers = await modelsFromOptions(before, ids, options, ui, access);
       } else if (prompts) {
         answers = await askModels(before, prompts, busy);
@@ -69,15 +85,45 @@ export function addModelCommand(
   );
 
   model
+    .command("probe")
+    .description("show what a server offers, and change nothing")
+    .argument("<url>", "the server's address, such as https://host/v1")
+    .option("--json", "print JSON")
+    .action(async (url: string, { json }: { json?: true }) => {
+      const probe = async () =>
+        probeServer(url, await readProviders(file), access);
+      const found = json
+        ? await probe()
+        : await ui.busy("Asking the server for its models", probe);
+      if (json) {
+        ui.print(JSON.stringify(found, null, 2));
+        return;
+      }
+      ui.print(
+        `${found.baseUrl} ${found.models.length > 0 ? "offers:" : "offers no models."}`,
+      );
+      const rows = found.models.map((item) => [
+        item.id,
+        item.contextWindow ? `context ${item.contextWindow}` : "",
+        item.added ? "added already" : "",
+      ]);
+      for (const line of table(rows)) ui.print(`  ${line}`);
+    });
+
+  model
     .command("list")
     .description("list the models, and compare them with what servers offer")
     .option("--json", "print JSON")
-    .action(async ({ json }: { json?: true }) => {
+    .option("--no-check", "don't ask the servers")
+    .action(async ({ json, check }: { json?: true; check: boolean }) => {
       const providers = await readProviders(file);
+      const settings = await readModelSettings(file);
       const start = modelRefs(providers)[0];
       const compareAll = () =>
         Promise.all(
-          providers.map((provider) => compare(provider, start, access)),
+          providers.map((provider) =>
+            compare(provider, start, settings, check && access),
+          ),
         );
       const compared = json
         ? await compareAll()
@@ -102,27 +148,31 @@ export function addModelCommand(
       }
     });
 
-  model
+  const remove = model
     .command("remove")
     .description("remove a model from the file that rho gives to Pi")
     .argument(
       "[id]",
       "its ID, or <provider>/<id>. Without one, rho shows a list.",
-    )
-    .option("-y, --yes", "don't ask first")
-    .action(async (id: string | undefined, { yes }: { yes?: true }) => {
+    );
+  addApprovalOptions(remove, "don't ask first").action(
+    async (id: string | undefined, options: ApprovalOptions) => {
       const providers = await readProviders(file);
       const chosen = await selectModel(modelRefs(providers), id, ui);
-      const { question, unusedHost } = describeRemoval(providers, chosen);
-      if (!(await confirmer(ui, yes)(question))) return;
-      await removeModel(file, chosen);
-      ui.print(`Removed ${modelTitle(chosen)}`);
-      if (unusedHost) {
-        ui.print(
-          `Existing sandboxes can still reach ${unusedHost}. Run "rho sandbox reset" in a workspace to stop that.`,
-        );
-      }
-    });
+      const { question, plan } = describeRemoval(providers, chosen);
+      await withApproval(ui, options, async ({ confirm, approve }) => {
+        if (!(await confirm(question))) return;
+        await approve(plan);
+        await removeModel(file, chosen);
+        ui.print(`Removed ${modelTitle(chosen)}`);
+        if (plan.unusedHost) {
+          ui.print(
+            `Existing sandboxes can still reach ${plan.unusedHost}. Run "rho sandbox reset" in a workspace to stop that.`,
+          );
+        }
+      });
+    },
+  );
 }
 
 function modelRefs(providers: Provider[]): ModelRef[] {
@@ -143,23 +193,34 @@ interface ListedModel {
   added: boolean;
   /** Null if the server didn't say. */
   offered: boolean | null;
+  /** Left out if neither the file nor the server says. */
+  contextWindow?: number;
+  /** Only models.json has this. */
+  maxTokens?: number;
+  images: boolean;
+  /** Only models.json has this. */
+  thinking?: boolean;
 }
 
 /** A provider's models in the file, then the others that its server offers. */
 async function compare(
-  { name, baseUrl, models }: Provider,
+  { name, baseUrl, host, models }: Provider,
   start: ModelRef | undefined,
-  access: ServerAccess,
+  settings: Map<string, ModelSettings>,
+  /** False to not ask the server. */
+  access: ServerAccess | false,
 ): Promise<{
   provider: string;
   baseUrl: string;
+  /** Its `host:port`. */
+  host: string;
   error?: string;
   models: ListedModel[];
 }> {
   let offered: ServerModel[] | undefined;
   let error: string | undefined;
   try {
-    offered = await fetchModels(baseUrl, access);
+    if (access) offered = await fetchModels(baseUrl, access);
   } catch (caught) {
     if (!(caught instanceof UserError)) throw caught;
     error = caught.message;
@@ -170,13 +231,16 @@ async function compare(
     start: isSame({ provider: name, id }, start),
     added: true,
     offered: ids?.includes(id) ?? null,
+    images: false,
+    ...settings.get(`${name}/${id}`),
   }));
-  const others = (ids ?? [])
-    .filter((id) => !models.includes(id))
-    .map((id) => ({ id, start: false, added: false, offered: true }));
+  const others = (offered ?? [])
+    .filter(({ id }) => !models.includes(id))
+    .map((item) => ({ ...item, start: false, added: false, offered: true }));
   return {
     provider: name,
     baseUrl,
+    host,
     ...(error !== undefined && { error }),
     models: [...added, ...others],
   };
@@ -227,11 +291,11 @@ function findModels(models: ModelRef[], text: string): ModelRef[] {
   return full ? [full] : models.filter(({ id }) => id === text);
 }
 
-/** What to ask before removing a model, and an address that nothing needs. */
+/** What to ask before removing a model, and what the removal does. */
 function describeRemoval(
   providers: Provider[],
   model: ModelRef,
-): { question: string; unusedHost: string | undefined } {
+): { question: string; plan: Extract<Plan, { kind: "removeModel" }> } {
   const all = modelRefs(providers);
   const left = all.filter((other) => !isSame(other, model));
   const owner = providers.find(({ name }) => name === model.provider);
@@ -255,6 +319,13 @@ function describeRemoval(
   );
   return {
     question: [...effects, `Remove ${modelTitle(model)}?`].join("\n"),
-    unusedHost: ownerGoes && !hostInUse ? owner?.host : undefined,
+    plan: {
+      kind: "removeModel",
+      provider: model.provider,
+      model: model.id,
+      removesProvider: ownerGoes,
+      start: next ?? null,
+      unusedHost: ownerGoes && !hostInUse ? owner?.host : undefined,
+    },
   };
 }

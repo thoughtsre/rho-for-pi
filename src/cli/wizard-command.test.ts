@@ -11,15 +11,22 @@ import { commandHelp, createWizardProgram } from "./wizard-program.ts";
 const changes: Change[] = [
   {
     ...{ action: "added", name: "server address of new", risk: "server" },
+    path: "models.json",
     details: ["now https://new.example/v1 (new.example)"],
   },
   {
     action: "added",
     name: "extension a/extensions/x.ts",
+    path: "library/use-cases/a/extensions/x.ts",
     details: [],
     risk: "code",
   },
-  { action: "changed", name: "profile p\n  added  \u001b[2K", details: [] },
+  {
+    action: "changed",
+    name: "profile p\n  added  \u001b[2K",
+    path: "library/profiles/p.json",
+    details: [],
+  },
 ];
 
 const context = (ui: ReturnType<typeof fakeUi>["ui"]) => ({
@@ -32,7 +39,7 @@ async function run(answers?: Answer[]) {
   let decision: Decision | undefined;
   const actions: Pick<Actions, "wizard"> = {
     async wizard({ decide }): Promise<WizardResult> {
-      decision = await decide({ changes, diff: async () => "THE DIFF" });
+      decision = await decide?.({ changes, diff: async () => "THE DIFF" });
       return { outcome: "saved", code: 0 };
     },
   };

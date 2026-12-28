@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Check, doctor } from "./doctor.ts";
+import { type Check, type DoctorOptions, doctor } from "./doctor.ts";
 import { UserError } from "./errors.ts";
 import type { Machine } from "./machine.ts";
 import { sandboxName } from "./names.ts";
@@ -60,13 +60,14 @@ function addSandbox(mounts = [work]) {
   });
 }
 
-const run = () =>
+const run = (options: Partial<DoctorOptions> = {}) =>
   doctor({
     cwd: work,
     home,
     machine,
     nodeRange: ">=26.15.0",
     sandboxes: fake.sandboxes,
+    ...options,
   });
 /** Each check as `status name`, with the server's port left out. */
 const summary = (checks: Check[]) =>
@@ -92,6 +93,27 @@ test("passes when everything works", async () => {
   expect(fake.calls).toEqual([
     `request http://host.docker.internal:${server.port}/v1/models`,
   ]);
+});
+
+test("groups the checks, and names the provider of each server", async () => {
+  addSandbox();
+  const checks = await run();
+  expect(checks.map(({ group, provider }) => provider ?? group)).toEqual([
+    ...["machine", "machine", "machine", "machine", "models"],
+    ...["local", "local"],
+  ]);
+  expect(checks.at(-1)?.group).toBe("sandbox");
+});
+
+test("checks a project by its ID, and can leave a stopped sandbox", async () => {
+  addSandbox();
+  const inHome = { cwd: home, projectId: "app" };
+  expect((await run(inHome)).at(-1)?.status).toBe("pass");
+  fake.calls.length = 0;
+  const checks = await run({ ...inHome, noStart: true });
+  expect(checks.at(-1)).toMatchObject({ name: "Sandbox", status: "skip" });
+  expect(fake.calls).toEqual([]);
+  expect((await run({ cwd: home })).at(-1)?.message).toContain("rho project");
 });
 
 test("explains an unsupported machine, and still checks the rest", async () => {
@@ -134,6 +156,7 @@ test("skips only the sandbox if Git fails", async () => {
   expect(find(checks, "from this Mac")?.status).toBe("pass");
   expect(checks.at(-1)).toEqual({
     name: "Sandbox",
+    group: "sandbox",
     status: "skip",
     message: "Not checked, because Git failed.",
   });

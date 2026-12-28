@@ -23,7 +23,7 @@ interface Question {
  * Answers questions like a user who then presses Ctrl+C. Without any answers,
  * not even an empty list, there is no terminal.
  */
-export function fakeUi(answers?: Answer[]) {
+export function fakeUi(answers?: Answer[], input = "") {
   const asked: Question[] = [];
   const said: string[] = [];
   const printed: string[] = [];
@@ -100,6 +100,7 @@ export function fakeUi(answers?: Answer[]) {
       busy.push(message);
       return work();
     },
+    input: async () => input,
     prompts: answers && prompts,
   };
   return { ui, asked, said, printed, notified, busy, left };

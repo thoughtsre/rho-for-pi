@@ -37,8 +37,9 @@ afterEach(() => {
 });
 
 /** Runs a command. Without any answers, there is no terminal. */
-async function rho(command: string, answers?: Answer[]) {
-  const { ui, asked, said, printed, notified, busy, left } = fakeUi(answers);
+async function rho(command: string, answers?: Answer[], input?: string) {
+  const fake = fakeUi(answers, input);
+  const { ui, asked, said, printed, notified, busy, left } = fake;
   const program = createProgram("1.2.3", [], {} as Actions, {
     cwd: home,
     home,
@@ -487,7 +488,13 @@ test("lists models and compares them with each server", async () => {
   );
   const otherUrl = `http://host.docker.internal:${other.port}/v1`;
   save({
-    here: { baseUrl: otherUrl, models: [{ id: "gone" }, { id: "small" }] },
+    here: {
+      baseUrl: otherUrl,
+      models: [
+        { id: "gone", contextWindow: 9, maxTokens: 3, reasoning: true },
+        { id: "small", input: ["text", "image"] },
+      ],
+    },
     down: { baseUrl, models: [{ id: "m" }] },
   });
   const { out, busy } = await rho("list");
@@ -512,20 +519,139 @@ test("lists models and compares them with each server", async () => {
     {
       provider: "here",
       baseUrl: otherUrl,
+      host: `localhost:${other.port}`,
       models: [
-        { id: "gone", start: true, added: true, offered: false },
-        { id: "small", start: false, added: true, offered: true },
-        { id: "big", start: false, added: false, offered: true },
-        { id: "unknown", start: false, added: false, offered: true },
+        {
+          ...{ id: "gone", start: true, added: true, offered: false },
+          ...{ contextWindow: 9, maxTokens: 3, images: false, thinking: true },
+        },
+        {
+          ...{ id: "small", start: false, added: true, offered: true },
+          ...{ images: true, thinking: false },
+        },
+        {
+          ...{ id: "big", start: false, added: false, offered: true },
+          ...{ contextWindow: 1_048_576, images: true },
+        },
+        {
+          ...{ id: "unknown", start: false, added: false, offered: true },
+          images: false,
+        },
       ],
     },
     {
       provider: "down",
       baseUrl,
+      host: `localhost:${server.port}`,
       error: expect.stringContaining("Can't reach"),
-      models: [{ id: "m", start: false, added: true, offered: null }],
+      models: [
+        {
+          ...{ id: "m", start: false, added: true, offered: null },
+          ...{ images: false, thinking: false },
+        },
+      ],
     },
   ]);
+});
+
+test("lists models without asking their servers", async () => {
+  save({ local: { baseUrl, models: [{ id: "small" }] } });
+  let requests = 0;
+  onRequest = () => requests++;
+  const [found] = JSON.parse((await rho("list --json --no-check")).out);
+  expect(found.models).toMatchObject([{ id: "small", offered: null }]);
+  expect(found.error).toBeUndefined();
+  expect(requests).toBe(0);
+});
+
+test("probes a server without saving it", async () => {
+  const before = text();
+  const { out } = await rho(`probe http://localhost:${server.port} --json`);
+  expect(JSON.parse(out)).toEqual({
+    baseUrl,
+    provider: null,
+    suggestedName: "local-2",
+    models: [
+      {
+        ...{ id: "big", added: false, images: true },
+        ...{ contextWindow: 1_048_576, maxTokens: 32_000 },
+      },
+      {
+        ...{ id: "small", added: false, images: false },
+        ...{ contextWindow: 8192, maxTokens: 2048 },
+      },
+      {
+        ...{ id: "unknown", added: false, images: false },
+        ...{ contextWindow: null, maxTokens: null },
+      },
+    ],
+  });
+  expect(text()).toBe(before);
+  expect((await rho(`probe ${url}`)).out).toContain("  big      context");
+
+  save({ mine: { baseUrl, models: [{ id: "small" }] } });
+  const known = JSON.parse((await rho(`probe ${url} --json`)).out);
+  expect(known).toMatchObject({ provider: "mine", suggestedName: "mine" });
+  expect(known.models[1]).toMatchObject({ id: "small", added: true });
+
+  server.close();
+  expect((await rho(`probe ${url} --json`)).error).toContain("Can't reach");
+});
+
+const described = (change: object = {}, model: object = {}) =>
+  JSON.stringify({
+    provider: "new",
+    baseUrl: "http://localhost:9/v1",
+    models: [
+      {
+        ...{ id: "a/b", contextWindow: 100, maxTokens: 10 },
+        ...{ images: true, thinking: true, ...model },
+      },
+    ],
+    start: { provider: "new", id: "a/b" },
+    ...change,
+  });
+
+test("adds models from JSON, with all their settings", async () => {
+  const { out, error } = await rho("add --json-input", undefined, described());
+  expect(error).toBeUndefined();
+  expect(out).toContain("Pi starts with a/b (new)");
+  expect(saved().providers.new).toMatchObject({
+    baseUrl: "http://host.docker.internal:9/v1",
+    models: [{ id: "a/b", contextWindow: 100, input: ["text", "image"] }],
+  });
+  const again = await rho("add --json-input", undefined, described());
+  expect(again.error).toContain("already has a/b");
+});
+
+test.each([
+  ["{", "valid JSON"],
+  ["[]", "an object"],
+  [described({ apiKey: "x" }), 'unknown field, "apiKey"'],
+  [described({ provider: "No" }), "can't be a provider name"],
+  [described({ provider: "local" }), "with another URL"],
+  [described({ provider: "x", baseUrl: "file:///x" }), "full URL"],
+  [described({ baseUrl: "https://u:p@x/v1" }), "credentials"],
+  [described({ baseUrl: "https://models.example/v1" }), 'provider "local"'],
+  [described({ models: [] }), "a list of models"],
+  [described({ start: "a/b" }), "start needs"],
+  [described({}, { id: "a\u001b[2J" }), "can't be a model ID"],
+  [described({}, { baseUrl: "https://x" }), 'unknown field, "baseUrl"'],
+  [described({}, { maxTokens: 101 }), "more maxTokens"],
+  [described({}, { contextWindow: "100" }), "whole numbers"],
+  [described({}, { thinking: "yes" }), "true or false"],
+])("refuses bad JSON: %s", async (input, message) => {
+  const before = text();
+  const { error } = await rho("add --json-input", undefined, input);
+  expect(error).toContain(message);
+  expect(text()).toBe(before);
+});
+
+test("JSON input takes no other options", async () => {
+  for (const other of ["x", "--start"]) {
+    const { error } = await rho(`add ${other} --json-input`, undefined, "{}");
+    expect(error).toContain("leave out");
+  }
 });
 
 test("suggests how to start when there is no file", async () => {

@@ -9,8 +9,27 @@ export interface Ui {
   notify: (line: string) => void;
   /** Show that `work` is running, if there is a terminal to show it in. */
   busy: <T>(message: string, work: () => Promise<T>) => Promise<T>;
+  /** Read what another program sends, until it ends. */
+  input: () => Promise<string>;
   /** Undefined if there is nobody to ask. */
   prompts: Prompts | undefined;
+}
+
+const MAX_INPUT = 5_000_000;
+
+/** Read all of a stream as text. */
+export async function readInput(
+  stream: AsyncIterable<Uint8Array | string>,
+): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const data = Buffer.from(chunk);
+    size += data.length;
+    if (size > MAX_INPUT) throw new UserError("The input is too long.");
+    chunks.push(data);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 const ERASE_LINE = "\u001b[2K";

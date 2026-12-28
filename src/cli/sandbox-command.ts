@@ -4,9 +4,20 @@ import {
   pruneSandboxes,
   removeSandbox,
   resetSandbox,
+  withUse,
 } from "../core/manage-sandboxes.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
-import { confirmer, titledTable, type Ui } from "./ui.ts";
+import { stripControl } from "../core/sessions.ts";
+import {
+  type ApprovalOptions,
+  addApprovalOptions,
+  withApproval,
+} from "./approval.ts";
+import { titledTable, type Ui } from "./ui.ts";
+
+const YES = "don't ask first";
+const NAME =
+  'its name, from "rho sandbox list" (default: the current workspace\'s)';
 
 /** Add `rho sandbox`, which manages the sandboxes of rho's projects. */
 export function addSandboxCommand(
@@ -14,11 +25,7 @@ export function addSandboxCommand(
   context: { cwd: string; home: string; sandboxes: Sandboxes; ui: Ui },
 ): void {
   const { ui } = context;
-  const options = ({ yes }: { yes?: true }) => ({
-    ...context,
-    notify: ui.notify,
-    confirm: confirmer(ui, yes),
-  });
+  const options = { ...context, notify: ui.notify };
   const sandbox = program
     .command("sandbox")
     .description("manage the sandboxes that projects run in");
@@ -28,9 +35,14 @@ export function addSandboxCommand(
     .description("list every project's sandboxes and their workspaces")
     .option("--json", "print JSON")
     .action(async ({ json }: { json?: true }) => {
-      const found = await listSandboxes(context);
+      // A sandbox can name a worktree, so its folder isn't safe to print.
+      const found = (await listSandboxes(context)).map((item) => ({
+        ...item,
+        workspace: stripControl(item.workspace),
+      }));
       if (json) {
-        ui.print(JSON.stringify(found, null, 2));
+        const withUses = await withUse(found, context.sandboxes);
+        ui.print(JSON.stringify(withUses, null, 2));
         return;
       }
       if (found.length === 0) {
@@ -48,21 +60,34 @@ export function addSandboxCommand(
       for (const line of titledTable(titles, rows)) ui.print(line);
     });
 
-  sandbox
+  const reset = sandbox
     .command("reset")
     .description("replace the current workspace's sandbox with a new one")
-    .option("-y, --yes", "don't ask first")
-    .action((flags: { yes?: true }) => resetSandbox(options(flags)));
+    .argument("[name]", NAME);
+  addApprovalOptions(reset, YES).action(
+    (name: string | undefined, flags: ApprovalOptions) =>
+      withApproval(ui, flags, (approval) =>
+        resetSandbox({ ...options, name, ...approval }),
+      ),
+  );
 
-  sandbox
+  const remove = sandbox
     .command("remove")
     .description("delete the current workspace's sandbox and its sessions")
-    .option("-y, --yes", "don't ask first")
-    .action((flags: { yes?: true }) => removeSandbox(options(flags)));
+    .argument("[name]", NAME);
+  addApprovalOptions(remove, YES).action(
+    (name: string | undefined, flags: ApprovalOptions) =>
+      withApproval(ui, flags, (approval) =>
+        removeSandbox({ ...options, name, ...approval }),
+      ),
+  );
 
-  sandbox
+  const prune = sandbox
     .command("prune")
-    .description("delete sandboxes whose workspace no longer exists")
-    .option("-y, --yes", "don't ask first")
-    .action((flags: { yes?: true }) => pruneSandboxes(options(flags)));
+    .description("delete sandboxes whose workspace no longer exists");
+  addApprovalOptions(prune, YES).action((flags: ApprovalOptions) =>
+    withApproval(ui, flags, (approval) =>
+      pruneSandboxes({ ...options, ...approval }),
+    ),
+  );
 }

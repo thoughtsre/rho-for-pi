@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { UserError } from "./errors.ts";
 import { init } from "./init.ts";
-import { launch } from "./launch.ts";
+import { type LaunchEvent, launch, prepareLaunch } from "./launch.ts";
 import { fakeSandboxes, git, tempHome } from "./test-helpers.ts";
 
 let home: string;
@@ -208,4 +208,65 @@ test("refuses to launch a bare repo by ID", async () => {
   git(bare, "worktree", "add", "-q", tree);
   const { id } = await runInit(tree);
   await expect(runLaunchById(id)).rejects.toThrow("bare repo");
+});
+
+async function prepare(cwd = work) {
+  const events: LaunchEvent[] = [];
+  const report = (event: LaunchEvent) => events.push(event);
+  const error = await prepareLaunch({ ...options(cwd), report }).then(
+    () => undefined,
+    (error: UserError) => error,
+  );
+  const steps = events.map((event) =>
+    "step" in event ? `${event.type} ${event.step}` : event.type,
+  );
+  return { events, steps, error };
+}
+
+test("prepares a launch step by step, and then runs only Pi", async () => {
+  const project = await runInit();
+  const [sandbox] = fake.existing;
+  if (sandbox) sandbox.running = false;
+  fake.calls.length = 0;
+  const { events, steps } = await prepare();
+  expect(steps).toEqual([
+    ...["started folder", "plan", "done folder"],
+    ...["started sandbox", "done sandbox"],
+    ...["started copy", "done copy"],
+    ...["started network", "done network", "ready"],
+  ]);
+  expect(events[1]).toEqual({
+    ...{ type: "plan", project: project.id, folder: work },
+    ...{ resources: 0, packages: 0, settings: 0 },
+    ...{ hosts: ["models.example:443"], model: "local/m" },
+  });
+  expect(events).toContainEqual({
+    ...{ type: "done", step: "sandbox", was: "stopped" },
+  });
+  expect(fake.calls[0]).toBe(`start ${sandbox?.name}`);
+  expect(fake.calls.some((call) => call.startsWith("pi "))).toBe(false);
+
+  fake.calls.length = 0;
+  await launch({ ...options(work), piArgs: [], prepared: true });
+  expect(fake.calls).toEqual(["pi --model local/m"]);
+});
+
+test("checks the mounts again before it runs a prepared sandbox", async () => {
+  await runInit();
+  await prepare();
+  fake.calls.length = 0;
+  fake.existing[0]?.mounts.push("/other");
+  const run = () => launch({ ...options(work), piArgs: [], prepared: true });
+  await expect(run()).rejects.toThrow("/other");
+  fake.existing.length = 0;
+  await expect(run()).rejects.toThrow("no sandbox any more");
+  expect(fake.calls).toEqual([]);
+});
+
+test("stops at the step that fails", async () => {
+  await runInit();
+  fake.existing[0]?.mounts.push("/other");
+  const { steps, error } = await prepare();
+  expect(steps.at(-1)).toBe("started sandbox");
+  expect(error?.code).toBe("wrong-mounts");
 });

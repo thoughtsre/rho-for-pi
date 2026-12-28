@@ -6,6 +6,7 @@ import { fakeUi } from "./fake-prompts.ts";
 
 const check = (status: Check["status"]): Check => ({
   name: `A ${status}`,
+  group: "machine",
   status,
   message: "because",
 });

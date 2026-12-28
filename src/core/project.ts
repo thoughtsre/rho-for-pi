@@ -1,5 +1,5 @@
 import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { errorCode, UserError } from "./errors.ts";
 import { listFolder } from "./files.ts";
 import { withHistory } from "./history.ts";
@@ -11,7 +11,7 @@ import {
   RESOURCE_TYPES,
 } from "./resources.ts";
 import { parseSettings } from "./settings.ts";
-import { gitCommonDir, type Workspace } from "./workspace.ts";
+import { gitCommonDir, projectFolder, type Workspace } from "./workspace.ts";
 
 export interface Project {
   id: string;
@@ -67,6 +67,18 @@ export async function saveProject(project: Project): Promise<void> {
   });
 }
 
+/** Record that a project's folder is somewhere else now. */
+export async function saveFolder(
+  project: Project,
+  folder: string,
+): Promise<void> {
+  const file = join(project.dir, "project.json");
+  await withHistory(project.dir, `Move to ${folder}`, async () => {
+    const data = await readJson(file);
+    await writeJson(file, { ...(isObject(data) ? data : {}), folder });
+  });
+}
+
 /** Every project, in order of ID. */
 export async function listProjects(projectsDir: string): Promise<Project[]> {
   let ids: string[];
@@ -90,6 +102,7 @@ export async function getProject(
   if (!project) {
     throw new UserError(
       `There is no project "${id}". Run "rho project list" to see them.`,
+      "no-project",
     );
   }
   return project;
@@ -133,15 +146,6 @@ export async function findProject(
     if (project || parent === folder) return project;
     folder = parent;
   }
-}
-
-function projectFolder(workspace: Workspace): string {
-  const { folder, gitCommonDir, linkedWorktree } = workspace;
-  if (!linkedWorktree || !gitCommonDir) return folder;
-  // A bare repo has no main folder, so its own folder stands in for one.
-  return basename(gitCommonDir) === ".git"
-    ? dirname(gitCommonDir)
-    : gitCommonDir;
 }
 
 async function readProject(
