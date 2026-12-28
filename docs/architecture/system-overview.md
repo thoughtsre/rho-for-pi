@@ -1,6 +1,6 @@
 # System overview
 
-This describes the intended design. Launching Pi is built. The library, profiles and projects are not.
+This describes the intended design. Projects and launching Pi are built. The library and profiles are not.
 
 ## Components
 
@@ -30,33 +30,37 @@ rho is one npm package with two source folders:
 
 ```txt
 ~/.config/rho/
-└── models.json               # the model servers, in Pi's own format
-```
-
-The rest of this layout is proposed, for when profiles and projects are built:
-
-```txt
-~/.config/rho/
-├── library/                  # one Git repo
-│   ├── skills/<name>/SKILL.md
-│   ├── extensions/<name>/
-│   └── profiles/<name>.json
-└── projects/<id>/            # one Git repo per project
+├── models.json               # the model servers, in Pi's own format
+└── projects/<id>/
     ├── project.json
     ├── skills/               # copied into the sandbox at launch
     └── extensions/           # copied into the sandbox at launch
+```
+
+The library is proposed. Each project folder will also become a Git repo.
+
+```txt
+~/.config/rho/
+└── library/                  # one Git repo
+    ├── skills/<name>/SKILL.md
+    ├── extensions/<name>/
+    └── profiles/<name>.json
 ```
 
 The JSON files are defined in [file formats](../specs/file-formats.md).
 
 ## Launch sequence
 
-1. Read `models.json`, and stop if no model is set up.
-2. Find the workspace: the top of the Git repo or worktree, or the current folder outside Git.
-3. Refuse a folder that would expose the user's keys, Pi setup or rho's storage.
-4. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.
-5. Copy `models.json` into the sandbox, and allow each model server's address. Both are safe to repeat, so they happen at every launch.
-6. Run Pi attached to the current terminal, using the first model in the file.
+1. Find the project, and stop if there is none. In Git, it is the repo's project. Outside Git, it is the nearest parent folder that is a project.
+2. Choose the workspace to mount: the top of the current Git repo or worktree, or the project's folder outside Git.
+3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
+4. Read `models.json`, and stop if no model is set up. Stop too if an extension needs npm packages.
+5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.
+6. Replace `models.json`, `skills/` and `extensions/` in the sandbox, and make Pi's user their owner.
+7. Allow each model server's address.
+8. Run Pi attached to the current terminal, using the first model in the file.
+
+Steps 6 and 7 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
 
 Only the workspace is mounted. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
 

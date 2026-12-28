@@ -6,9 +6,15 @@ rho launches the Pi coding agent in a Docker sandbox with per-project skills, ex
 
 ## Status
 
-`rho` launches Pi in a sandbox with only the current workspace mounted. It reads the model from `~/.config/rho/models.json`, which the user creates. `rho -- <pi options>` passes options to Pi, such as `--continue`.
+These commands are built:
 
-Nothing else is built yet: no library, profiles, projects or other commands.
+- `rho init` makes the current repo or plain folder a project and creates its sandbox.
+- `rho launch [-- <pi options>]` copies the project's skills and extensions into the sandbox and runs Pi, with only the workspace mounted.
+- `rho project list` lists projects.
+
+The user creates `~/.config/rho/models.json`, and fills each project's `skills/` and `extensions/` by hand.
+
+Nothing else is built yet: no library, profiles, versioning of project folders, or other commands.
 
 ## Documentation structure
 

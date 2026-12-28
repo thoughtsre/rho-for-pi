@@ -4,7 +4,7 @@
 **Status history**:
 - 2026-12-28 — Accepted
 
-**Implementation**: launching Pi with `rho`
+**Implementation**: `rho init` and `rho launch`
 
 ## Context
 

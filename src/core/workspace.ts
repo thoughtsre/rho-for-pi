@@ -1,67 +1,75 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { basename, join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { UserError } from "./errors.ts";
 
 const run = promisify(execFile);
 
 export interface Workspace {
-  /** The one host folder that the sandbox can see. */
+  /** The top of the Git repo or worktree, or the current folder outside Git. */
   folder: string;
-  sandboxName: string;
+  /** The .git folder that all worktrees of a repo share. Undefined outside Git. */
+  gitCommonDir: string | undefined;
   /** Git doesn't work in the sandbox here, because the main .git isn't mounted. */
   linkedWorktree: boolean;
 }
 
-/** Find the folder to mount: the top of the Git repo or worktree, or `cwd` itself. */
-export async function findWorkspace(
-  cwd: string,
-  home: string,
-): Promise<Workspace> {
+export async function findWorkspace(cwd: string): Promise<Workspace> {
   const current = await realpath(cwd);
-  const git = await gitInfo(current);
-  const folder = git ? await realpath(git.top) : current;
-  await assertSafeToMount(folder, home);
+  const [top, gitDir, commonDir] = await gitPaths(current, [
+    "--show-toplevel",
+    "--git-dir",
+    "--git-common-dir",
+  ]);
+  if (!top || !commonDir) {
+    return { folder: current, gitCommonDir: undefined, linkedWorktree: false };
+  }
   return {
-    folder,
-    sandboxName: sandboxName(folder),
-    linkedWorktree: git?.linkedWorktree ?? false,
+    folder: await realpath(top),
+    gitCommonDir: await realpath(commonDir),
+    linkedWorktree: gitDir !== commonDir,
   };
 }
 
-export function sandboxName(folder: string): string {
-  const hash = createHash("sha256").update(folder).digest("hex").slice(0, 10);
-  const slug = basename(folder)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, 30)
-    .replace(/^-+|-+$/g, "");
-  return slug ? `rho-${slug}-${hash}` : `rho-${hash}`;
+/** The common directory of the repo in `folder`, ignoring any repo around it. */
+export async function gitCommonDir(
+  folder: string,
+): Promise<string | undefined> {
+  const [commonDir] = await gitPaths(folder, ["--git-common-dir"], {
+    GIT_CEILING_DIRECTORIES: dirname(folder),
+  });
+  return commonDir && realpath(commonDir);
 }
 
-async function gitInfo(cwd: string) {
+/** Resolves to no paths outside a repo or without Git, because Git is optional. */
+async function gitPaths(
+  cwd: string,
+  options: string[],
+  env: NodeJS.ProcessEnv = {},
+): Promise<string[]> {
+  const args = ["-C", cwd, "rev-parse", "--path-format=absolute", ...options];
   try {
-    const { stdout } = await run("git", [
-      "-C",
-      cwd,
-      "rev-parse",
-      "--path-format=absolute",
-      "--show-toplevel",
-      "--git-dir",
-      "--git-common-dir",
-    ]);
-    const [top, gitDir, commonDir] = stdout.trimEnd().split("\n");
-    if (!top) return undefined;
-    return { top, linkedWorktree: gitDir !== commonDir };
+    const { stdout } = await run("git", args, {
+      env: {
+        ...process.env,
+        // Git sets these for hooks and aliases. They would override `cwd`.
+        GIT_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+        GIT_COMMON_DIR: undefined,
+        ...env,
+      },
+    });
+    return stdout.trimEnd().split("\n");
   } catch {
-    // Not a repo, or Git isn't installed. Git is optional.
-    return undefined;
+    return [];
   }
 }
 
-async function assertSafeToMount(folder: string, home: string) {
+export async function assertSafeToMount(
+  folder: string,
+  home: string,
+): Promise<void> {
   const realHome = await realpath(home);
   for (const name of [".ssh", ".pi", join(".config", "rho")]) {
     const secret = join(realHome, name);

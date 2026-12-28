@@ -1,88 +1,145 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { UserError } from "./errors.ts";
+import { init } from "./init.ts";
 import { launch } from "./launch.ts";
-import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
+import { fakeSandboxes, git, tempHome } from "./test-helpers.ts";
 
 let home: string;
 let work: string;
+let fake: ReturnType<typeof fakeSandboxes>;
+let messages: string[];
 
 beforeEach(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), "rho-test-")));
+  home = tempHome();
   work = join(home, "work");
   mkdirSync(work);
-  mkdirSync(join(home, ".config", "rho"), { recursive: true });
-  writeFileSync(
-    join(home, ".config", "rho", "models.json"),
-    JSON.stringify({
-      providers: {
-        local: { baseUrl: "https://models.example/v1", models: [{ id: "m" }] },
-      },
-    }),
-  );
+  fake = fakeSandboxes();
+  messages = [];
 });
 afterEach(() => rmSync(home, { recursive: true }));
 
-function fake() {
-  const existing: SandboxInfo[] = [];
-  const calls: string[] = [];
-  const sandboxes: Sandboxes = {
-    list: async () => existing,
-    create: async (name, folder) => {
-      calls.push(`create ${folder}`);
-      existing.push({ name, mounts: [folder] });
-    },
-    copyIn: async (_name, from, to) => {
-      calls.push(`copy ${from} ${to}`);
-    },
-    allowNetwork: async (_name, host) => {
-      calls.push(`allow ${host}`);
-    },
-    runPi: async (_name, args) => {
-      calls.push(`pi ${args.join(" ")}`);
-      return 7;
-    },
-  };
-  return { sandboxes, existing, calls };
+function options(cwd: string) {
+  const notify = (message: string) => messages.push(message);
+  return { cwd, home, sandboxes: fake.sandboxes, notify };
 }
+const runInit = (cwd = work) => init(options(cwd));
+const runLaunch = (cwd = work, piArgs: string[] = []) =>
+  launch({ ...options(cwd), piArgs });
 
-function start(sandboxes: Sandboxes, piArgs: string[] = []) {
-  return launch({ cwd: work, home, piArgs, sandboxes, notify: () => {} });
-}
+test("creates the sandbox once, and copies files in at every launch", async () => {
+  const project = await runInit();
+  expect(fake.calls).toEqual([`create ${work}`]);
 
-test("creates the sandbox once and sets it up on every launch", async () => {
-  const { sandboxes, calls } = fake();
-  const setUp = [
-    `copy ${home}/.config/rho/models.json /home/agent/.pi/agent/models.json`,
+  fake.calls.length = 0;
+  expect(await runLaunch(work, ["--continue"])).toBe(7);
+  expect(fake.calls).toEqual([
+    `replace /home/agent/.pi/agent/models.json with ${home}/.config/rho/models.json`,
+    `replace /home/agent/.pi/agent/skills with ${project.skillsDir}`,
+    `replace /home/agent/.pi/agent/extensions with ${project.extensionsDir}`,
     "allow models.example:443",
-  ];
-  expect(await start(sandboxes)).toBe(7);
-  expect(calls).toEqual([`create ${work}`, ...setUp, "pi --model local/m"]);
+    "pi --model local/m --continue",
+  ]);
+});
 
-  calls.length = 0;
-  await start(sandboxes, ["--continue"]);
-  expect(calls).toEqual([...setUp, "pi --model local/m --continue"]);
+test("launching without a project creates nothing", async () => {
+  await expect(runLaunch()).rejects.toThrow("rho init");
+  expect(fake.calls).toEqual([]);
+  expect(readdirSync(join(home, ".config", "rho"))).toEqual(["models.json"]);
+});
+
+test("mounts the project folder when launched from a plain subfolder", async () => {
+  await runInit();
+  fake.existing.length = 0;
+  fake.calls.length = 0;
+  mkdirSync(join(work, "notes"));
+  await runLaunch(join(work, "notes"));
+  expect(fake.calls[0]).toBe(`create ${work}`);
+});
+
+test("gives a worktree its own sandbox, with only itself mounted", async () => {
+  git(work, "init", "-q");
+  git(work, "commit", "-q", "--allow-empty", "-m", "x");
+  const tree = join(home, "tree");
+  git(work, "worktree", "add", "-q", tree);
+  await runInit();
+  await runLaunch(tree);
+  expect(fake.existing.map(({ mounts }) => mounts)).toEqual([[work], [tree]]);
+  expect(fake.existing[0]?.name).not.toBe(fake.existing[1]?.name);
+  expect(messages.at(-1)).toContain("Git won't work");
+});
+
+test("refuses a second project for the same repo or folder", async () => {
+  await runInit();
+  await expect(runInit()).rejects.toThrow("already has a project");
+
+  const repo = join(home, "repo");
+  mkdirSync(repo);
+  git(repo, "init", "-q");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "x");
+  git(repo, "worktree", "add", "-q", join(home, "tree"));
+  await runInit(repo);
+  await expect(runInit(join(home, "tree"))).rejects.toThrow(
+    "already has a project",
+  );
+});
+
+test("mentions Git only outside a repo", async () => {
+  await runInit();
+  expect(messages.join()).toContain("isn't in Git");
+  const repo = join(home, "repo");
+  mkdirSync(repo);
+  git(repo, "init", "-q");
+  messages.length = 0;
+  await runInit(repo);
+  expect(messages.join()).not.toContain("isn't in Git");
+});
+
+test("refuses to make an unsafe folder a project", async () => {
+  await expect(runInit(home)).rejects.toThrow("won't open");
+  expect(readdirSync(join(home, ".config", "rho"))).toEqual(["models.json"]);
+});
+
+test("refuses to launch if project.json names an unsafe folder", async () => {
+  const { id } = await runInit();
+  writeFileSync(
+    join(home, ".config", "rho", "projects", id, "project.json"),
+    JSON.stringify({ schemaVersion: 1, id, folder: home }),
+  );
+  fake.calls.length = 0;
+  await expect(runLaunch()).rejects.toThrow("won't open");
+  expect(fake.calls).toEqual([]);
+});
+
+test("keeps the project if its sandbox can't be created", async () => {
+  const { create } = fake.sandboxes;
+  fake.sandboxes.create = async () => {
+    throw new UserError("sbx create failed: not signed in");
+  };
+  await expect(runInit()).rejects.toThrow("not signed in");
+  fake.sandboxes.create = create;
+  expect(await runLaunch()).toBe(7);
+  expect(fake.calls[0]).toBe(`create ${work}`);
 });
 
 test("refuses a sandbox that has anything else mounted", async () => {
-  const { sandboxes, existing, calls } = fake();
-  await start(sandboxes);
-  existing[0]?.mounts.push("/other");
-  calls.length = 0;
-  await expect(start(sandboxes)).rejects.toThrow("/other");
-  expect(calls).toEqual([]);
+  await runInit();
+  fake.existing[0]?.mounts.push("/other");
+  fake.calls.length = 0;
+  await expect(runLaunch()).rejects.toThrow("/other");
+  expect(fake.calls).toEqual([]);
 });
 
-test("explains a missing models.json before creating anything", async () => {
-  const { sandboxes, calls } = fake();
+test("checks models.json and extensions before creating a sandbox", async () => {
+  const { extensionsDir } = await runInit();
+  fake.existing.length = 0;
+  fake.calls.length = 0;
+  mkdirSync(join(extensionsDir, "x"));
+  const manifest = join(extensionsDir, "x", "package.json");
+  writeFileSync(manifest, '{"dependencies":{"ms":"1"}}');
+  await expect(runLaunch()).rejects.toThrow("npm packages");
   rmSync(join(home, ".config", "rho", "models.json"));
-  await expect(start(sandboxes)).rejects.toThrow("No model is set up");
-  expect(calls).toEqual([]);
+  await expect(runLaunch()).rejects.toThrow("No model is set up");
+  expect(fake.calls).toEqual([]);
 });

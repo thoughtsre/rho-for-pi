@@ -1,6 +1,6 @@
 # CLI commands
 
-Only `rho` is built so far. The other commands are agreed, but not built.
+`rho init`, `rho launch` and `rho project list` are built. The other commands are agreed, but not built. `rho` on its own prints help.
 
 Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete something ask first, unless `--yes` is given.
 
@@ -8,11 +8,17 @@ Every command that returns data supports `--json`, so that the desktop app can u
 
 | Command | What it does |
 | --- | --- |
-| `rho [-- <pi options>]` | Run Pi in the current workspace's sandbox, creating it if needed |
+| `rho launch [-- <pi options>]` | Run Pi in the current workspace's sandbox, creating it if needed |
 | `rho resume [session]` | Resume a session, or the latest one if none is given |
 | `rho sessions` | List the current workspace's sessions |
 
-A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` picks from the current workspace's sessions. Until it is built, `rho -- --continue` resumes the latest one.
+A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` picks from the current workspace's sessions. Until it is built, `rho launch -- --continue` resumes the latest one.
+
+- `rho launch` needs a project. Without one it stops and suggests `rho init`, so a folder is never exposed to Pi by accident.
+- In a repo, it uses the repo's project and mounts only the current worktree.
+- Outside Git, it uses the nearest parent folder that is a project, and mounts that folder.
+- It replaces the sandbox's skills and extensions with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
+- Only `rho launch` accepts options after `--`.
 
 ## Projects
 
@@ -20,15 +26,17 @@ A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` p
 
 | Command | What it does |
 | --- | --- |
-| `rho init --profile <name>` | Create a project for the current repo or plain folder |
-| `rho project list` | List projects |
+| `rho init` | Create a project for the current repo or plain folder, and its sandbox |
+| `rho project list` | List projects and their folders, marking folders that no longer exist |
 | `rho project show [id]` | Show a project's settings, worktrees and sandboxes |
 | `rho project edit [id]` | Edit `project.json` |
 | `rho project remove [id]` | Delete the project's sandboxes, copies and sessions |
 
-- `rho init` asks before overwriting anything that already exists in the repo's `.pi/` folder.
+- `rho init --profile <name>` will fill the project from a profile. It isn't built. For now, add skills and extensions to the project's folder by hand.
+- With a profile, `rho init` will ask before overwriting anything that already exists in the repo's `.pi/` folder.
 - `rho init` works without Git. It mentions that Git is recommended, but doesn't run `git init`.
 - `rho init` refuses in the home folder, because that folder must never be mounted.
+- If the sandbox can't be created, `rho init` keeps the project, and `rho launch` tries again.
 - `rho init` refuses if the repo or folder already has a project. Worktrees use the repo's project, so they don't need their own `rho init`.
 - `rho project remove` never touches the user's repo, including its `.pi/` folder.
 

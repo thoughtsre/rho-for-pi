@@ -5,7 +5,7 @@
 - 2026-12-28 — Accepted
 - 2026-12-28 — Partly superseded by ADR-005
 
-**Implementation**: none yet
+**Implementation**: `rho init` and `rho launch`
 
 ## Context
 

@@ -14,8 +14,13 @@ export const sbx: Sandboxes = {
   async create(name, folder) {
     await capture(["create", "--name", name, "--skills=off", PI_IMAGE, folder]);
   },
-  async copyIn(name, hostFile, sandboxFile) {
-    await capture(["cp", hostFile, `${name}:${sandboxFile}`]);
+  async replace(name, hostPath, sandboxPath) {
+    const asRoot = ["exec", "-u", "root", name];
+    // sbx would put a folder inside an existing one instead of replacing it.
+    await capture([...asRoot, "rm", "-rf", sandboxPath]);
+    await capture(["cp", hostPath, `${name}:${sandboxPath}`]);
+    // sbx keeps the host's owner and permissions, so Pi might not have access.
+    await capture([...asRoot, "chown", "-hR", "agent:agent", sandboxPath]);
   },
   async allowNetwork(name, host) {
     await capture(["policy", "allow", "network", "--sandbox", name, host]);

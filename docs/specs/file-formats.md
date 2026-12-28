@@ -1,6 +1,6 @@
 # File formats
 
-Storing data as JSON is settled. Only `models.json` is in use so far. The other formats are proposed: each carries a `schemaVersion` and is validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
+Storing data as JSON is settled. `models.json` and `project.json` are in use. Profiles are proposed. rho's own formats carry a `schemaVersion` and are validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
 
 ## Models: `models.json`
 
@@ -52,14 +52,27 @@ This is Pi's own format. The user creates it, and rho copies it into each sandbo
 ```json
 {
   "schemaVersion": 1,
-  "id": "my-app-7f3k",
-  "createdFromProfile": "coding",
-  "folder": "/Users/me/code/my-app",
-  "network": { "allow": ["registry.npmjs.org"] }
+  "id": "my-app-7f3c2a",
+  "folder": "/Users/me/code/my-app"
 }
 ```
 
-- `createdFromProfile` is a label only. Nothing reads it to sync.
-- `folder` is the main repo folder, or the plain folder where `rho init` ran.
+- `id` is the folder's name and a short hash of its path. It must match the name of the folder that holds `project.json`.
+- `folder` is the main repo folder, or the plain folder where `rho init` ran. It must be an absolute path. For the worktrees of a bare repo, it is the bare repo's folder.
+- If you move the repo or folder, change `folder` to the new path. rho then creates a new sandbox, because sandboxes are tied to the workspace path.
 - Worktrees and sandboxes are not listed here. rho gets worktrees from Git, and builds each sandbox name from the project ID and the workspace path.
 - Past sessions are not listed here. They live in the sandbox.
+
+Two fields are proposed, for when profiles are built. `createdFromProfile` is a label that nothing reads to sync. `network.allow` works as it does in a profile.
+
+### Skills and extensions
+
+These sit next to `project.json`, and are filled by hand for now:
+
+- `skills/<name>/SKILL.md`
+- `extensions/<name>/index.ts`
+
+rho copies both folders into the sandbox at every launch.
+
+- Copy items in, rather than linking to them. A symlink to another host folder won't work in the sandbox.
+- rho refuses an extension whose `package.json` lists `dependencies`, because it can't install npm packages yet.
