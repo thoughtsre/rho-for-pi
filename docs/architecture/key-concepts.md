@@ -15,7 +15,7 @@ Two examples:
 
 ## Project
 
-A profile applied to one Git repo or one plain folder. It holds its own copy of the skills, extensions and settings, plus its mounts and past sessions. In a repo, it covers every worktree. Git is encouraged but not required, so a research folder works too.
+A profile applied to one Git repo or one plain folder. It holds its own copy of the skills, extensions and settings, plus its past sessions. In a repo, it covers every worktree. Git is encouraged but not required, so a research folder works too.
 
 The copy is a fork. After creation, nothing syncs between the project and its profile. See [ADR-001](../decisions/001-project-copies-are-forks.md).
 
@@ -25,7 +25,7 @@ The folder a session works in. It is the main repo folder, one of its Git worktr
 
 ## Session
 
-One run of Pi in a sandbox, started from a project. It is new or resumed. Session files live on the host, so they outlast the sandbox.
+One run of Pi in a sandbox, started from a project. It is new or resumed. Sessions live in the sandbox, so deleting the sandbox deletes them.
 
 ## Scope
 
@@ -33,14 +33,14 @@ Where a project's copy of a skill or extension goes.
 
 | Scope | Location | Versioned by |
 | --- | --- | --- |
-| User-level | The project's `agent/` folder in rho's storage | rho |
+| User-level | The project's folder in rho's storage, copied into the sandbox at launch | rho |
 | Repo-level | `.pi/skills/` or `.pi/extensions/` in the repo or plain folder | The repo's own Git, or nothing in a plain folder |
 
 User-level items are available inside the sandbox only. They are never installed into the host's own Pi setup.
 
 ## Sandbox
 
-The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it, so a sandbox is identified by its project and workspace together. It can be deleted and recreated, so nothing that matters is stored only inside it.
+The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it, so a sandbox is identified by its project and workspace together. Only the workspace is mounted in it. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
 
 ## Model server
 

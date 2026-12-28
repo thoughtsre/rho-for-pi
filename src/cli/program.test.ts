@@ -1,10 +1,16 @@
 import { expect, test } from "vitest";
-import { createProgram } from "./program.ts";
+import { createProgram, splitArgs } from "./program.ts";
 
-function run(...args: string[]) {
+async function run(...args: string[]) {
   let out = "";
   let err = "";
-  const program = createProgram("1.2.3")
+  const launches: string[][] = [];
+  const { own, pi } = splitArgs(args);
+  const program = createProgram("1.2.3", pi, {
+    launch: async (piArgs) => {
+      launches.push(piArgs);
+    },
+  })
     .exitOverride()
     .configureOutput({
       writeOut: (text) => {
@@ -16,25 +22,30 @@ function run(...args: string[]) {
     });
   let code = 0;
   try {
-    program.parse(args, { from: "user" });
+    await program.parseAsync(own, { from: "user" });
   } catch (error) {
     code = (error as { exitCode: number }).exitCode;
   }
-  return { out, err, code };
+  return { out, err, code, launches };
 }
 
-test("prints its version", () => {
-  expect(run("--version")).toEqual({ out: "1.2.3\n", err: "", code: 0 });
+test("prints its version without launching", async () => {
+  const result = await run("--version");
+  expect(result).toEqual({ out: "1.2.3\n", err: "", code: 0, launches: [] });
 });
 
-test("prints help", () => {
-  const result = run("--help");
-  expect(result.out).toContain("Usage: rho");
-  expect(result.code).toBe(0);
+test("launches with no arguments", async () => {
+  expect((await run()).launches).toEqual([[]]);
 });
 
-test("rejects an unknown command", () => {
-  const result = run("nonsense");
+test("passes everything after -- to Pi", async () => {
+  const result = await run("--", "--continue", "--version", "--");
+  expect(result.launches).toEqual([["--continue", "--version", "--"]]);
+});
+
+test("rejects an unknown command without launching", async () => {
+  const result = await run("nonsense");
   expect(result.err).toContain("error:");
   expect(result.code).toBe(1);
+  expect(result.launches).toEqual([]);
 });

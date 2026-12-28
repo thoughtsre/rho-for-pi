@@ -1,6 +1,6 @@
 # CLI commands
 
-These commands are agreed but not built yet. Only `rho --help` and `rho --version` work today.
+Only `rho` is built so far. The other commands are agreed, but not built.
 
 Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete something ask first, unless `--yes` is given.
 
@@ -8,11 +8,11 @@ Every command that returns data supports `--json`, so that the desktop app can u
 
 | Command | What it does |
 | --- | --- |
-| `rho` | Start a new session in the current workspace |
+| `rho [-- <pi options>]` | Run Pi in the current workspace's sandbox, creating it if needed |
 | `rho resume [session]` | Resume a session, or the latest one if none is given |
 | `rho sessions` | List the current workspace's sessions |
 
-A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` picks from the current workspace's sessions.
+A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` picks from the current workspace's sessions. Until it is built, `rho -- --continue` resumes the latest one.
 
 ## Projects
 
@@ -20,9 +20,9 @@ A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` p
 
 | Command | What it does |
 | --- | --- |
-| `rho init --profile <name> [--mount <path>[:ro]]` | Create a project for the current repo or plain folder |
+| `rho init --profile <name>` | Create a project for the current repo or plain folder |
 | `rho project list` | List projects |
-| `rho project show [id]` | Show a project's settings, mounts, worktrees and sandboxes |
+| `rho project show [id]` | Show a project's settings, worktrees and sandboxes |
 | `rho project edit [id]` | Edit `project.json` |
 | `rho project remove [id]` | Delete the project's sandboxes, copies and sessions |
 
@@ -37,12 +37,13 @@ A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` p
 | Command | What it does |
 | --- | --- |
 | `rho sandbox list` | List the project's sandboxes and their workspaces |
-| `rho sandbox reset` | Delete the current workspace's sandbox and create it again, with its mounts and network rules |
+| `rho sandbox reset` | Delete the current workspace's sandbox and create it again, with its network rules |
+| `rho sandbox remove` | Delete the current workspace's sandbox |
 | `rho sandbox prune` | Delete sandboxes whose workspace no longer exists |
 
-Sessions and the project's copies are kept, because they live on the host. Anything installed only inside the sandbox is lost.
+These commands cover everyday use, so that users only need `sbx` itself to install it and sign in. Error messages should name `rho` commands, not `sbx` ones, once these exist.
 
-Changing a project's mounts needs a reset in each workspace. `rho project edit` says so when it applies.
+Deleting a sandbox deletes its sessions and anything installed in it. `reset`, `remove` and `prune` say so before asking.
 
 ## Library
 

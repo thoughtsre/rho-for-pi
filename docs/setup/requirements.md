@@ -78,5 +78,6 @@ None of these are needed for the CLI. Don't install them or choose versions unti
 Check these again before relying on them, because Pi and `sbx` release often.
 
 - **Pi:** the npm package is `@earendil-works/pi-coding-agent`. Version 1.12.0 needs Node 22.19 or later, which matters inside the sandbox.
-- **Pi image:** Docker publishes `sbx/pi`. Pi's own docs still show an older name, `sbx/pi-kit`.
+- **Pi image:** rho pins Docker's `sbx/pi` image to an exact version and digest in `src/core/sbx.ts`. Run the end-to-end flow again after changing it. Existing sandboxes keep their old image until they are recreated.
+- **Older image name:** Pi's own docs still show `sbx/pi-kit`.
 - **Kits:** `sbx` 0.57.0 deprecated kit formats 1 and 2. If rho needs its own kit, use version 3.

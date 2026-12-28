@@ -2,13 +2,13 @@
 
 ## Project overview
 
-rho launches the Pi coding agent in a Docker sandbox with per-project skills, extensions, settings and mounts. It is a launcher, not a GUI for Pi. Once a session starts, the user works in Pi's normal terminal interface.
+rho launches the Pi coding agent in a Docker sandbox with per-project skills, extensions and settings. The sandbox can see one folder on the host and nothing else. rho is a launcher, not a GUI for Pi. Once a session starts, the user works in Pi's normal terminal interface.
 
 ## Status
 
-The code is a scaffold: only `rho --help` and `rho --version` work. The [launch test](docs/setup/launch-test.md) passed on 28 December 2026, so `sbx` is confirmed as the sandbox.
+`rho` launches Pi in a sandbox with only the current workspace mounted. It reads the model from `~/.config/rho/models.json`, which the user creates. `rho -- <pi options>` passes options to Pi, such as `--continue`.
 
-The next step is one thin path end to end: one skill, one profile, one project, launch, delete the sandbox, resume.
+Nothing else is built yet: no library, profiles, projects or other commands.
 
 ## Documentation structure
 
@@ -19,13 +19,14 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [key-concepts.md](docs/architecture/key-concepts.md) — vocabulary
   - [tech-stack.md](docs/architecture/tech-stack.md) — technology choices
 - `docs/specs/` — formats and interfaces
-  - [file-formats.md](docs/specs/file-formats.md) — `config.json`, profiles, `project.json` and `models.json`
+  - [file-formats.md](docs/specs/file-formats.md) — `models.json`, profiles and `project.json`
   - [cli.md](docs/specs/cli.md) — commands
 - `docs/decisions/` — ADRs
   - [001](docs/decisions/001-project-copies-are-forks.md) — [Accepted] project copies never sync with their templates
   - [002](docs/decisions/002-typescript-cli-before-tauri.md) — [Accepted] TypeScript CLI first, Tauri app later
   - [003](docs/decisions/003-sbx-as-the-sandbox.md) — [Accepted] Pi runs in Docker's `sbx`
   - [004](docs/decisions/004-project-per-repo-sandbox-per-worktree.md) — [Accepted] one project per repo, one sandbox per worktree
+  - [005](docs/decisions/005-mount-only-the-workspace.md) — [Accepted] mount only the workspace, and copy in everything else
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [launch-test.md](docs/setup/launch-test.md) — manual test of Pi in `sbx`
@@ -43,7 +44,7 @@ Add other folders only when there is real content for them.
 
 - **Library:** skill and extension templates.
 - **Profile:** a template that picks library items and settings for a kind of work.
-- **Project:** a forked copy of a profile applied to one repo or plain folder, plus its mounts and past sessions.
+- **Project:** a forked copy of a profile applied to one repo or plain folder, plus its past sessions.
 - **Workspace:** the folder a session works in. It is the repo, one of its worktrees, or a plain folder.
 - **Session:** one Pi run in a sandbox, new or resumed.
 
@@ -64,9 +65,9 @@ These are settled. Don't change them without asking.
 
 Treat everything inside the sandbox as untrusted, including skill files that Pi can edit. The reasons are in the [system overview](docs/architecture/system-overview.md#trust-boundary).
 
-- Never mount the home folder, `~/.config`, `~/.ssh`, `~/.pi/agent` or all of `~/.config/rho`. From rho's storage, mount only the current project's `agent/` and `sessions/`.
-- Never mount a `.git` folder from rho's own storage. The user's repo is different: a linked worktree needs its main `.git` mounted.
-- Before starting a session, create placeholders in the sandbox for the repo's other worktrees. Otherwise `git worktree prune` there disconnects them on the host.
+- Mount the workspace and no other host folder. Copy anything else into the sandbox with `sbx cp`.
+- Refuse a workspace that contains, or is inside, `~/.ssh`, `~/.pi` or `~/.config/rho`. This rules out the home folder too.
+- Never copy files out of the sandbox to the host without treating them as untrusted.
 - Never execute library or project-copy content on the host, including install scripts. Install packages inside the sandbox.
 - Don't follow symlinks when copying or committing files that the sandbox could have changed.
 - For model access, add a rule for only the model server's host and port, and only for that sandbox. Never widen the machine-wide `sbx` policy.
@@ -79,10 +80,11 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - For a server on the host's `localhost`, Pi must use `host.docker.internal`, but the `sbx` network rule must name `localhost:<port>`.
 - Deleting a sandbox also deletes its network rules. Restore them when recreating it.
 - Create sandboxes with `--skills=off`, so that `sbx`'s shared skills don't mix with rho's.
-- Pi loads a repo's `.pi/` files only after project trust is granted. Set `defaultProjectTrust` to `always` in the project's `agent/settings.json`, because our agent folder bypasses the image's own setting.
-- Pin Pi packages to exact versions.
+- Pi loads a repo's `.pi/` files only after project trust is granted. Docker's image grants it in `~/.pi/agent/settings.json` inside the sandbox, so don't replace that file or that folder.
+- Always pass `--model` to Pi. The image sets a placeholder Anthropic key, which can make hosted models look available.
+- Pin Pi packages to exact versions, and the Pi image to a digest. Never use `latest`.
 - Pi extensions run on Linux inside the sandbox, so Mac-only extensions may not work.
-- Test that a session resumes after its sandbox is deleted.
+- Deleting a sandbox deletes its sessions.
 
 ## Build and test
 
@@ -115,7 +117,9 @@ Out of scope: hosted model providers, the Tauri UI, risk scanning, importing arb
 Ask before building anything that depends on one of these. Remove an item once it is designed.
 
 - **Tighter network access:** the machine-wide `sbx` policy lets sandboxes reach more than the model server. The first version accepts this. How to restrict it is undecided.
-- **Copying files into the sandbox:** mounts are enough so far. Which files rho should copy in instead, such as the image's own Pi guidance, is undecided.
+- **Keeping sessions:** whether rho should copy sessions to the host, so that they outlast the sandbox.
+- **Git in linked worktrees:** Git doesn't work there, because the main `.git` isn't mounted. If it is ever mounted, `git worktree prune` can disconnect other worktrees. See ADR-004.
+- **Returning skill edits:** whether changes Pi makes to a copied skill should reach the project's fork.
 - **Moving the model server:** an existing sandbox keeps its old network rule. How rho replaces it is undecided.
 - **Packs:** whether to group a workflow with its extension, scripts, prompts and config.
 - **Shared repo folders:** how to handle packages such as `node_modules` in a repo used by both macOS and the Linux sandbox.

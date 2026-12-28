@@ -1,8 +1,9 @@
 # ADR-004: One project per repo, one sandbox per worktree
 
-**Status**: Accepted
+**Status**: Accepted. Mounting the main `.git` and the shared `agent/` folder is superseded by [ADR-005](005-mount-only-the-workspace.md).
 **Status history**:
 - 2026-12-28 — Accepted
+- 2026-12-28 — Partly superseded by ADR-005
 
 **Implementation**: none yet
 

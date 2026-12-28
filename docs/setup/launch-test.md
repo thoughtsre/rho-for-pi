@@ -2,6 +2,8 @@
 
 This passed on 28 December 2026 with `sbx` 0.57.0 and Pi 1.12.0. The results are in [ADR-003](../decisions/003-sbx-as-the-sandbox.md). Run it again after a major `sbx` or Pi update.
 
+This records how `sbx` was tested, not how rho works now. The test mounted Pi's `agent/` and `sessions/` folders, but rho mounts only the workspace. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
+
 The case where the model server listens on this Mac's `localhost` has not been tested.
 
 ## Before you start
