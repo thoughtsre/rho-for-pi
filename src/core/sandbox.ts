@@ -1,7 +1,19 @@
+import type { PiSetup } from "./settings.ts";
+
 export interface SandboxInfo {
   name: string;
   /** Host folders mounted in the sandbox. */
   mounts: string[];
+}
+
+/** Pi's agent folder in a sandbox. */
+export const PI_FOLDER = "/home/agent/.pi/agent";
+
+export interface Copy {
+  /** A file or folder on the host. */
+  from: string;
+  /** Where it goes in the sandbox. */
+  to: string;
 }
 
 /** Everything rho needs from a sandbox tool. Tests use a fake. */
@@ -9,8 +21,10 @@ export interface Sandboxes {
   list(): Promise<SandboxInfo[]>;
   /** Create a sandbox that can see `folder` and no other host folder. */
   create(name: string, folder: string): Promise<void>;
-  /** Copy a host file or folder in, replacing what is there, for Pi to use. */
-  replace(name: string, hostPath: string, sandboxPath: string): Promise<void>;
+  /** Copy host files and folders in, replacing what is there, for Pi to use. */
+  replace(name: string, copies: Copy[]): Promise<void>;
+  /** Merge into Pi's settings.json, undoing what the last merge set. */
+  mergeSettings(name: string, wanted: PiSetup): Promise<void>;
   /** Allow one `host:port` for this sandbox only. */
   allowNetwork(name: string, host: string): Promise<void>;
   /** Run Pi attached to the current terminal. Resolves to its exit code. */

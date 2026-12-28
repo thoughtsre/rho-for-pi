@@ -1,12 +1,7 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import {
-  assertNoDependencies,
-  createProject,
-  findProject,
-  listProjects,
-} from "./project.ts";
+import { createProject, findProject, listProjects } from "./project.ts";
 import { git, tempHome } from "./test-helpers.ts";
 import { findWorkspace } from "./workspace.ts";
 
@@ -126,27 +121,36 @@ test.each([
     '{"schemaVersion":1,"id":"a","folder":"x"}',
     "absolute",
   ],
+  [
+    "an unpinned package",
+    '{"schemaVersion":1,"id":"a","folder":"/x","packages":["npm:ms"]}',
+    "exact version",
+  ],
+  [
+    "a setting that rho controls",
+    '{"schemaVersion":1,"id":"a","folder":"/x","settings":{"packages":[]}}',
+    "can't include packages",
+  ],
 ])("refuses a project.json with %s", async (_name, text, message) => {
   mkdirSync(join(projects, "a"), { recursive: true });
   writeFileSync(join(projects, "a", "project.json"), text);
   await expect(listProjects(projects)).rejects.toThrow(message);
 });
 
-test("refuses only extensions that need npm packages", async () => {
-  const extensions = folder("extensions");
-  writeFileSync(join(extensions, "single.ts"), "");
-  folder("extensions", "fine");
+test("reads a project.json from before profiles", async () => {
+  mkdirSync(join(projects, "a"), { recursive: true });
   writeFileSync(
-    join(extensions, "fine", "package.json"),
-    JSON.stringify({ dependencies: {}, peerDependencies: { typebox: "*" } }),
+    join(projects, "a", "project.json"),
+    '{"schemaVersion":1,"id":"a","folder":"/nowhere"}',
   );
-  await assertNoDependencies(extensions);
-  folder("extensions", "needy");
-  writeFileSync(
-    join(extensions, "needy", "package.json"),
-    JSON.stringify({ dependencies: { ms: "2.1.3" } }),
-  );
-  await expect(assertNoDependencies(extensions)).rejects.toThrow(
-    'Extension "needy" needs npm packages (ms)',
-  );
+  expect(await listProjects(projects)).toEqual([
+    {
+      id: "a",
+      folder: "/nowhere",
+      folderExists: false,
+      dir: join(projects, "a"),
+      packages: [],
+      settings: {},
+    },
+  ]);
 });

@@ -1,6 +1,6 @@
 # System overview
 
-This describes the intended design. Projects and launching Pi are built. The library and profiles are not.
+This describes the intended design. The library, profiles, projects and launching Pi are built. The desktop app is not.
 
 ## Components
 
@@ -31,21 +31,21 @@ rho is one npm package with two source folders:
 ```txt
 ~/.config/rho/
 ├── models.json               # the model servers, in Pi's own format
-└── projects/<id>/
+├── library/                  # one Git repo
+│   ├── use-cases/<name>/
+│   │   ├── use-case.json     # packages, and which resources are repo-level
+│   │   ├── skills/  extensions/  prompts/
+│   │   └── agents/  workflows/  bin/
+│   └── profiles/<name>.json
+└── projects/<id>/            # one Git repo per project
     ├── project.json
-    ├── skills/               # copied into the sandbox at launch
-    └── extensions/           # copied into the sandbox at launch
+    ├── skills/  extensions/  prompts/
+    └── agents/  workflows/  bin/
 ```
 
-The library is proposed. Each project folder will also become a Git repo.
+A project's six resource folders are copied into the sandbox at launch. They have the same names in Pi's own folder, `~/.pi/agent`.
 
-```txt
-~/.config/rho/
-└── library/                  # one Git repo
-    ├── skills/<name>/SKILL.md
-    ├── extensions/<name>/
-    └── profiles/<name>.json
-```
+rho commits to these Git repos itself, before and after each change it makes. Edits made by hand get their own commit. Hooks, signing and the user's Git settings are off, and `auth.json` is ignored.
 
 The JSON files are defined in [file formats](../specs/file-formats.md).
 
@@ -56,11 +56,18 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
 4. Read `models.json`, and stop if no model is set up. Stop too if an extension needs npm packages.
 5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.
-6. Replace `models.json`, `skills/` and `extensions/` in the sandbox, and make Pi's user their owner.
-7. Allow each model server's address.
-8. Run Pi attached to the current terminal, using the first model in the file.
+6. Replace `models.json` and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
+7. Merge the project's packages and settings into Pi's `settings.json`.
+8. Allow each model server's address.
+9. Run Pi attached to the current terminal, using the first model in the file. Pi first installs any package that is missing or has another version.
 
-Steps 6 and 7 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
+Steps 6 to 8 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
+
+### Merging settings
+
+Step 7 runs a small Node script inside the sandbox, because the host never reads the sandbox's files. The script keeps the image's own settings, including project trust.
+
+It records what it set in `rho-state.json`, next to `settings.json`. At the next launch it takes back whatever the project no longer has: settings, packages and scripts. It leaves a setting that was changed inside the sandbox, unless the project still sets it.
 
 Only the workspace is mounted. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
 
@@ -80,6 +87,7 @@ The second row was tested with an HTTPS address served through Tailscale from an
 The sandbox protects only what isn't shared with it. The rules that follow from this are in [AGENTS.md](../../AGENTS.md#safety-rules). The reasons are:
 
 - **The workspace is writable by Pi.** Treat its contents as untrusted when rho reads or copies them.
+- **The workspace's `.pi/` is writable by Pi too.** `rho init` refuses to write there through a symlink, which could lead anywhere on the host.
 - **Copies go one way.** Pi can change its copies in the sandbox, but not the originals on the host.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.

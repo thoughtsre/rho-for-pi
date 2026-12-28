@@ -1,7 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
 
 /** A temporary home folder with a model set up. */
@@ -19,9 +25,17 @@ export function tempHome(): string {
   return home;
 }
 
-export function git(cwd: string, ...args: string[]): void {
+/** Write a file, creating its folder. */
+export function write(root: string, path: string, text = ""): void {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+
+export function git(cwd: string, ...args: string[]): string {
   const user = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-  execFileSync("git", ["-C", cwd, ...user, ...args]);
+  return execFileSync("git", ["-C", cwd, ...user, ...args], {
+    encoding: "utf8",
+  });
 }
 
 /** Records each call instead of running `sbx`. */
@@ -34,8 +48,13 @@ export function fakeSandboxes() {
       calls.push(`create ${folder}`);
       existing.push({ name, mounts: [folder] });
     },
-    replace: async (_name, from, to) => {
-      calls.push(`replace ${to} with ${from}`);
+    replace: async (_name, copies) => {
+      for (const { from, to } of copies) {
+        calls.push(`replace ${to} with ${from}`);
+      }
+    },
+    mergeSettings: async (_name, wanted) => {
+      calls.push(`merge ${JSON.stringify(wanted)}`);
     },
     allowNetwork: async (_name, host) => {
       calls.push(`allow ${host}`);
@@ -46,4 +65,33 @@ export function fakeSandboxes() {
     },
   };
   return { sandboxes, existing, calls };
+}
+
+/** A use-case folder in `home`, laid out for several coding agents. */
+export function writeUseCase(home: string): void {
+  const files = {
+    "common/skills/commit/SKILL.md": "commit",
+    "common/rules/style.md": "",
+    "claudecode/skills/other/SKILL.md": "",
+    "pi/.gitkeep": "",
+    "pi/skills/init-workflows/SKILL.md": "init",
+    "pi/skills/init-workflows/references/a.md": "a",
+    "pi/prompts/sprint.md": "sprint",
+    "pi/agents/triage.md": "triage",
+    "pi/agents/notes.txt": "",
+    "pi/workflows/sprint.js": "sprint",
+    "pi/bin/test-slot": "#!/bin/sh",
+    "pi/project-profile.example.json": "{}",
+    "pi/extensions.json": '{"packages":["npm:@tintinweb/pi-subagents@0.27.0"]}',
+    "repo-level.json": JSON.stringify({
+      repo_level: {
+        claudecode: ["skills/commit"],
+        pi: ["skills/init-workflows", "agents/triage.md"],
+      },
+    }),
+  };
+  for (const [path, text] of Object.entries(files)) {
+    write(join(home, "coding"), path, text);
+  }
+  chmodSync(join(home, "coding", "pi", "bin", "test-slot"), 0o755);
 }

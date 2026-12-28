@@ -1,15 +1,29 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
+import type { InitOptions } from "../core/init.ts";
 import type { Project } from "../core/project.ts";
+import { addProfileCommand } from "./profile-command.ts";
+import { addResourceCommand } from "./resource-command.ts";
+import { confirmer, initQuestions, type Ui } from "./ui.ts";
+
+export type InitChoices = Pick<
+  InitOptions,
+  "profile" | "mode" | "ask" | "confirm"
+>;
 
 export interface Actions {
-  init: () => Promise<void>;
+  init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
   launch: (piArgs: string[], projectId?: string) => Promise<void>;
   /** Resolves to undefined if the user cancels. */
   chooseProject: (projects: Project[]) => Promise<Project | undefined>;
   listProjects: () => Promise<Project[]>;
-  print: (line: string) => void;
+}
+
+export interface Context {
+  libraryDir: string;
+  cwd: string;
+  ui: Ui;
 }
 
 /** Everything after `--` is for Pi. */
@@ -23,6 +37,7 @@ export function createProgram(
   version: string,
   piArgs: string[],
   actions: Actions,
+  { libraryDir, cwd, ui }: Context,
 ): Command {
   const program = new Command("rho")
     .description(
@@ -37,8 +52,35 @@ export function createProgram(
 
   program
     .command("init")
-    .description("make the current repo or folder a project")
-    .action(() => actions.init());
+    .description(
+      "make the current repo or folder a project, or apply a profile to it",
+    )
+    .option("--profile <name>", "the profile to apply")
+    .addOption(
+      new Option(
+        "--update",
+        "for an existing project: add the profile, and keep the rest",
+      ).conflicts("reset"),
+    )
+    .option(
+      "--reset",
+      "for an existing project: replace everything with the profile",
+    )
+    .option("-y, --yes", "overwrite and remove without asking")
+    .action(
+      (options: {
+        profile?: string;
+        update?: true;
+        reset?: true;
+        yes?: true;
+      }) =>
+        actions.init({
+          profile: options.profile,
+          mode: options.update ? "update" : options.reset && "reset",
+          ask: initQuestions(ui),
+          confirm: confirmer(ui, options.yes),
+        }),
+    );
 
   program
     .command("launch")
@@ -84,20 +126,20 @@ export function createProgram(
           folder,
           folderExists,
         }));
-        actions.print(JSON.stringify(data, null, 2));
+        ui.print(JSON.stringify(data, null, 2));
         return;
       }
       if (projects.length === 0) {
-        actions.print(
-          'No projects yet. Run "rho init" in a folder to add one.',
-        );
+        ui.print('No projects yet. Run "rho init" in a folder to add one.');
       }
       const width = Math.max(...projects.map(({ id }) => id.length));
       for (const { id, folder, folderExists } of projects) {
         const note = folderExists ? "" : "  (folder not found)";
-        actions.print(`${id.padEnd(width)}  ${folder}${note}`);
+        ui.print(`${id.padEnd(width)}  ${folder}${note}`);
       }
     });
 
+  addResourceCommand(program, libraryDir, cwd, ui);
+  addProfileCommand(program, libraryDir, ui);
   return program;
 }

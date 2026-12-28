@@ -1,0 +1,120 @@
+import { UserError } from "./errors.ts";
+import { isObject, type JsonObject } from "./json.ts";
+
+/** Pi settings that rho controls in another way, and why they can't be set. */
+const REFUSED: Record<string, string> = {
+  packages: 'List packages under "packages", next to "settings".',
+  defaultProjectTrust: "The sandbox image sets it.",
+};
+
+/** Parse the Pi settings in a profile or project. */
+export function parseSettings(value: unknown): JsonObject {
+  if (value === undefined) return {};
+  if (!isObject(value)) throw new UserError("settings must be an object");
+  for (const [name, reason] of Object.entries(REFUSED)) {
+    if (Object.hasOwn(value, name)) {
+      throw new UserError(`settings can't include ${name}. ${reason}`);
+    }
+  }
+  return value;
+}
+
+/** What a project adds to Pi's own setup in the sandbox. */
+export interface PiSetup {
+  settings: JsonObject;
+  /** Package sources. Pi installs any that are missing when it starts. */
+  packages: string[];
+  /** Files that rho copied to folders it shares with Pi, such as `bin/x`. */
+  files: string[];
+}
+
+/** What the last merge did, so that the next one can undo it. */
+interface MergeState {
+  settings: Record<string, { value: unknown; was?: unknown }>;
+  packages: string[];
+  files: string[];
+}
+
+/**
+ * Merge a project's setup into the Pi folder. This runs inside the sandbox as
+ * text, so it can't use anything from outside the function.
+ */
+function merge(
+  fs: typeof import("node:fs"),
+  folder: string,
+  wantedText: string,
+): void {
+  const stateFile = "rho-state.json";
+  const read = (name: string) => {
+    if (!fs.existsSync(`${folder}/${name}`)) return undefined;
+    try {
+      return JSON.parse(fs.readFileSync(`${folder}/${name}`, "utf8"));
+    } catch (error) {
+      throw new Error(`${folder}/${name}: ${(error as Error).message}`);
+    }
+  };
+  const write = (name: string, data: unknown) => {
+    const file = `${folder}/${name}`;
+    fs.writeFileSync(`${file}.rho-tmp`, `${JSON.stringify(data, null, 2)}\n`);
+    fs.renameSync(`${file}.rho-tmp`, file);
+  };
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a) === JSON.stringify(b);
+
+  const wanted: PiSetup = JSON.parse(wantedText);
+  const last: MergeState = read(stateFile) ?? {
+    settings: {},
+    packages: [],
+    files: [],
+  };
+  const next: MergeState = {
+    settings: {},
+    packages: wanted.packages,
+    files: wanted.files,
+  };
+  const settings: Record<string, unknown> = read("settings.json") ?? {};
+  const before = JSON.stringify(settings);
+
+  for (const [key, { value, was }] of Object.entries(last.settings)) {
+    // Leave a value that was changed inside the sandbox since then.
+    if (Object.hasOwn(wanted.settings, key) || !same(settings[key], value)) {
+      continue;
+    }
+    if (was === undefined) delete settings[key];
+    else settings[key] = was;
+  }
+  for (const [key, value] of Object.entries(wanted.settings)) {
+    const earlier = Object.hasOwn(last.settings, key)
+      ? last.settings[key]
+      : { was: settings[key] };
+    next.settings[key] = { value, was: earlier?.was };
+    settings[key] = value;
+  }
+
+  const sourceOf = (entry: string | { source: string }) =>
+    typeof entry === "string" ? entry : entry.source;
+  const nameOf = (source: string) => source.replace(/^(npm:@?[^@]+)@.*$/, "$1");
+  const names = wanted.packages.map(nameOf);
+  const current = (settings.packages ?? []) as (string | { source: string })[];
+  const kept = current.filter((entry) => {
+    const source = sourceOf(entry);
+    if (wanted.packages.includes(source)) return true;
+    return !last.packages.includes(source) && !names.includes(nameOf(source));
+  });
+  const missing = wanted.packages.filter(
+    (source) => !kept.some((entry) => sourceOf(entry) === source),
+  );
+  const packages = [...kept, ...missing];
+  if (packages.length > 0) settings.packages = packages;
+  else delete settings.packages;
+
+  for (const file of last.files) {
+    if (wanted.files.includes(file)) continue;
+    fs.rmSync(`${folder}/${file}`, { recursive: true, force: true });
+  }
+  if (JSON.stringify(settings) !== before) write("settings.json", settings);
+  write(stateFile, next);
+}
+
+/** Run it with `node -e`, followed by Pi's folder and a PiSetup as JSON. */
+export const MERGE_SCRIPT = `(${merge})(require("node:fs"), ...process.argv.slice(1));`;

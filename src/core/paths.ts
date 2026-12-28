@@ -3,6 +3,7 @@ import { join } from "node:path";
 export interface StoragePaths {
   root: string;
   modelsFile: string;
+  libraryDir: string;
   projectsDir: string;
 }
 
@@ -12,6 +13,7 @@ export function storagePaths(home: string): StoragePaths {
   return {
     root,
     modelsFile: join(root, "models.json"),
+    libraryDir: join(root, "library"),
     projectsDir: join(root, "projects"),
   };
 }

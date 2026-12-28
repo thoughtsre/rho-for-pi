@@ -1,6 +1,6 @@
 # File formats
 
-Storing data as JSON is settled. `models.json` and `project.json` are in use. Profiles are proposed. rho's own formats carry a `schemaVersion` and are validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
+Storing data as JSON is settled. All of the files below are in use. rho's own formats carry a `schemaVersion` and are validated when read. File locations are in the [system overview](../architecture/system-overview.md#storage-on-the-host).
 
 ## Models: `models.json`
 
@@ -25,27 +25,65 @@ This is Pi's own format. The user creates it, and rho copies it into each sandbo
 - `contextWindow` must match what the server really loads. Pi assumes 128,000 tokens when it is missing, and then compacts too late.
 - Pi also accepts a `compat` object for servers that differ from OpenAI's behaviour.
 
+## Use-case: `library/use-cases/<name>/use-case.json`
+
+`rho resource add` writes this file. It holds what the resource folders next to it can't show.
+
+```json
+{
+  "schemaVersion": 1,
+  "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
+  "repoLevel": ["skills/init-workflows"]
+}
+```
+
+- `packages` lists published Pi packages.
+- `repoLevel` lists resources that a profile makes repo-level when it first picks them.
+
+### Importing a use-case folder
+
+`rho resource add <folder>` reads these parts of the folder, and lists what it skipped:
+
+| Part | Used for |
+| --- | --- |
+| `skills/`, `extensions/`, `prompts/`, `agents/`, `workflows/` and `bin/` | Resources. They can be directly in the folder, or in its `common/` or `pi/` folder. |
+| `packages` in `pi/extensions.json` | Packages |
+| `repo_level.common` and `repo_level.pi` in `repo-level.json` | Which resources of that folder are repo-level |
+
+- `.git`, `node_modules` and `.DS_Store` are never copied.
+- rho refuses symlinks, and one name in both `common/` and `pi/`.
+- An extension whose `package.json` lists `dependencies` is skipped, because rho can't install them.
+
 ## Profile: `library/profiles/<name>.json`
+
+`rho profile create` writes this file. The user can edit it by hand to change scopes and settings.
 
 ```json
 {
   "schemaVersion": 1,
   "name": "coding",
-  "skills": [
-    { "name": "commit", "scope": "user" },
-    { "name": "init-workflows", "scope": "repo" }
+  "resources": [
+    { "resource": "coding/skills/commit", "scope": "user" },
+    { "resource": "coding/skills/init-workflows", "scope": "repo" }
   ],
-  "extensions": [{ "name": "my-extension", "scope": "user" }],
   "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
-  "settings": { "defaultThinkingLevel": "medium" },
-  "network": { "allow": ["registry.npmjs.org"] }
+  "settings": { "defaultThinkingLevel": "high" }
 }
 ```
 
+- `resource` is the resource's path in the library.
 - `scope` is `user` or `repo`. See [key concepts](../architecture/key-concepts.md#scope).
-- `packages` lists published Pi packages, always pinned to an exact version.
-- `settings` is merged into Pi's own `settings.json`.
-- `network.allow` lists hosts to allow for the sandbox, in addition to the model server. The machine-wide `sbx` policy may already allow others.
+- `packages` lists published Pi packages. They don't have to be in the library.
+- `settings` is merged into Pi's own `settings.json`. Each top-level setting replaces Pi's value as a whole.
+- `defaultModel` has no effect in `settings`, because rho always names the model when it starts Pi.
+
+rho refuses a profile with any of these:
+
+- A resource that isn't in the library, when the profile is applied.
+- Two resources with the same type and name.
+- A package without an exact version, or from anywhere but npm.
+- `packages` or `defaultProjectTrust` inside `settings`.
+- A field that isn't listed here.
 
 ## Project: `projects/<id>/project.json`
 
@@ -53,7 +91,10 @@ This is Pi's own format. The user creates it, and rho copies it into each sandbo
 {
   "schemaVersion": 1,
   "id": "my-app-7f3c2a",
-  "folder": "/Users/me/code/my-app"
+  "folder": "/Users/me/code/my-app",
+  "profile": "coding",
+  "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
+  "settings": { "defaultThinkingLevel": "high" }
 }
 ```
 
@@ -63,16 +104,15 @@ This is Pi's own format. The user creates it, and rho copies it into each sandbo
 - Worktrees and sandboxes are not listed here. rho gets worktrees from Git, and builds each sandbox name from the project ID and the workspace path.
 - Past sessions are not listed here. They live in the sandbox.
 
-Two fields are proposed, for when profiles are built. `createdFromProfile` is a label that nothing reads to sync. `network.allow` works as it does in a profile.
+The last three fields are optional:
 
-### Skills and extensions
+- `profile` names the profile that was applied last. Nothing syncs with it.
+- `packages` and `settings` work as they do in a profile, with the same rules.
 
-These sit next to `project.json`, and are filled by hand for now:
+### Resource folders
 
-- `skills/<name>/SKILL.md`
-- `extensions/<name>/index.ts`
-
-rho copies both folders into the sandbox at every launch.
+`skills/`, `extensions/`, `prompts/`, `agents/`, `workflows/` and `bin/` sit next to `project.json`. A profile fills them, and the user can add to them by hand. rho copies them into the sandbox at every launch.
 
 - Copy items in, rather than linking to them. A symlink to another host folder won't work in the sandbox.
-- rho refuses an extension whose `package.json` lists `dependencies`, because it can't install npm packages yet.
+- rho refuses to launch with an extension whose `package.json` lists `dependencies`, because it can't install them.
+- Don't put a Git repo inside these folders. rho can't keep a history of its files, so it refuses to apply a profile.

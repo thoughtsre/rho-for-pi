@@ -1,19 +1,18 @@
-import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { UserError } from "./errors.ts";
+import { listFolder } from "./files.ts";
 import { readModelConfig } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import {
-  assertNoDependencies,
+  createResourceFolders,
   findProject,
   listProjects,
   type Project,
 } from "./project.ts";
-import type { Sandboxes } from "./sandbox.ts";
+import { assertNoDependencies, RESOURCE_TYPES } from "./resources.ts";
+import { type Copy, PI_FOLDER, type Sandboxes } from "./sandbox.ts";
 import { assertSafeToMount, findWorkspace, gitCommonDir } from "./workspace.ts";
-
-const PI_FOLDER = "/home/agent/.pi/agent";
 
 export interface LaunchOptions {
   cwd: string;
@@ -35,10 +34,10 @@ export async function launch(options: LaunchOptions): Promise<number> {
     : await targetForFolder(projectsDir, options.cwd);
   await assertSafeToMount(folder, options.home);
   const models = await readModelConfig(modelsFile);
-  const { skillsDir, extensionsDir } = project;
-  await mkdir(skillsDir, { recursive: true });
-  await mkdir(extensionsDir, { recursive: true });
-  await assertNoDependencies(extensionsDir);
+  const extensions = join(project.dir, "extensions");
+  for (const extension of await listFolder(extensions)) {
+    await assertNoDependencies(join(extensions, extension));
+  }
 
   const name = await ensureSandbox(sandboxes, project, folder, notify);
   if (linkedWorktree) {
@@ -46,9 +45,16 @@ export async function launch(options: LaunchOptions): Promise<number> {
   }
 
   // These steps are safe to repeat, so a half-finished setup repairs itself.
-  await sandboxes.replace(name, modelsFile, `${PI_FOLDER}/models.json`);
-  await sandboxes.replace(name, skillsDir, `${PI_FOLDER}/skills`);
-  await sandboxes.replace(name, extensionsDir, `${PI_FOLDER}/extensions`);
+  const { copies, shared } = await resourceCopies(project.dir);
+  await sandboxes.replace(name, [
+    { from: modelsFile, to: `${PI_FOLDER}/models.json` },
+    ...copies,
+  ]);
+  await sandboxes.mergeSettings(name, {
+    settings: project.settings,
+    packages: project.packages.map(({ source }) => source),
+    files: shared,
+  });
   for (const host of models.hosts) await sandboxes.allowNetwork(name, host);
 
   // The image makes Anthropic look available, so always name the model.
@@ -57,6 +63,30 @@ export async function launch(options: LaunchOptions): Promise<number> {
     models.defaultModel,
     ...options.piArgs,
   ]);
+}
+
+/** What to copy from a project's folder to Pi's folder in the sandbox. */
+async function resourceCopies(
+  dir: string,
+): Promise<{ copies: Copy[]; shared: string[] }> {
+  await createResourceFolders(dir);
+  const copies: Copy[] = [];
+  const shared: string[] = [];
+  for (const { folder, sharedWithPi } of RESOURCE_TYPES) {
+    const from = join(dir, folder);
+    if (!sharedWithPi) {
+      copies.push({ from, to: `${PI_FOLDER}/${folder}` });
+      continue;
+    }
+    for (const name of await listFolder(from)) {
+      copies.push({
+        from: join(from, name),
+        to: `${PI_FOLDER}/${folder}/${name}`,
+      });
+      shared.push(`${folder}/${name}`);
+    }
+  }
+  return { copies, shared };
 }
 
 interface Target {

@@ -1,10 +1,11 @@
 # ADR-001: Project copies are forks
 
-**Status**: Accepted
+**Status**: Accepted. The rule that a profile never reaches an existing project is superseded by [ADR-007](007-reapply-a-profile-on-request.md).
 **Status history**:
 - 2026-12-28 — Accepted (recorded from the project brief)
+- 2026-12-28 — Partly superseded by ADR-007
 
-**Implementation**: none yet
+**Implementation**: `rho init`
 
 ## Context
 

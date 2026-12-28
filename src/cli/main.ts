@@ -8,7 +8,8 @@ import { storagePaths } from "../core/paths.ts";
 import { listProjects } from "../core/project.ts";
 import { sbx } from "../core/sbx.ts";
 import { chooseProject } from "./choose.ts";
-import { createProgram, splitArgs } from "./program.ts";
+import { type Actions, createProgram, splitArgs } from "./program.ts";
+import type { Ui } from "./ui.ts";
 
 const packageFile = new URL("../../package.json", import.meta.url);
 const { version } = JSON.parse(readFileSync(packageFile, "utf8")) as {
@@ -16,29 +17,39 @@ const { version } = JSON.parse(readFileSync(packageFile, "utf8")) as {
 };
 
 const args = splitArgs(process.argv.slice(2));
-const context = {
-  cwd: process.cwd(),
-  home: homedir(),
-  sandboxes: sbx,
-  notify: (message: string) => console.error(message),
+const home = homedir();
+const cwd = process.cwd();
+const { libraryDir, projectsDir } = storagePaths(home);
+const ui: Ui = {
+  print: (line) => console.log(line),
+  notify: (line) => console.error(line),
+  // Questions go to stderr, so that they don't mix with results.
+  terminal: process.stdin.isTTY
+    ? { input: process.stdin, output: process.stderr }
+    : undefined,
 };
-const program = createProgram(version, args.pi, {
-  async init() {
-    await init(context);
+const context = { cwd, home, sandboxes: sbx, notify: ui.notify };
+const actions: Actions = {
+  async init(choices) {
+    await init({ ...context, ...choices });
   },
   async launch(piArgs, projectId) {
     process.exitCode = await launch({ ...context, piArgs, projectId });
   },
   async chooseProject(projects) {
-    if (!process.stdin.isTTY) {
+    if (!ui.terminal) {
       throw new UserError(
         "--interactive needs a terminal. Give a project ID instead.",
       );
     }
-    return chooseProject(projects, process.stdin, process.stderr);
+    return chooseProject(projects, ui.terminal);
   },
-  listProjects: () => listProjects(storagePaths(context.home).projectsDir),
-  print: (line) => console.log(line),
+  listProjects: () => listProjects(projectsDir),
+};
+const program = createProgram(version, args.pi, actions, {
+  libraryDir,
+  cwd,
+  ui,
 });
 
 try {

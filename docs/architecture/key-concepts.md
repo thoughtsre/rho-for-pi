@@ -2,11 +2,31 @@
 
 ## Library
 
-The user's collection of skill and extension templates. It starts empty. The user adds items by hand, and rho versions them with Git.
+The user's collection of resources. It starts empty. The user adds to it with `rho resource add`, and rho versions it with Git.
+
+## Resource
+
+Anything that a profile can pick. See [ADR-006](../decisions/006-library-of-resources-by-use-case.md).
+
+| Type | Folder | What it is |
+| --- | --- | --- |
+| Skill | `skills/` | A folder with a `SKILL.md` |
+| Extension | `extensions/` | The user's own `.ts` or `.js` file, or a folder with an `index.ts` or `index.js` |
+| Prompt | `prompts/` | A `.md` file that becomes a slash command |
+| Agent | `agents/` | A `.md` file for the `pi-subagents` package |
+| Workflow | `workflows/` | A `.js` file for the `pi-subagents` package |
+| Script | `bin/` | A helper that skills or workflows run |
+| Package | none | A published Pi package, as an npm name and exact version. Pi installs it in the sandbox. |
+
+A folder with a `package.json` that names its `pi.extensions` is also an extension.
+
+## Use-case
+
+A group of resources in the library for one kind of work, such as `coding`. A resource is named by its path there, such as `coding/skills/commit`.
 
 ## Profile
 
-A template for a kind of work, such as coding or research. It picks items from the library, sets the scope of each one, and adds Pi settings.
+A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings.
 
 Two examples:
 
@@ -15,9 +35,9 @@ Two examples:
 
 ## Project
 
-A profile applied to one Git repo or one plain folder. It holds its own copy of the skills, extensions and settings, plus its past sessions. In a repo, it covers every worktree. Git is encouraged but not required, so a research folder works too.
+A profile applied to one Git repo or one plain folder. It holds its own copies of the resources and settings, plus its past sessions. A project can also have no profile, and be filled by hand. In a repo, it covers every worktree. Git is encouraged but not required, so a research folder works too.
 
-The copy is a fork. After creation, nothing syncs between the project and its profile. See [ADR-001](../decisions/001-project-copies-are-forks.md).
+The copy is a fork, so nothing syncs between the project and its profile. The user can apply a profile again with `rho init`. See [ADR-001](../decisions/001-project-copies-are-forks.md) and [ADR-007](../decisions/007-reapply-a-profile-on-request.md).
 
 ## Workspace
 
@@ -29,14 +49,14 @@ One run of Pi in a sandbox, started from a project. It is new or resumed. Sessio
 
 ## Scope
 
-Where a project's copy of a skill or extension goes.
+Where a project's copy of a resource goes. Packages are always user-level.
 
 | Scope | Location | Versioned by |
 | --- | --- | --- |
 | User-level | The project's folder in rho's storage, copied into the sandbox at launch | rho |
-| Repo-level | `.pi/skills/` or `.pi/extensions/` in the repo or plain folder | The repo's own Git, or nothing in a plain folder |
+| Repo-level | The same folders inside `.pi/` in the repo or plain folder | The repo's own Git, or nothing in a plain folder |
 
-User-level items are available inside the sandbox only. They are never installed into the host's own Pi setup.
+User-level resources are available inside the sandbox only. They are never installed into the host's own Pi setup.
 
 ## Sandbox
 

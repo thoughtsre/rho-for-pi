@@ -24,7 +24,8 @@ function options(cwd: string) {
   const notify = (message: string) => messages.push(message);
   return { cwd, home, sandboxes: fake.sandboxes, notify };
 }
-const runInit = (cwd = work) => init(options(cwd));
+const runInit = (cwd = work) =>
+  init({ ...options(cwd), confirm: async () => false });
 const runLaunch = (cwd = work, piArgs: string[] = []) =>
   launch({ ...options(cwd), piArgs });
 const runLaunchById = (projectId: string) =>
@@ -38,11 +39,38 @@ test("creates the sandbox once, and copies files in at every launch", async () =
   expect(await runLaunch(work, ["--continue"])).toBe(7);
   expect(fake.calls).toEqual([
     `replace /home/agent/.pi/agent/models.json with ${home}/.config/rho/models.json`,
-    `replace /home/agent/.pi/agent/skills with ${project.skillsDir}`,
-    `replace /home/agent/.pi/agent/extensions with ${project.extensionsDir}`,
+    ...["skills", "extensions", "prompts", "agents", "workflows"].map(
+      (name) =>
+        `replace /home/agent/.pi/agent/${name} with ${project.dir}/${name}`,
+    ),
+    'merge {"settings":{},"packages":[],"files":[]}',
     "allow models.example:443",
     "pi --model local/m --continue",
   ]);
+});
+
+test("passes on packages and settings, and copies scripts one by one", async () => {
+  const { id, dir } = await runInit();
+  writeFileSync(
+    join(dir, "project.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      id,
+      folder: work,
+      packages: ["npm:ms@2.1.3"],
+      settings: { hideThinkingBlock: true },
+    }),
+  );
+  writeFileSync(join(dir, "bin", "test-slot"), "");
+  await runLaunch();
+  const bin = "/home/agent/.pi/agent/bin";
+  expect(fake.calls).toContain(
+    `replace ${bin}/test-slot with ${dir}/bin/test-slot`,
+  );
+  expect(fake.calls.some((call) => call.includes(`${bin} `))).toBe(false);
+  expect(fake.calls).toContain(
+    'merge {"settings":{"hideThinkingBlock":true},"packages":["npm:ms@2.1.3"],"files":["bin/test-slot"]}',
+  );
 });
 
 test("launching without a project creates nothing", async () => {
@@ -134,7 +162,7 @@ test("refuses a sandbox that has anything else mounted", async () => {
 });
 
 test("checks models.json and extensions before creating a sandbox", async () => {
-  const { extensionsDir } = await runInit();
+  const extensionsDir = join((await runInit()).dir, "extensions");
   fake.existing.length = 0;
   fake.calls.length = 0;
   mkdirSync(join(extensionsDir, "x"));

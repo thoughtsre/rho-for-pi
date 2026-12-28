@@ -1,13 +1,15 @@
-import {
-  mkdir,
-  readdir,
-  readFile,
-  realpath,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { UserError } from "./errors.ts";
+import { errorCode, UserError } from "./errors.ts";
+import { withHistory } from "./history.ts";
+import { isObject, type JsonObject, readJson, writeJson } from "./json.ts";
 import { projectId } from "./names.ts";
+import {
+  type PackageSource,
+  parsePackages,
+  RESOURCE_TYPES,
+} from "./resources.ts";
+import { parseSettings } from "./settings.ts";
 import { gitCommonDir, type Workspace } from "./workspace.ts";
 
 export interface Project {
@@ -16,9 +18,12 @@ export interface Project {
   folder: string;
   /** False if `folder` was moved or deleted. */
   folderExists: boolean;
-  /** rho's own copies for this project, on the host. */
-  skillsDir: string;
-  extensionsDir: string;
+  /** rho's own folder for this project on the host, with its resources. */
+  dir: string;
+  /** The profile that was applied last. A label that nothing syncs with. */
+  profile?: string | undefined;
+  packages: PackageSource[];
+  settings: JsonObject;
 }
 
 export async function createProject(
@@ -27,18 +32,38 @@ export async function createProject(
 ): Promise<Project> {
   const folder = projectFolder(workspace);
   const id = projectId(folder);
-  const project = describe(projectsDir, id, folder, true);
-  await mkdir(project.skillsDir, { recursive: true });
-  await mkdir(project.extensionsDir, { recursive: true });
-  const file = projectFile(projectsDir, id);
-  const text = JSON.stringify({ schemaVersion: 1, id, folder }, null, 2);
-  try {
-    await writeFile(file, `${text}\n`, { flag: "wx" });
-  } catch (error) {
-    if (errorCode(error) !== "EEXIST") throw error;
-    throw new UserError(`${file} already exists, but is for another folder.`);
+  const dir = join(projectsDir, id);
+  await withHistory(dir, "Create project", async () => {
+    await createResourceFolders(dir);
+    const file = join(dir, "project.json");
+    const text = JSON.stringify({ schemaVersion: 1, id, folder }, null, 2);
+    try {
+      await writeFile(file, `${text}\n`, { flag: "wx" });
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") throw error;
+      throw new UserError(`${file} already exists, but is for another folder.`);
+    }
+  });
+  return { id, folder, folderExists: true, dir, packages: [], settings: {} };
+}
+
+/** Create the folders for each resource type that a project doesn't have yet. */
+export async function createResourceFolders(dir: string): Promise<void> {
+  for (const { folder } of RESOURCE_TYPES) {
+    await mkdir(join(dir, folder), { recursive: true });
   }
-  return project;
+}
+
+/** Record what was applied to a project. Keeps the file's other fields. */
+export async function saveProject(project: Project): Promise<void> {
+  const file = join(project.dir, "project.json");
+  const data = await readJson(file);
+  await writeJson(file, {
+    ...(isObject(data) ? data : {}),
+    profile: project.profile,
+    packages: project.packages.map(({ source }) => source),
+    settings: project.settings,
+  });
 }
 
 /** Every project, in order of ID. */
@@ -86,22 +111,6 @@ export async function findProject(
   }
 }
 
-/** rho can't install npm packages yet, so such an extension would fail in Pi. */
-export async function assertNoDependencies(
-  extensionsDir: string,
-): Promise<void> {
-  for (const name of await readdir(extensionsDir)) {
-    const file = join(extensionsDir, name, "package.json");
-    const data = await readJson(file);
-    const dependencies = Object.keys(data?.dependencies ?? {});
-    if (dependencies.length > 0) {
-      throw new UserError(
-        `Extension "${name}" needs npm packages (${dependencies.join(", ")}), and rho can't install those yet. Remove it from ${extensionsDir} to continue.`,
-      );
-    }
-  }
-}
-
 function projectFolder(workspace: Workspace): string {
   const { folder, gitCommonDir, linkedWorktree } = workspace;
   if (!linkedWorktree || !gitCommonDir) return folder;
@@ -115,10 +124,10 @@ async function readProject(
   projectsDir: string,
   id: string,
 ): Promise<Project | undefined> {
-  const file = projectFile(projectsDir, id);
+  const file = join(projectsDir, id, "project.json");
   const data = await readJson(file);
   if (data === undefined) return undefined;
-  if (data?.schemaVersion !== 1) {
+  if (!isObject(data) || data.schemaVersion !== 1) {
     throw new UserError(`${file}: schemaVersion must be 1`);
   }
   if (data.id !== id) {
@@ -127,49 +136,22 @@ async function readProject(
   if (typeof data.folder !== "string" || !isAbsolute(data.folder)) {
     throw new UserError(`${file}: folder must be an absolute path`);
   }
+  if (data.profile !== undefined && typeof data.profile !== "string") {
+    throw new UserError(`${file}: profile must be a name`);
+  }
   const real = await realpath(data.folder).catch(() => undefined);
-  return describe(projectsDir, id, real ?? data.folder, real !== undefined);
-}
-
-function describe(
-  projectsDir: string,
-  id: string,
-  folder: string,
-  folderExists: boolean,
-): Project {
-  return {
-    id,
-    folder,
-    folderExists,
-    skillsDir: join(projectsDir, id, "skills"),
-    extensionsDir: join(projectsDir, id, "extensions"),
-  };
-}
-
-function projectFile(projectsDir: string, id: string): string {
-  return join(projectsDir, id, "project.json");
-}
-
-/** Resolves to undefined if there is no such file. */
-async function readJson(
-  file: string,
-): Promise<Record<string, unknown> | null | undefined> {
-  let text: string;
   try {
-    text = await readFile(file, "utf8");
+    return {
+      id,
+      folder: real ?? data.folder,
+      folderExists: real !== undefined,
+      dir: join(projectsDir, id),
+      ...(data.profile !== undefined && { profile: data.profile }),
+      packages: parsePackages(data.packages),
+      settings: parseSettings(data.settings),
+    };
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes(errorCode(error) ?? "")) {
-      return undefined;
-    }
-    throw error;
+    if (!(error instanceof UserError)) throw error;
+    throw new UserError(`${file}: ${error.message}`);
   }
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new UserError(`${file}: ${(error as Error).message}`);
-  }
-}
-
-function errorCode(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException).code;
 }

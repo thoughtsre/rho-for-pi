@@ -1,14 +1,15 @@
 import { type Command, CommanderError } from "commander";
 import { expect, test } from "vitest";
 import type { Project } from "../core/project.ts";
-import { createProgram, splitArgs } from "./program.ts";
+import { createProgram, type InitChoices, splitArgs } from "./program.ts";
 
 const project = (id: string, folderExists: boolean): Project => ({
   id,
   folder: `/code/${id}`,
   folderExists,
-  skillsDir: "",
-  extensionsDir: "",
+  dir: "",
+  packages: [],
+  settings: {},
 });
 
 async function run(
@@ -20,20 +21,28 @@ async function run(
   let err = "";
   const calls: string[] = [];
   const { own, pi } = splitArgs(args);
-  const program = createProgram("1.2.3", pi, {
-    init: async () => {
-      calls.push("init");
+  const actions = {
+    init: async ({ profile, mode }: InitChoices) => {
+      calls.push(["init", profile, mode].filter(Boolean).join(" "));
     },
-    launch: async (piArgs, id = "current") => {
+    launch: async (piArgs: string[], id = "current") => {
       calls.push(["launch", id, ...piArgs].join(" "));
     },
-    chooseProject: async (choices) => {
+    chooseProject: async (choices: Project[]) => {
       calls.push(`choose ${choices.map(({ id }) => id).join(" ")}`);
       return choose(choices);
     },
     listProjects: async () => projects,
-    print: (line) => {
-      out += `${line}\n`;
+  };
+  const program = createProgram("1.2.3", pi, actions, {
+    libraryDir: "/nowhere",
+    cwd: "/nowhere",
+    ui: {
+      print: (line) => {
+        out += `${line}\n`;
+      },
+      notify: () => {},
+      terminal: undefined,
     },
   });
   // Commander doesn't pass these settings on to existing subcommands.
@@ -133,4 +142,14 @@ test("launches nothing if no project is chosen", async () => {
 test("refuses an ID together with --interactive", async () => {
   const result = await run(["launch", "app", "-i"], [project("app", true)]);
   expect(result).toMatchObject({ code: 1, calls: [] });
+});
+
+test("init takes a profile and one way to apply it", async () => {
+  expect((await run(["init"])).calls).toEqual(["init"]);
+  expect((await run(["init", "--profile", "a", "--update"])).calls).toEqual([
+    "init a update",
+  ]);
+  expect((await run(["init", "--reset"])).calls).toEqual(["init reset"]);
+  const both = await run(["init", "--update", "--reset"]);
+  expect(both).toMatchObject({ code: 1, calls: [] });
 });
