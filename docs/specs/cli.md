@@ -1,6 +1,34 @@
 # CLI commands
 
-`rho init`, `rho launch`, `rho project list`, `rho resource` and `rho profile` are built. The other commands are agreed, but not built. `rho` on its own prints help.
+A tick means the command is built. The others are agreed, but not built.
+
+| Command | Section | Built |
+| --- | --- | :---: |
+| `rho launch` | [Daily use](#daily-use) | ✅ |
+| `rho resume` | [Daily use](#daily-use) | |
+| `rho sessions` | [Daily use](#daily-use) | |
+| `rho init` | [Projects](#projects) | ✅ |
+| `rho project list` | [Projects](#projects) | ✅ |
+| `rho project show` | [Projects](#projects) | |
+| `rho project remove` | [Projects](#projects) | |
+| `rho sandbox list` | [Sandbox](#sandbox) | |
+| `rho sandbox reset` | [Sandbox](#sandbox) | |
+| `rho sandbox remove` | [Sandbox](#sandbox) | |
+| `rho sandbox prune` | [Sandbox](#sandbox) | |
+| `rho resource add` | [Resources](#resources) | ✅ |
+| `rho resource list` | [Resources](#resources) | ✅ |
+| `rho resource remove` | [Resources](#resources) | ✅ |
+| `rho profile create` | [Profiles](#profiles) | ✅ |
+| `rho profile edit` | [Profiles](#profiles) | ✅ |
+| `rho profile list` | [Profiles](#profiles) | ✅ |
+| `rho profile show` | [Profiles](#profiles) | ✅ |
+| `rho profile remove` | [Profiles](#profiles) | ✅ |
+| `rho model set` | [Machine](#machine) | |
+| `rho model list` | [Machine](#machine) | |
+| `rho model use` | [Machine](#machine) | |
+| `rho doctor` | [Machine](#machine) | |
+
+`rho` on its own prints help.
 
 Every command that returns data supports `--json`, so that the desktop app can use it. Commands that delete or overwrite something ask first, unless `--yes` is given. Without a terminal, they stop instead of asking.
 
