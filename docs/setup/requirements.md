@@ -9,7 +9,7 @@
 | macOS on Apple silicon | First supported platform | macOS 26.5.2 | `sbx` needs macOS 14 or later |
 | [Docker Sandboxes (`sbx`)](https://docs.docker.com/sandboxes-cli/install/) | Running Pi in a sandbox | 0.57.0 | Needs a Docker sign-in, but not Docker Desktop |
 | Git | Versioning rho's data | 2.50.1 | |
-| Node.js | Running the CLI | 26.3.0 | The minimum version for users is undecided. Development uses the version in `.nvmrc`. |
+| Node.js | Running the CLI | 26.3.0 | `install.sh` requires 26.15.0, from `engines` in `package.json`. Older versions are untested. Development uses the version in `.nvmrc`. |
 | OpenAI-compatible model server | The model Pi uses | A server on another machine, through Tailscale | Any server the user runs |
 
 After installing `sbx`, sign in and check the version:

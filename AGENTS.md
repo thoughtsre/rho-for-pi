@@ -40,6 +40,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [007](docs/decisions/007-reapply-a-profile-on-request.md) — [Accepted] a profile can be applied to a project again, on request
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
+  - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
   - [launch-test.md](docs/setup/launch-test.md) — manual test of Pi in `sbx`
 
 Add other folders only when there is real content for them.
@@ -111,6 +112,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 | `npm test` | Run tests |
 | `npm run build` | Compile to `dist/` |
 | `node src/cli/main.ts` | Run the CLI without building |
+| `scripts/release.sh` | Release a new version on GitHub. Only the user runs this. |
 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
 - To support another resource type, add it to the table in `src/core/resources.ts`.
@@ -139,4 +141,4 @@ Ask before building anything that depends on one of these. Remove an item once i
 - **Extensions with npm dependencies:** rho refuses them, because it can't install their packages.
 - **Moving the model server:** an existing sandbox keeps its old network rule. How rho replaces it is undecided.
 - **Shared repo folders:** how to handle packages such as `node_modules` in a repo used by both macOS and the Linux sandbox.
-- **Package name:** `rho` is taken on npm. Use a scoped name, and check for other tools with a `rho` command.
+- **Publishing to npm:** rho is installed from GitHub as the package `rho-for-pi`, with the command `rho`. Before publishing, check that the name is free, and check for other tools with a `rho` command.
