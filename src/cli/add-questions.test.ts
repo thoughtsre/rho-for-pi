@@ -30,7 +30,6 @@ afterEach(() => {
 async function add(answers: Answer[] | undefined, options = "") {
   const { ui, asked, said, left } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
-    libraryDir,
     cwd: home,
     home,
     sandboxes: fakeSandboxes().sandboxes,

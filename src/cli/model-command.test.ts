@@ -40,7 +40,6 @@ afterEach(() => {
 async function rho(command: string, answers?: Answer[]) {
   const { ui, asked, said, printed, notified, busy, left } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
-    libraryDir: join(home, ".config", "rho", "library"),
     cwd: home,
     home,
     sandboxes: fakeSandboxes().sandboxes,

@@ -37,7 +37,6 @@ afterEach(() => rmSync(home, { recursive: true }));
 async function rho(...args: string[]): Promise<string> {
   const { ui, printed, notified } = fakeUi();
   const program = createProgram("1.2.3", [], {} as Actions, {
-    libraryDir: join(home, ".config/rho/library"),
     cwd: repo,
     home,
     sandboxes: fake.sandboxes,

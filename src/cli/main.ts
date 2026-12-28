@@ -24,7 +24,7 @@ const { version, engines } = JSON.parse(readFileSync(packageFile, "utf8")) as {
 const args = splitArgs(process.argv.slice(2));
 const home = homedir();
 const cwd = process.cwd();
-const { libraryDir, projectsDir } = storagePaths(home);
+const { projectsDir } = storagePaths(home);
 // Questions and progress go to stderr, so that they don't mix with results.
 const { stdin, stderr } = process;
 const ui: Ui = {
@@ -58,7 +58,6 @@ const actions: Actions = {
     }),
 };
 const program = createProgram(version, args.pi, actions, {
-  libraryDir,
   cwd,
   home,
   sandboxes: sbx,

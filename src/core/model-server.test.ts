@@ -1,10 +1,11 @@
 import type { RequestListener, ServerResponse } from "node:http";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   fetchModels,
   findServer,
   modelsUrl,
   parseServerUrl,
+  UnreachableError,
 } from "./model-server.ts";
 import { startServer } from "./test-helpers.ts";
 
@@ -107,6 +108,28 @@ test("doesn't follow a redirect", async () => {
     response.writeHead(302, { location: "/elsewhere" }).end();
   await expect(fetchModels(base)).rejects.toThrow("redirects");
   expect(requests).toHaveLength(1);
+});
+
+test("in a sandbox, uses its address and knows its proxy's answer", async () => {
+  const asked: string[] = [];
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) => {
+      asked.push(String(url));
+      return new Response("", { status: 403 });
+    });
+  try {
+    const sandbox = { inSandbox: true };
+    const blocked = expect(fetchModels(base, sandbox)).rejects;
+    await blocked.toThrow(UnreachableError);
+    await expect(fetchModels(base)).rejects.toThrow("API key");
+  } finally {
+    fetch.mockRestore();
+  }
+  expect(asked).toEqual([
+    `${base}/models`,
+    `http://localhost:${server.port}/models`,
+  ]);
 });
 
 test("explains a server that is down or too slow", async () => {

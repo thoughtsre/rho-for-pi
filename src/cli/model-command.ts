@@ -1,6 +1,10 @@
 import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
-import { fetchModels, type ServerModel } from "../core/model-server.ts";
+import {
+  fetchModels,
+  type ServerAccess,
+  type ServerModel,
+} from "../core/model-server.ts";
 import {
   addModels,
   type ModelRef,
@@ -19,7 +23,12 @@ import { askModels } from "./model-questions.ts";
 import { confirmer, table, type Ui } from "./ui.ts";
 
 /** Add `rho model`, which manages models.json. */
-export function addModelCommand(program: Command, file: string, ui: Ui): void {
+export function addModelCommand(
+  program: Command,
+  file: string,
+  ui: Ui,
+  access: ServerAccess = {},
+): void {
   const model = program
     .command("model")
     .description("manage the models that Pi can use");
@@ -34,7 +43,7 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
       const before = await readProviders(file);
       let answers: NewModels;
       if (ids.length > 0 || Object.keys(options).length > 0) {
-        answers = await modelsFromOptions(before, ids, options, ui);
+        answers = await modelsFromOptions(before, ids, options, ui, access);
       } else if (prompts) {
         answers = await askModels(before, prompts, busy);
       } else {
@@ -67,7 +76,9 @@ export function addModelCommand(program: Command, file: string, ui: Ui): void {
       const providers = await readProviders(file);
       const start = modelRefs(providers)[0];
       const compareAll = () =>
-        Promise.all(providers.map((provider) => compare(provider, start)));
+        Promise.all(
+          providers.map((provider) => compare(provider, start, access)),
+        );
       const compared = json
         ? await compareAll()
         : await ui.busy("Asking the servers for their models", compareAll);
@@ -138,6 +149,7 @@ interface ListedModel {
 async function compare(
   { name, baseUrl, models }: Provider,
   start: ModelRef | undefined,
+  access: ServerAccess,
 ): Promise<{
   provider: string;
   baseUrl: string;
@@ -147,7 +159,7 @@ async function compare(
   let offered: ServerModel[] | undefined;
   let error: string | undefined;
   try {
-    offered = await fetchModels(baseUrl);
+    offered = await fetchModels(baseUrl, access);
   } catch (caught) {
     if (!(caught instanceof UserError)) throw caught;
     error = caught.message;

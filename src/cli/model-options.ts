@@ -4,6 +4,7 @@ import {
   fetchModels,
   findServer,
   parseServerUrl,
+  type ServerAccess,
   type ServerModel,
   UnreachableError,
 } from "../core/model-server.ts";
@@ -52,6 +53,7 @@ export async function modelsFromOptions(
   ids: string[],
   options: AddModelOptions,
   ui: Pick<Ui, "busy" | "notify">,
+  access: ServerAccess,
 ): Promise<NewModels> {
   assertIds(ids, options);
   const target = findTarget(providers, options);
@@ -60,18 +62,20 @@ export async function modelsFromOptions(
     return startOnly(target.existing, known, ids, options);
   }
   const settings = parseSettings(options);
-  const server = await askServer(target, providers, ui).catch((error) => {
-    if (!(error instanceof UnreachableError)) throw error;
-    if (settings.contextWindow === undefined) {
-      throw new UserError(
-        `${error.message} To add models without checking the server, give their --context-window.`,
+  const server = await askServer(target, providers, ui, access).catch(
+    (error) => {
+      if (!(error instanceof UnreachableError)) throw error;
+      if (settings.contextWindow === undefined) {
+        throw new UserError(
+          `${error.message} To add models without checking the server, give their --context-window.`,
+        );
+      }
+      ui.notify(
+        `${error.message} So rho didn't check the server, its models or their settings.`,
       );
-    }
-    ui.notify(
-      `${error.message} So rho didn't check the server, its models or their settings.`,
-    );
-    return { ...target, offered: undefined };
-  });
+      return { ...target, offered: undefined };
+    },
+  );
   // With another path, the URL can turn out to be a provider in the file.
   const { baseUrl, existing, offered } = server;
   const again = ids.filter((id) => existing?.models.includes(id));
@@ -149,15 +153,16 @@ async function askServer(
   { baseUrl, existing }: Target,
   providers: Provider[],
   { busy }: Pick<Ui, "busy">,
+  access: ServerAccess,
 ): Promise<Target & { offered: ServerModel[] }> {
   if (existing) {
     const offered = await busy(`Asking ${existing.name} for its models`, () =>
-      fetchModels(baseUrl),
+      fetchModels(baseUrl, access),
     );
     return { baseUrl, existing, offered };
   }
   const found = await busy("Asking the server for its models", () =>
-    findServer(baseUrl),
+    findServer(baseUrl, access),
   );
   const same = providers.find((item) => sameUrl(item.baseUrl, found.baseUrl));
   return {

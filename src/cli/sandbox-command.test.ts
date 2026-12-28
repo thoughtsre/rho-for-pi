@@ -17,7 +17,6 @@ test("lists sandboxes under column titles, except in JSON", async () => {
   const list = async (...options: string[]) => {
     const { ui, printed } = fakeUi();
     const program = createProgram("1.2.3", [], {} as Actions, {
-      libraryDir: join(home, ".config/rho/library"),
       cwd: home,
       home,
       sandboxes: fake.sandboxes,

@@ -29,7 +29,6 @@ async function rho(command: string, ...answers: Answer[]) {
 async function run(command: string, answers: Answer[] | undefined) {
   const { ui, asked, said, printed, notified } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
-    libraryDir,
     cwd: home,
     home,
     sandboxes: fakeSandboxes().sandboxes,

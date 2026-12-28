@@ -8,7 +8,6 @@ import type { Prompts } from "./prompts.ts";
 async function menu(...answers: Answer[]) {
   const { ui, asked } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
-    libraryDir: "/nowhere",
     cwd: "/nowhere",
     home: "/nowhere",
     sandboxes: fakeSandboxes().sandboxes,

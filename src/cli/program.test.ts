@@ -42,7 +42,6 @@ async function run(
     doctor: async () => [],
   };
   const program = createProgram("1.2.3", pi, actions, {
-    libraryDir: "/nowhere",
     cwd: "/nowhere",
     home: "/nowhere",
     sandboxes: fakeSandboxes().sandboxes,

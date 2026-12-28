@@ -2,6 +2,7 @@ import { Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
 import type { InitOptions } from "../core/init.ts";
 import { NoProjectError } from "../core/launch.ts";
+import type { ServerAccess } from "../core/model-server.ts";
 import { storagePaths } from "../core/paths.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
@@ -28,7 +29,6 @@ export interface Actions extends SessionActions, ProjectActions, DoctorActions {
 }
 
 export interface Context {
-  libraryDir: string;
   cwd: string;
   home: string;
   sandboxes: Sandboxes;
@@ -48,7 +48,7 @@ export function createProgram(
   actions: Actions,
   context: Context,
 ): Command {
-  const { libraryDir, cwd, ui } = context;
+  const { ui } = context;
   const program = new Command("rho")
     .description(
       "Run the Pi coding agent in a sandbox that can only see the current project.",
@@ -148,9 +148,23 @@ export function createProgram(
 
   addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
-  addResourceCommand(program, libraryDir, cwd, ui);
-  addProfileCommand(program, libraryDir, ui);
-  addModelCommand(program, storagePaths(context.home).modelsFile, ui);
+  addSettingsCommands(program, context);
   addDoctorCommand(program, actions, ui);
   return program;
+}
+
+/** Add the commands that change only what is in rho's storage. */
+export function addSettingsCommands(
+  program: Command,
+  {
+    cwd,
+    home,
+    ui,
+    inSandbox,
+  }: Pick<Context, "cwd" | "home" | "ui"> & ServerAccess,
+): void {
+  const { libraryDir, modelsFile } = storagePaths(home);
+  addResourceCommand(program, libraryDir, cwd, ui);
+  addProfileCommand(program, libraryDir, ui);
+  addModelCommand(program, modelsFile, ui, { inSandbox });
 }

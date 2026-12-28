@@ -13,6 +13,11 @@ export interface ServerModel {
 /** How the sandbox reaches a server on this machine. */
 export const HOST_MACHINE = "host.docker.internal";
 
+export interface ServerAccess {
+  /** Whether rho itself runs in a sandbox, where HOST_MACHINE has a meaning. */
+  inSandbox?: boolean | undefined;
+}
+
 const TIMEOUT = 10_000;
 const MAX_BYTES = 5_000_000;
 
@@ -47,16 +52,17 @@ export function parseServerUrl(text: string): string {
  */
 export async function findServer(
   baseUrl: string,
+  access: ServerAccess = {},
 ): Promise<{ baseUrl: string; models: ServerModel[] }> {
   try {
-    return { baseUrl, models: await fetchModels(baseUrl) };
+    return { baseUrl, models: await fetchModels(baseUrl, access) };
   } catch (error) {
     if (!(error instanceof NotFoundError) || baseUrl.endsWith("/v1")) {
       throw error;
     }
     const longer = `${baseUrl}/v1`;
     try {
-      return { baseUrl: longer, models: await fetchModels(longer) };
+      return { baseUrl: longer, models: await fetchModels(longer, access) };
     } catch (second) {
       throw second instanceof NotFoundError ? error : second;
     }
@@ -66,9 +72,10 @@ export async function findServer(
 /** Ask a server for its models. Never sends credentials. */
 export async function fetchModels(
   baseUrl: string,
-  { timeout = TIMEOUT } = {},
+  { timeout = TIMEOUT, inSandbox }: ServerAccess & { timeout?: number } = {},
 ): Promise<ServerModel[]> {
-  const url = fromThisMachine(modelsUrl(baseUrl));
+  const listUrl = modelsUrl(baseUrl);
+  const url = inSandbox ? listUrl : fromThisMachine(listUrl);
   let status: number;
   let text: string | undefined;
   try {
@@ -84,6 +91,10 @@ export async function fetchModels(
     throw new UnreachableError(
       `Can't reach ${url}: ${reason(error, timeout)}.`,
     );
+  }
+  if (inSandbox && status === 403) {
+    // This is how the sandbox's proxy answers for a server that isn't allowed.
+    throw new UnreachableError(`This sandbox isn't allowed to reach ${url}.`);
   }
   if (status === 401 || status === 403) {
     throw new UserError(
