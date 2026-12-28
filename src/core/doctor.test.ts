@@ -104,7 +104,8 @@ test("explains an unsupported machine, and still checks the rest", async () => {
   });
   expect(find(checks, "Node.js")).toMatchObject({
     status: "fail",
-    message: "rho needs 26.15.0 or later, but this is 26.3.0.",
+    message:
+      "rho needs 26.15.0 or later, but this is 26.3.0. Install a newer one from https://nodejs.org, or with nvm.",
   });
   expect(find(checks, "from the sandbox")?.status).toBe("pass");
 
@@ -240,6 +241,9 @@ test("checks each server that has models, and hides credentials", async () => {
     "skip down (localhost) from the sandbox",
     "pass up (localhost) from the sandbox",
   ]);
+  expect(find(checks, "down")?.message).toMatch(
+    /ECONNREFUSED\. Check that the server is running/,
+  );
   expect(JSON.stringify([checks, fake.calls])).not.toContain("secret");
   expect(fake.calls).toHaveLength(1);
 });
@@ -289,9 +293,9 @@ test("only warns if the address isn't allowed yet", async () => {
 });
 
 test.each([
-  [undefined, "didn't answer"],
-  [302, "status 302"],
-  [502, "status 502"],
+  [undefined, "got no answer. This Mac can"],
+  [302, "got status 302. This Mac can"],
+  [502, "got status 502. This Mac can"],
 ])("fails if the sandbox gets status %s", async (status, message) => {
   addSandbox();
   fake.network.status = status;
@@ -299,4 +303,15 @@ test.each([
     status: "fail",
     message: expect.stringContaining(message),
   });
+});
+
+test("doesn't blame the network if the server answered", async () => {
+  server.close();
+  server = await startServer((_request, response) =>
+    response.writeHead(401).end(),
+  );
+  writeModels({ local: provider() });
+  const message = find(await run(), "from this Mac")?.message;
+  expect(message).toContain("needs an API key");
+  expect(message).not.toContain("Tailscale");
 });

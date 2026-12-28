@@ -6,7 +6,7 @@ import {
   type Target,
 } from "./launch.ts";
 import type { Machine } from "./machine.ts";
-import { fetchModels, modelsUrl } from "./model-server.ts";
+import { fetchModels, modelsUrl, UnreachableError } from "./model-server.ts";
 import { type Provider, readModelConfig, readProviders } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
@@ -75,7 +75,13 @@ function checkNode({ node }: Machine, range: string): Check {
   const name = "Node.js";
   const wanted = range.replace(">=", "");
   if (!isOlder(node, wanted)) return pass(name, node);
-  return fail(name, `rho needs ${wanted} or later, but this is ${node}.`);
+  return fail(
+    name,
+    withHint(
+      `rho needs ${wanted} or later, but this is ${node}`,
+      "Install a newer one from https://nodejs.org, or with nvm.",
+    ),
+  );
 }
 
 function isOlder(version: string, wanted: string): boolean {
@@ -153,7 +159,20 @@ async function checkServer(provider: Provider): Promise<Server> {
             ),
     };
   } catch (error) {
-    return { provider, answered: false, check: fail(name, explain(error)) };
+    const message = explain(error);
+    return {
+      provider,
+      answered: false,
+      check: fail(
+        name,
+        error instanceof UnreachableError
+          ? withHint(
+              message,
+              "Check that the server is running, and that this Mac is on the right network, such as Tailscale.",
+            )
+          : message,
+      ),
+    };
   }
 }
 
@@ -216,10 +235,20 @@ async function checkFromSandbox(
     }
     const url = modelsUrl(provider.baseUrl);
     const status = await sandboxes.httpStatus(sandbox, url);
-    if (status === undefined) return fail(name, "The server didn't answer.");
-    return status >= 200 && status < 300
-      ? pass(name, "The server answers.")
-      : fail(name, `The server answered with status ${status}.`);
+    if (status !== undefined && status >= 200 && status < 300) {
+      return pass(name, "The server answers.");
+    }
+    // An error status can also come from sbx's proxy, such as 502 if the proxy
+    // can't reach the server.
+    return fail(
+      name,
+      withHint(
+        status === undefined
+          ? "The sandbox got no answer"
+          : `The sandbox got status ${status}`,
+        "This Mac can reach the server, so the problem is probably between the sandbox and the server. A VPN or firewall that blocks sbx is one possible cause.",
+      ),
+    );
   } catch (error) {
     return fail(name, explain(error));
   }

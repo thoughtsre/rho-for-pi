@@ -18,6 +18,9 @@ const MAX_BYTES = 5_000_000;
 
 class NotFoundError extends UserError {}
 
+/** The server gave no answer at all. */
+export class UnreachableError extends UserError {}
+
 /** Check a URL that the user typed, and return it as models.json needs it. */
 export function parseServerUrl(text: string): string {
   const url = URL.canParse(text) ? new URL(text) : undefined;
@@ -78,7 +81,9 @@ export async function fetchModels(
     if (response.ok) text = await readText(response);
     else await response.body?.cancel();
   } catch (error) {
-    throw new UserError(`Can't reach ${url}: ${reason(error, timeout)}.`);
+    throw new UnreachableError(
+      `Can't reach ${url}: ${reason(error, timeout)}.`,
+    );
   }
   if (status === 401 || status === 403) {
     throw new UserError(
