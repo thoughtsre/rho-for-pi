@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readLibrary } from "../core/library.ts";
-import { tempHome, write, writeUseCase } from "../core/test-helpers.ts";
+import {
+  fakeSandboxes,
+  tempHome,
+  write,
+  writeUseCase,
+} from "../core/test-helpers.ts";
 import { type Actions, createProgram } from "./program.ts";
 
 let home: string;
@@ -41,6 +46,8 @@ async function add(answers: string[] | undefined, options = "") {
   const program = createProgram("1.2.3", [], {} as Actions, {
     libraryDir,
     cwd: home,
+    home,
+    sandboxes: fakeSandboxes().sandboxes,
     ui: {
       print: () => {},
       notify: () => {},

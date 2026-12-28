@@ -12,7 +12,9 @@ These commands are built:
 - `rho profile create|edit|list|show|remove` manages profiles, which pick resources from the library.
 - `rho init` makes the current repo or plain folder a project and creates its sandbox. On an existing project, it applies a profile again.
 - `rho launch [project] [-- <pi options>]` copies the project's resources and settings into the sandbox and runs Pi, with only the workspace mounted. `--interactive` chooses the project from a list.
+- `rho resume [session]` continues an earlier session of the current workspace, and `rho sessions` lists them.
 - `rho project list` lists projects.
+- `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's.
 
 The user creates `~/.config/rho/models.json` by hand. The other commands in [cli.md](docs/specs/cli.md) aren't built yet.
 
@@ -111,7 +113,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
 - To support another resource type, add it to the table in `src/core/resources.ts`.
-- The settings script in `src/core/settings.ts` runs inside the sandbox as text, so it can't use anything from outside its function.
+- The scripts in `src/core/settings.ts` and `src/core/sessions.ts` run inside the sandbox as text, so they can't use anything from outside their function.
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.
 - `src/core` can't import from `src/cli` or use `console`. Biome enforces both.

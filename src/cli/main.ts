@@ -7,6 +7,7 @@ import { launch } from "../core/launch.ts";
 import { storagePaths } from "../core/paths.ts";
 import { listProjects } from "../core/project.ts";
 import { sbx } from "../core/sbx.ts";
+import { listSessions, resume } from "../core/sessions.ts";
 import { chooseProject } from "./choose.ts";
 import { type Actions, createProgram, splitArgs } from "./program.ts";
 import type { Ui } from "./ui.ts";
@@ -45,10 +46,16 @@ const actions: Actions = {
     return chooseProject(projects, ui.terminal);
   },
   listProjects: () => listProjects(projectsDir),
+  listSessions: () => listSessions(context),
+  async resume(sessionId) {
+    process.exitCode = await resume({ ...context, sessionId });
+  },
 };
 const program = createProgram(version, args.pi, actions, {
   libraryDir,
   cwd,
+  home,
+  sandboxes: sbx,
   ui,
 });
 

@@ -82,7 +82,7 @@ rho refuses a profile with any of these:
 - A resource that isn't in the library, when the profile is applied.
 - Two resources with the same type and name.
 - A package without an exact version, or from anywhere but npm.
-- `packages` or `defaultProjectTrust` inside `settings`.
+- `packages`, `defaultProjectTrust` or `sessionDir` inside `settings`. rho couldn't find sessions stored elsewhere.
 - A field that isn't listed here.
 
 ## Project: `projects/<id>/project.json`

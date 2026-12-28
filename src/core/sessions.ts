@@ -1,0 +1,217 @@
+import { UserError } from "./errors.ts";
+import { isObject } from "./json.ts";
+import {
+  assertMounts,
+  findTarget,
+  type LaunchOptions,
+  launch,
+} from "./launch.ts";
+import { sandboxName } from "./names.ts";
+import { storagePaths } from "./paths.ts";
+import type { SandboxInfo } from "./sandbox.ts";
+
+/** How many sessions rho lists. */
+const LATEST = 20;
+
+/** The longest name or message that rho shows. */
+const MAX_TEXT = 80;
+
+export interface Session {
+  id: string;
+  /** The name that the user gave it in Pi. */
+  name?: string;
+  /** The first thing the user typed. */
+  firstMessage?: string;
+  /** When Pi last wrote to it. */
+  modified: Date;
+}
+
+type Options = Omit<LaunchOptions, "piArgs" | "projectId">;
+
+/** The latest sessions of the current workspace, newest first. */
+export async function listSessions(options: Options): Promise<Session[]> {
+  const found = await findSandbox(options);
+  if (!found) return [];
+  const { sandbox, folder } = found;
+  assertMounts(sandbox, folder);
+  options.notify(
+    sandbox.running
+      ? "Reading sessions from the sandbox"
+      : "Starting the sandbox to read its sessions",
+  );
+  const { sandboxes } = options;
+  return parseSessions(
+    await sandboxes.readSessions(sandbox.name, folder, LATEST),
+    LATEST,
+  );
+}
+
+/**
+ * Run Pi with an earlier session of the current workspace, given its ID or the
+ * start of it. Resolves to Pi's exit code.
+ */
+export async function resume(
+  options: Options & { sessionId: string },
+): Promise<number> {
+  const { sessionId, ...rest } = options;
+  if (!isSessionId(sessionId)) {
+    throw new UserError(
+      `${JSON.stringify(sessionId)} isn't a session ID. Run "rho sessions" to see them.`,
+    );
+  }
+  if (!(await findSandbox(options))) {
+    throw new UserError(
+      "This workspace has no sandbox, so it has no sessions to resume.",
+    );
+  }
+  return launch({ ...rest, piArgs: ["--session", sessionId] });
+}
+
+async function findSandbox({
+  cwd,
+  home,
+  sandboxes,
+}: Options): Promise<{ sandbox: SandboxInfo; folder: string } | undefined> {
+  const { projectsDir } = storagePaths(home);
+  const { project, folder } = await findTarget(projectsDir, cwd);
+  const name = sandboxName(project.id, folder);
+  const sandbox = (await sandboxes.list()).find((s) => s.name === name);
+  return sandbox && { sandbox, folder };
+}
+
+/** Pi's own rule for IDs. It takes anything ending in .jsonl as a file path. */
+function isSessionId(id: unknown): id is string {
+  return (
+    typeof id === "string" &&
+    id.length <= 128 &&
+    /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(id) &&
+    !id.endsWith(".jsonl")
+  );
+}
+
+/**
+ * Parse what SESSIONS_SCRIPT printed. Pi can change anything in the sandbox, so
+ * this skips entries that make no sense, and cleans text for the terminal.
+ */
+export function parseSessions(json: string, limit: number): Session[] {
+  let items: unknown;
+  try {
+    items = JSON.parse(json);
+  } catch {
+    // Handled below, like any other output that isn't a list.
+  }
+  if (!Array.isArray(items)) {
+    throw new UserError("The sandbox didn't return a list of sessions.");
+  }
+  const sessions: Session[] = [];
+  for (const item of items.slice(0, limit)) {
+    if (!isObject(item) || !isSessionId(item.id)) continue;
+    if (typeof item.modified !== "number") continue;
+    const modified = new Date(item.modified);
+    if (Number.isNaN(modified.getTime())) continue;
+    const name = cleanText(item.name);
+    const firstMessage = cleanText(item.firstMessage);
+    sessions.push({
+      id: item.id,
+      ...(name && { name }),
+      ...(firstMessage && { firstMessage }),
+      modified,
+    });
+  }
+  return sessions;
+}
+
+/**
+ * One short line without control characters, which could send escape codes to
+ * the terminal, or invisible ones, which could reorder the text.
+ */
+function cleanText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const text = value
+    .replace(/\s+/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, "")
+    .trim();
+  const characters = [...text];
+  if (characters.length <= MAX_TEXT) return text;
+  return `${characters.slice(0, MAX_TEXT - 1).join("")}…`;
+}
+
+/** The name of the folder where Pi keeps a workspace's sessions. */
+export function sessionFolder(workspace: string): string {
+  return `--${workspace.replace(/^\//, "").replace(/[/\\:]/g, "-")}--`;
+}
+
+/**
+ * Print the latest sessions in a folder as JSON. This runs inside the sandbox
+ * as text, so it can't use anything from outside the function.
+ */
+async function printSessions(
+  fs: typeof import("node:fs"),
+  readline: typeof import("node:readline"),
+  folder: string,
+  limit: string,
+): Promise<void> {
+  const parse = (line: string) => {
+    try {
+      return JSON.parse(line);
+    } catch {
+      return undefined;
+    }
+  };
+  // Keeps the output small. The host shortens it further.
+  const shorten = (text: unknown) =>
+    typeof text === "string" ? text.trim().slice(0, 500) : "";
+  const textOf = (content: unknown) =>
+    Array.isArray(content)
+      ? content
+          .filter((block) => block?.type === "text")
+          .map((block) => block.text)
+          .join(" ")
+      : content;
+
+  const read = async (path: string) => {
+    let id: unknown;
+    let name = "";
+    let firstMessage = "";
+    const input = fs.createReadStream(path, "utf8");
+    for await (const line of readline.createInterface({ input })) {
+      // Sessions can be large, so parse only the lines that matter.
+      if (id && firstMessage && !line.includes('"session_info"')) continue;
+      const entry = parse(line);
+      if (!entry) continue;
+      if (!id) {
+        if (entry.type !== "session" || !entry.id) return undefined;
+        id = entry.id;
+      } else if (entry.type === "session_info") {
+        // The latest name counts, and an empty one clears it.
+        name = shorten(entry.name);
+      } else if (entry.type === "message" && !firstMessage) {
+        const { role, content } = entry.message ?? {};
+        if (role === "user") firstMessage = shorten(textOf(content));
+      }
+    }
+    return id ? { id, name, firstMessage } : undefined;
+  };
+
+  const files: { path: string; modified: number }[] = [];
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    const path = `${folder}/${name}`;
+    const stats = fs.lstatSync(path, { throwIfNoEntry: false });
+    if (name.endsWith(".jsonl") && stats?.isFile()) {
+      files.push({ path, modified: stats.mtimeMs });
+    }
+  }
+  files.sort((a, b) => b.modified - a.modified);
+
+  const sessions: object[] = [];
+  for (const { path, modified } of files) {
+    if (sessions.length === Number(limit)) break;
+    // Skip a file that can't be read, as Pi does.
+    const session = await read(path).catch(() => undefined);
+    if (session) sessions.push({ ...session, modified });
+  }
+  process.stdout.write(JSON.stringify(sessions));
+}
+
+/** Run it with `node -e`, followed by the folder and how many to print. */
+export const SESSIONS_SCRIPT = `(${printSessions})(require("node:fs"), require("node:readline"), ...process.argv.slice(1));`;

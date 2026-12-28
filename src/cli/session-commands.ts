@@ -1,0 +1,62 @@
+import type { Command } from "commander";
+import { UserError } from "../core/errors.ts";
+import type { Session } from "../core/sessions.ts";
+import { chooseSession, localTime, sessionTitle } from "./choose.ts";
+import { table, type Ui } from "./ui.ts";
+
+export interface SessionActions {
+  /** The current workspace's latest sessions. */
+  listSessions: () => Promise<Session[]>;
+  /** Run Pi with one of them, given its ID or the start of it. */
+  resume: (sessionId: string) => Promise<void>;
+}
+
+/** Add `rho resume` and `rho sessions`. */
+export function addSessionCommands(
+  program: Command,
+  actions: SessionActions,
+  ui: Ui,
+): void {
+  program
+    .command("resume")
+    .description("continue an earlier session of the current workspace")
+    .argument(
+      "[session]",
+      "its ID, or the start of it. Without one, rho lists the latest.",
+    )
+    .action(async (id: string | undefined) => {
+      if (id !== undefined) return actions.resume(id);
+      // Check this first, because listing can start the sandbox.
+      if (!ui.terminal) {
+        throw new UserError(
+          'Choosing a session needs a terminal. Give an ID from "rho sessions" instead.',
+        );
+      }
+      const sessions = await actions.listSessions();
+      if (sessions.length === 0) {
+        throw new UserError("This workspace has no sessions to resume.");
+      }
+      const chosen = await chooseSession(sessions, ui.terminal);
+      if (!chosen) throw new UserError("No session was chosen.");
+      return actions.resume(chosen.id);
+    });
+
+  program
+    .command("sessions")
+    .description("list the current workspace's latest sessions")
+    .option("--json", "print JSON")
+    .action(async ({ json }: { json?: true }) => {
+      const sessions = await actions.listSessions();
+      if (json) {
+        ui.print(JSON.stringify(sessions, null, 2));
+        return;
+      }
+      if (sessions.length === 0) ui.print("This workspace has no sessions.");
+      const rows = sessions.map((session) => [
+        session.id,
+        localTime(session.modified),
+        sessionTitle(session),
+      ]);
+      for (const line of table(rows)) ui.print(line);
+    });
+}

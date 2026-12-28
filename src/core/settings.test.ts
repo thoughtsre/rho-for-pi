@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { MERGE_SCRIPT, type PiSetup } from "./settings.ts";
+import { MERGE_SCRIPT, type PiSetup, parseSettings } from "./settings.ts";
 import { tempHome, write } from "./test-helpers.ts";
 
 const image = {
@@ -89,4 +89,8 @@ test("works without a settings.json, and stops at a broken one", () => {
   expect(merge({ settings: { theme: "dark" } })).toEqual({ theme: "dark" });
   write(folder, "settings.json", "{");
   expect(() => merge()).toThrow("settings.json");
+});
+
+test("refuses settings that rho depends on", () => {
+  expect(() => parseSettings({ sessionDir: "/tmp" })).toThrow("sessionDir");
 });

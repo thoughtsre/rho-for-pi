@@ -63,13 +63,17 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 
 Steps 6 to 8 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
 
+Only the workspace is mounted. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
+
 ### Merging settings
 
-Step 7 runs a small Node script inside the sandbox, because the host never reads the sandbox's files. The script keeps the image's own settings, including project trust.
+Step 7 runs a small Node script inside the sandbox, because the host doesn't read the sandbox's settings. The script keeps the image's own settings, including project trust.
 
 It records what it set in `rho-state.json`, next to `settings.json`. At the next launch it takes back whatever the project no longer has: settings, packages and scripts. It leaves a setting that was changed inside the sandbox, unless the project still sets it.
 
-Only the workspace is mounted. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
+### Listing sessions
+
+`rho sessions` and `rho resume` run another Node script inside the sandbox. It prints each session's ID, name, first message and time. The host checks this output, because Pi can change it. It accepts only valid IDs, shortens the text, and strips characters that could control the terminal.
 
 ## Reaching the model server
 
@@ -89,6 +93,7 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The workspace is writable by Pi.** Treat its contents as untrusted when rho reads or copies them.
 - **The workspace's `.pi/` is writable by Pi too.** `rho init` refuses to write there through a symlink, which could lead anywhere on the host.
 - **Copies go one way.** Pi can change its copies in the sandbox, but not the originals on the host.
+- **Session lists come from the sandbox.** They are the only sandbox data that rho reads. rho shows them as text, and never saves them on the host.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

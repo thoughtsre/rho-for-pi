@@ -5,6 +5,7 @@ import { isObject, type JsonObject } from "./json.ts";
 const REFUSED: Record<string, string> = {
   packages: 'List packages under "packages", next to "settings".',
   defaultProjectTrust: "The sandbox image sets it.",
+  sessionDir: "rho looks for sessions in Pi's default folder.",
 };
 
 /** Parse the Pi settings in a profile or project. */

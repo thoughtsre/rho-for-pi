@@ -42,11 +42,25 @@ export function git(cwd: string, ...args: string[]): string {
 export function fakeSandboxes() {
   const existing: SandboxInfo[] = [];
   const calls: string[] = [];
+  /** Names of sandboxes with something attached. */
+  const attached = new Set<string>();
+  /** What the session script prints. */
+  const sessions = { json: "[]" };
   const sandboxes: Sandboxes = {
     list: async () => existing,
     create: async (name, folder) => {
       calls.push(`create ${folder}`);
-      existing.push({ name, mounts: [folder] });
+      existing.push({ name, mounts: [folder], running: true });
+    },
+    remove: async (name) => {
+      calls.push(`remove ${name}`);
+      const at = existing.findIndex((item) => item.name === name);
+      existing.splice(at, 1);
+    },
+    inUse: async (name) => attached.has(name),
+    readSessions: async (_name, workspace, limit) => {
+      calls.push(`sessions ${workspace} ${limit}`);
+      return sessions.json;
     },
     replace: async (_name, copies) => {
       for (const { from, to } of copies) {
@@ -64,7 +78,7 @@ export function fakeSandboxes() {
       return 7;
     },
   };
-  return { sandboxes, existing, calls };
+  return { sandboxes, existing, calls, attached, sessions };
 }
 
 /** A use-case folder in `home`, laid out for several coding agents. */

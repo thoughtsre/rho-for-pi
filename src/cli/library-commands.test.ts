@@ -2,7 +2,13 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { git, tempHome, write, writeUseCase } from "../core/test-helpers.ts";
+import {
+  fakeSandboxes,
+  git,
+  tempHome,
+  write,
+  writeUseCase,
+} from "../core/test-helpers.ts";
 import { type Actions, createProgram } from "./program.ts";
 
 let home: string;
@@ -29,6 +35,8 @@ async function rho(command: string, typed?: string) {
   const program = createProgram("1.2.3", [], {} as Actions, {
     libraryDir,
     cwd: home,
+    home,
+    sandboxes: fakeSandboxes().sandboxes,
     ui: {
       print: (line) => lines.push(line),
       notify: (line) => lines.push(line),

@@ -3,6 +3,7 @@ import type { ApplyMode } from "../core/apply.ts";
 import { isPackage, type Resource } from "../core/library.ts";
 import type { Profile } from "../core/profile.ts";
 import type { Project } from "../core/project.ts";
+import type { Session } from "../core/sessions.ts";
 
 export interface Terminal {
   input: NodeJS.ReadableStream;
@@ -56,6 +57,34 @@ export async function chooseProject(
   return ask(terminal, `Project (1-${projects.length}): `, (text) =>
     pick(projects, text),
   );
+}
+
+/** Ask for a session by number. Resolves to undefined if the user cancels. */
+export async function chooseSession(
+  sessions: Session[],
+  terminal: Terminal,
+): Promise<Session | undefined> {
+  sessions.forEach((session, i) => {
+    const time = localTime(session.modified);
+    terminal.output.write(`${number(i)}  ${time}  ${sessionTitle(session)}\n`);
+  });
+  return ask(terminal, `Session (1-${sessions.length}): `, (text) =>
+    pick(sessions, text),
+  );
+}
+
+/** What to call a session in a list. */
+export function sessionTitle({ name, firstMessage }: Session): string {
+  return name ?? firstMessage ?? "(no messages)";
+}
+
+/** Such as `2026-01-31 09:05`, in this machine's time zone. */
+export function localTime(date: Date): string {
+  // Sweden writes dates this way.
+  return date.toLocaleString("sv-SE", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 }
 
 /**

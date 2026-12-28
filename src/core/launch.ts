@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { UserError } from "./errors.ts";
 import { listFolder } from "./files.ts";
-import { readModelConfig } from "./models.ts";
+import { type ModelConfig, readModelConfig } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import {
@@ -11,7 +11,12 @@ import {
   type Project,
 } from "./project.ts";
 import { assertNoDependencies, RESOURCE_TYPES } from "./resources.ts";
-import { type Copy, PI_FOLDER, type Sandboxes } from "./sandbox.ts";
+import {
+  type Copy,
+  PI_FOLDER,
+  type Sandboxes,
+  type SandboxInfo,
+} from "./sandbox.ts";
 import { assertSafeToMount, findWorkspace, gitCommonDir } from "./workspace.ts";
 
 export interface LaunchOptions {
@@ -27,18 +32,45 @@ export interface LaunchOptions {
 
 /** Run Pi in a project's sandbox. Resolves to Pi's exit code. */
 export async function launch(options: LaunchOptions): Promise<number> {
-  const { sandboxes, notify } = options;
-  const { modelsFile, projectsDir } = storagePaths(options.home);
-  const { project, folder, linkedWorktree } = options.projectId
-    ? await targetById(projectsDir, options.projectId)
-    : await targetForFolder(projectsDir, options.cwd);
-  await assertSafeToMount(folder, options.home);
-  const models = await readModelConfig(modelsFile);
+  const { projectsDir } = storagePaths(options.home);
+  const target = await findTarget(projectsDir, options.cwd, options.projectId);
+  const models = await checkTarget(target, options.home);
+  const name = await prepareSandbox(target, models, options);
+  // The image makes Anthropic look available, so always name the model.
+  return options.sandboxes.runPi(name, [
+    "--model",
+    models.defaultModel,
+    ...options.piArgs,
+  ]);
+}
+
+/** Check everything that could stop a launch, before touching a sandbox. */
+export async function checkTarget(
+  { project, folder }: Target,
+  home: string,
+): Promise<ModelConfig> {
+  await assertSafeToMount(folder, home);
+  const models = await readModelConfig(storagePaths(home).modelsFile);
   const extensions = join(project.dir, "extensions");
   for (const extension of await listFolder(extensions)) {
     await assertNoDependencies(join(extensions, extension));
   }
+  return models;
+}
 
+/**
+ * Create the sandbox if needed, and give it the project's resources, settings
+ * and network rules. Resolves to its name. Call `checkTarget` first.
+ */
+export async function prepareSandbox(
+  { project, folder, linkedWorktree }: Target,
+  models: ModelConfig,
+  {
+    home,
+    sandboxes,
+    notify,
+  }: Pick<LaunchOptions, "home" | "sandboxes" | "notify">,
+): Promise<string> {
   const name = await ensureSandbox(sandboxes, project, folder, notify);
   if (linkedWorktree) {
     notify("This is a linked Git worktree, so Git won't work in the sandbox.");
@@ -47,7 +79,7 @@ export async function launch(options: LaunchOptions): Promise<number> {
   // These steps are safe to repeat, so a half-finished setup repairs itself.
   const { copies, shared } = await resourceCopies(project.dir);
   await sandboxes.replace(name, [
-    { from: modelsFile, to: `${PI_FOLDER}/models.json` },
+    { from: storagePaths(home).modelsFile, to: `${PI_FOLDER}/models.json` },
     ...copies,
   ]);
   await sandboxes.mergeSettings(name, {
@@ -56,13 +88,7 @@ export async function launch(options: LaunchOptions): Promise<number> {
     files: shared,
   });
   for (const host of models.hosts) await sandboxes.allowNetwork(name, host);
-
-  // The image makes Anthropic look available, so always name the model.
-  return sandboxes.runPi(name, [
-    "--model",
-    models.defaultModel,
-    ...options.piArgs,
-  ]);
+  return name;
 }
 
 /** What to copy from a project's folder to Pi's folder in the sandbox. */
@@ -89,11 +115,22 @@ async function resourceCopies(
   return { copies, shared };
 }
 
-interface Target {
+export interface Target {
   project: Project;
   /** The workspace to mount. */
   folder: string;
   linkedWorktree: boolean;
+}
+
+/** The project and workspace for `cwd`, or for a project ID if one is given. */
+export function findTarget(
+  projectsDir: string,
+  cwd: string,
+  projectId?: string,
+): Promise<Target> {
+  return projectId
+    ? targetById(projectsDir, projectId)
+    : targetForFolder(projectsDir, cwd);
 }
 
 async function targetForFolder(
@@ -148,13 +185,22 @@ export async function ensureSandbox(
 ): Promise<string> {
   const name = sandboxName(project.id, folder);
   const existing = (await sandboxes.list()).find((s) => s.name === name);
-  if (!existing) {
+  if (existing) {
+    assertMounts(existing, folder);
+  } else {
     notify(`Creating a sandbox for ${folder}`);
     await sandboxes.create(name, folder);
-  } else if (existing.mounts.length !== 1 || existing.mounts[0] !== folder) {
-    throw new UserError(
-      `Sandbox ${name} should only have ${folder} mounted, but it has: ${existing.mounts.join(", ") || "nothing"}. Delete it with "sbx rm ${name}" and try again.`,
-    );
   }
   return name;
+}
+
+/** Refuse a sandbox that can see anything but the workspace. */
+export function assertMounts(
+  { name, mounts }: SandboxInfo,
+  folder: string,
+): void {
+  if (mounts.length === 1 && mounts[0] === folder) return;
+  throw new UserError(
+    `Sandbox ${name} should only have ${folder} mounted, but it has: ${mounts.join(", ") || "nothing"}. Run "rho sandbox reset" in ${folder} to replace it.`,
+  );
 }

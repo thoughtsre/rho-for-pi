@@ -5,16 +5,16 @@ A tick means the command is built. The others are agreed, but not built.
 | Command | Section | Built |
 | --- | --- | :---: |
 | `rho launch` | [Daily use](#daily-use) | ✅ |
-| `rho resume` | [Daily use](#daily-use) | |
-| `rho sessions` | [Daily use](#daily-use) | |
+| `rho resume` | [Daily use](#daily-use) | ✅ |
+| `rho sessions` | [Daily use](#daily-use) | ✅ |
 | `rho init` | [Projects](#projects) | ✅ |
 | `rho project list` | [Projects](#projects) | ✅ |
 | `rho project show` | [Projects](#projects) | |
 | `rho project remove` | [Projects](#projects) | |
-| `rho sandbox list` | [Sandbox](#sandbox) | |
-| `rho sandbox reset` | [Sandbox](#sandbox) | |
-| `rho sandbox remove` | [Sandbox](#sandbox) | |
-| `rho sandbox prune` | [Sandbox](#sandbox) | |
+| `rho sandbox list` | [Sandbox](#sandbox) | ✅ |
+| `rho sandbox reset` | [Sandbox](#sandbox) | ✅ |
+| `rho sandbox remove` | [Sandbox](#sandbox) | ✅ |
+| `rho sandbox prune` | [Sandbox](#sandbox) | ✅ |
 | `rho resource add` | [Resources](#resources) | ✅ |
 | `rho resource list` | [Resources](#resources) | ✅ |
 | `rho resource remove` | [Resources](#resources) | ✅ |
@@ -38,10 +38,11 @@ Every command that returns data supports `--json`, so that the desktop app can u
 | --- | --- |
 | `rho launch [project] [-- <pi options>]` | Run Pi in the current workspace's sandbox, creating it if needed. With a project ID, use that project instead. |
 | `rho launch --interactive` | Choose the project from a list. `-i` is the short form. |
-| `rho resume [session]` | Resume a session, or the latest one if none is given |
-| `rho sessions` | List the current workspace's sessions |
+| `rho resume` | Choose one of the current workspace's latest 20 sessions, and continue it |
+| `rho resume <session>` | Continue the session with this ID. The start of the ID is enough. |
+| `rho sessions` | List the current workspace's latest 20 sessions, with their IDs |
 
-A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` picks from the current workspace's sessions. Until it is built, `rho launch -- --continue` resumes the latest one.
+A workspace is the repo, one of its worktrees, or a plain folder.
 
 - `rho launch` needs a project. Without one it stops and suggests `rho init`, so a folder is never exposed to Pi by accident.
 - In a repo, it uses the repo's project and mounts only the current worktree.
@@ -52,6 +53,15 @@ A workspace is the repo, one of its worktrees, or a plain folder. `rho resume` p
 - It replaces the sandbox's resources with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
 - It merges the project's packages and settings into Pi's own. Pi installs missing packages when it starts. If that fails, Pi warns and starts without the package.
 - Only `rho launch` accepts options after `--`.
+
+`rho resume` and `rho sessions` work on the sessions in the current workspace's sandbox:
+
+- The list is newest first. It shows when each session last changed, and its name or first message.
+- Without an ID, `rho resume` needs a terminal.
+- An ID also works for a session that is too old for the list.
+- Listing starts a stopped sandbox, but never creates one.
+- `rho resume` prepares the sandbox as `rho launch` does, including replacing its resources.
+- Sessions that Pi stores outside its default folder aren't listed. A `sessionDir` in the repo's `.pi/settings.json` can cause this.
 
 ## Projects
 
@@ -87,14 +97,19 @@ Both keep the sandbox and its sessions. `--update` or `--reset` without `--profi
 
 | Command | What it does |
 | --- | --- |
-| `rho sandbox list` | List the project's sandboxes and their workspaces |
-| `rho sandbox reset` | Delete the current workspace's sandbox and create it again, with its network rules |
+| `rho sandbox list` | List every project's sandboxes and their workspaces, marking workspaces that no longer exist |
+| `rho sandbox reset` | Delete the current workspace's sandbox and create it again, with its resources, settings and network rules |
 | `rho sandbox remove` | Delete the current workspace's sandbox |
-| `rho sandbox prune` | Delete sandboxes whose workspace no longer exists |
+| `rho sandbox prune` | Delete every project's sandboxes whose workspace no longer exists |
 
-These commands cover everyday use, so that users only need `sbx` itself to install it and sign in. Error messages should name `rho` commands, not `sbx` ones, once these exist.
+These commands cover everyday use, so that users only need `sbx` itself to install it and sign in. Error messages name `rho` commands, not `sbx` ones.
 
 Deleting a sandbox deletes its sessions and anything installed in it. `reset`, `remove` and `prune` say so before asking.
+
+- `reset` and `remove` also warn if a terminal is attached to the sandbox. They can't tell if Pi kept running after its terminal closed.
+- `reset` checks `models.json` and the extensions before it deletes anything.
+- `prune` lists the workspaces first. A folder on a disconnected drive looks missing too, so check the list.
+- rho only lists or prunes a sandbox that matches one of its projects.
 
 ## Resources
 

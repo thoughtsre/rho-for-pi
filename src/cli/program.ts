@@ -2,8 +2,11 @@ import { Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
 import type { InitOptions } from "../core/init.ts";
 import type { Project } from "../core/project.ts";
+import type { Sandboxes } from "../core/sandbox.ts";
 import { addProfileCommand } from "./profile-command.ts";
 import { addResourceCommand } from "./resource-command.ts";
+import { addSandboxCommand } from "./sandbox-command.ts";
+import { addSessionCommands, type SessionActions } from "./session-commands.ts";
 import { confirmer, initQuestions, type Ui } from "./ui.ts";
 
 export type InitChoices = Pick<
@@ -11,7 +14,7 @@ export type InitChoices = Pick<
   "profile" | "mode" | "ask" | "confirm"
 >;
 
-export interface Actions {
+export interface Actions extends SessionActions {
   init: (choices: InitChoices) => Promise<void>;
   /** Without a project ID, launch the current folder's project. */
   launch: (piArgs: string[], projectId?: string) => Promise<void>;
@@ -23,6 +26,8 @@ export interface Actions {
 export interface Context {
   libraryDir: string;
   cwd: string;
+  home: string;
+  sandboxes: Sandboxes;
   ui: Ui;
 }
 
@@ -37,8 +42,9 @@ export function createProgram(
   version: string,
   piArgs: string[],
   actions: Actions,
-  { libraryDir, cwd, ui }: Context,
+  context: Context,
 ): Command {
+  const { libraryDir, cwd, ui } = context;
   const program = new Command("rho")
     .description(
       "Run the Pi coding agent in a sandbox that can only see the current project.",
@@ -112,6 +118,8 @@ export function createProgram(
       },
     );
 
+  addSessionCommands(program, actions, ui);
+
   program
     .command("project")
     .description("manage projects")
@@ -139,6 +147,7 @@ export function createProgram(
       }
     });
 
+  addSandboxCommand(program, context);
   addResourceCommand(program, libraryDir, cwd, ui);
   addProfileCommand(program, libraryDir, ui);
   return program;

@@ -1,6 +1,8 @@
 import { type Command, CommanderError } from "commander";
 import { expect, test } from "vitest";
 import type { Project } from "../core/project.ts";
+import type { Session } from "../core/sessions.ts";
+import { fakeSandboxes } from "../core/test-helpers.ts";
 import { createProgram, type InitChoices, splitArgs } from "./program.ts";
 
 const project = (id: string, folderExists: boolean): Project => ({
@@ -33,10 +35,16 @@ async function run(
       return choose(choices);
     },
     listProjects: async () => projects,
+    listSessions: async (): Promise<Session[]> => [],
+    resume: async (id: string) => {
+      calls.push(`resume ${id}`);
+    },
   };
   const program = createProgram("1.2.3", pi, actions, {
     libraryDir: "/nowhere",
     cwd: "/nowhere",
+    home: "/nowhere",
+    sandboxes: fakeSandboxes().sandboxes,
     ui: {
       print: (line) => {
         out += `${line}\n`;
@@ -84,7 +92,7 @@ test("passes everything after -- to Pi", async () => {
   expect(result.calls).toEqual(["launch current --continue --version --"]);
 });
 
-test.each([[["init"]], [["project", "list"]]])(
+test.each([[["init"]], [["project", "list"]], [["resume"]]])(
   "rejects Pi options for %j",
   async (command) => {
     const result = await run([...command, "--", "--continue"]);

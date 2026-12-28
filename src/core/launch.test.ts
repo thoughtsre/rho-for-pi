@@ -157,7 +157,7 @@ test("refuses a sandbox that has anything else mounted", async () => {
   await runInit();
   fake.existing[0]?.mounts.push("/other");
   fake.calls.length = 0;
-  await expect(runLaunch()).rejects.toThrow("/other");
+  await expect(runLaunch()).rejects.toThrow('/other. Run "rho sandbox reset');
   expect(fake.calls).toEqual([]);
 });
 
