@@ -19,7 +19,7 @@ export interface SheetProps {
   /** Put the content in the middle. For a screen with only a message. */
   centred?: boolean;
   /** The space between sections. */
-  gap?: 24 | 28 | 32;
+  gap?: 20 | 24 | 28 | 32;
   children?: ReactNode;
 }
 
@@ -113,6 +113,13 @@ export interface TableProps {
   minWidth?: number;
   /** Hide the column titles, but not from a screen reader. */
   untitled?: boolean;
+  /**
+   * Take the height that is left on the sheet and scroll in it, while the column
+   * titles stay in place. For the last thing on a sheet.
+   */
+  scrolls?: boolean;
+  /** What to say below the column titles if there are no rows. */
+  empty?: string;
 }
 
 export function Table({
@@ -122,9 +129,11 @@ export function Table({
   snug,
   minWidth,
   untitled,
+  scrolls,
+  empty,
 }: TableProps) {
-  return (
-    <div className="rho-tablebox">
+  const content = (
+    <>
       <table
         className={classes(
           "rho-table",
@@ -168,7 +177,19 @@ export function Table({
           ))}
         </tbody>
       </table>
-    </div>
+      {rows.length === 0 && empty && <p className="mid table-empty">{empty}</p>}
+    </>
+  );
+  if (!scrolls) return <div className="rho-tablebox">{content}</div>;
+  return (
+    <section
+      className="rho-tablebox is-scrolling"
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard must reach it
+      tabIndex={0}
+    >
+      {content}
+    </section>
   );
 }
 

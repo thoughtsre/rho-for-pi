@@ -23,9 +23,9 @@ import {
 import { count, hasModels, list, startModel } from "../rho/text.ts";
 import { AddOpenAi } from "./add-openai.tsx";
 import { useEnterKey } from "./enter-key.tsx";
-import { shownUrl } from "./models.tsx";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
+import { shownUrl } from "./server-parts.tsx";
 
 /** One model in the form. Sizes are text until they are saved. */
 interface ModelRow {

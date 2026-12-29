@@ -146,6 +146,23 @@ const CODING_MODELS = [
   "workstation/qwen3-coder-30b",
 ];
 
+/** What the user's own server has besides the models that are described below. */
+const MORE_OFFERED = [
+  "phi-4-mini",
+  "phi-4",
+  "llama-3.3-70b",
+  "llama-3.1-8b",
+  "mistral-small-24b",
+  "magistral-24b",
+  "codestral-22b",
+  "qwen3-8b",
+  "qwen3-32b",
+  "deepseek-r1-32b",
+  "granite-3.3-8b",
+  "olmo-2-32b",
+  "starcoder2-15b",
+];
+
 /** The same data as in the designs. */
 export function demoData(): FakeData {
   const code = `${HOME}/code`;
@@ -384,6 +401,14 @@ export function demoData(): FakeData {
             contextWindow: 131_072,
             images: true,
           },
+          ...MORE_OFFERED.map((id) => ({
+            id,
+            start: false,
+            added: false,
+            offered: true,
+            contextWindow: 131_072,
+            images: false,
+          })),
         ],
       },
       openAiServer(true),

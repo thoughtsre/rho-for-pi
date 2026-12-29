@@ -1,4 +1,11 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { classes } from "./attributes.ts";
 import { Button } from "./controls.tsx";
@@ -131,12 +138,32 @@ export interface MenuItem {
   onSelect: () => void;
 }
 
-/** A button with a list of actions. */
+/** The space between a menu and its button, in pixels. */
+const MENU_GAP = 6;
+
+/** A button with a list of actions. It opens upwards if there is no room below. */
 export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
-  const [place, setPlace] = useState<{ top: number; right: number }>();
+  const [place, setPlace] = useState<{
+    top?: number;
+    bottom?: number;
+    right: number;
+  }>();
   const button = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const open = place !== undefined;
+
+  useLayoutEffect(() => {
+    const from = button.current?.getBoundingClientRect();
+    const box = list.current?.getBoundingClientRect();
+    if (!open || !from || !box) return;
+    const { clientHeight } = document.documentElement;
+    const fitsAbove = from.top - MENU_GAP - box.height >= 0;
+    if (box.bottom > clientHeight && fitsAbove)
+      setPlace(({ right } = { right: 0 }) => ({
+        bottom: clientHeight - from.top + MENU_GAP,
+        right,
+      }));
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -174,7 +201,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
     const box = button.current?.getBoundingClientRect();
     if (box)
       setPlace({
-        top: box.bottom + 6,
+        top: box.bottom + MENU_GAP,
         right: document.documentElement.clientWidth - box.right,
       });
   };

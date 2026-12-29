@@ -145,13 +145,15 @@ interface LoadOptions {
   refreshes?: boolean;
   /** Also read again this often, in milliseconds. */
   every?: number | undefined;
+  /** Use the last result if there is one, until something asks again. */
+  reuses?: boolean | undefined;
 }
 
 /** Read something from rho. Things with the same key share their last result. */
 export function useLoaded<Result>(
   key: string,
   load: () => Promise<Result>,
-  { refreshes = true, every }: LoadOptions = {},
+  { refreshes = true, every, reuses = false }: LoadOptions = {},
 ): Loaded<Result> {
   const { results, version } = useShared();
   const data = useSyncExternalStore(results.listen, () => results.get(key));
@@ -176,13 +178,15 @@ export function useLoaded<Result>(
 
   useEffect(() => {
     let current = true;
+    const again = lastTurn.current !== state.turn;
+    lastTurn.current = state.turn;
+    const isKnown = reuses && !again && results.get(key) !== undefined;
     setState((before) => ({
       ...before,
       ...(before.key !== key && { key, error: undefined }),
-      loading: true,
+      loading: !isKnown,
     }));
-    const again = lastTurn.current !== state.turn;
-    lastTurn.current = state.turn;
+    if (isKnown) return;
     results.read(key, shownVersion, latest.current, again).then(
       () => {
         if (current)
@@ -206,7 +210,7 @@ export function useLoaded<Result>(
     return () => {
       current = false;
     };
-  }, [results, key, shownVersion, state.turn]);
+  }, [results, key, shownVersion, state.turn, reuses]);
 
   useEffect(() => {
     if (!every) return;
@@ -289,8 +293,14 @@ export function useProfiles() {
   return useLoaded("profiles", rho.profiles);
 }
 
-/** What each server offers. Read once, and again only when asked. */
-export function useServers() {
+/**
+ * What each server offers. Read when the screen opens, and again only when asked.
+ * With `reuses`, a screen that opens takes what another one has read.
+ */
+export function useServers({ reuses }: Pick<LoadOptions, "reuses"> = {}) {
   const rho = useRho();
-  return useLoaded("servers", () => rho.models(true), { refreshes: false });
+  return useLoaded("servers", () => rho.models(true), {
+    refreshes: false,
+    reuses,
+  });
 }

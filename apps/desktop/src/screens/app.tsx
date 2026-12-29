@@ -41,6 +41,7 @@ import { Profiles } from "./profiles.tsx";
 import { Project } from "./project.tsx";
 import { type Route, RouteProvider } from "./route.tsx";
 import { Sandboxes } from "./sandboxes.tsx";
+import { ServerModels } from "./server-models.tsx";
 import { Welcome } from "./welcome.tsx";
 
 type ScreenName = Route["screen"];
@@ -57,6 +58,7 @@ const SETUP: (SidebarItem & { screen: ScreenName })[] = [
 const BELONGS: Partial<Record<ScreenName, string>> = {
   "add-resource": "library",
   profile: "profiles",
+  "server-models": "models",
   "add-server": "models",
   "enter-key": "models",
   "key-users": "models",
@@ -221,6 +223,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       );
     case "models":
       return <Models />;
+    case "server-models":
+      return <ServerModels key={route.provider} provider={route.provider} />;
     case "add-server":
       return (
         <AddServer

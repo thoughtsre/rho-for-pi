@@ -76,6 +76,7 @@ export const DEMOS: Record<string, Demo> = {
     route: { screen: "profile", name: "coding", choose: true },
   },
   Models: { route: { screen: "models" } },
+  ServerModels: { route: { screen: "server-models", provider: "openai-api" } },
   ModelsKeyMissing: {
     route: { screen: "models" },
     data: ({ models }) => ({

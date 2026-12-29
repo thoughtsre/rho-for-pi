@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { RhoError } from "../rho/client.ts";
+import { type ListedProvider, RhoError } from "../rho/client.ts";
 import { demoData, officeServer, openAiServer } from "../rho/fake.ts";
 import {
   button,
@@ -218,6 +218,52 @@ describe("Profiles", () => {
     );
   });
 
+  test("keeps the profile's own models first, and in their place", async () => {
+    const { user } = await showApp({
+      screen: "profile",
+      name: "coding",
+      choose: true,
+    });
+    const shown = await dialog("Models for coding");
+    const names = () =>
+      shown
+        .getAllByRole("checkbox")
+        .map((box) => box.closest("label")?.textContent?.trim());
+    const own = [
+      "gpt-6.3-astra openai-api",
+      "gpt-6.2-sol openai-api",
+      "qwen3-coder-30b workstation",
+    ];
+    expect(shown.getByText("In this profile")).toBeTruthy();
+    const before = names();
+    expect(before.slice(0, 3)).toEqual(own);
+    await user.click(shown.getByRole("checkbox", { name: /^gpt-6.3-astra / }));
+    expect(names()).toEqual(before);
+    expect(
+      shown.getByRole("checkbox", { name: /^gpt-6.3-astra / }),
+    ).toHaveProperty("checked", false);
+    // Neither is in the group of its server as well.
+    await user.type(shown.getByRole("searchbox"), "6.3-astra");
+    expect(names()).toEqual([own[0], "gpt-6.3-astra-healthcare"]);
+  });
+
+  test("says if the key of one of the profile's models is missing", async () => {
+    const { profiles } = demoData();
+    await showApp(
+      { screen: "profile", name: "coding", choose: true },
+      {
+        models: [officeServer(false)],
+        profiles: profiles.map((profile) => ({
+          ...profile,
+          models: ["office/qwen3-235b"],
+        })),
+      },
+    );
+    const shown = await dialog("Models for coding");
+    expect(shown.getByText("office, key missing")).toBeTruthy();
+    expect(shown.queryByRole("heading", { name: "office" })).toBeNull();
+  });
+
   test("leaves out a model that is gone", async () => {
     const { user, called } = await showApp(
       { screen: "profile", name: "coding", choose: true },
@@ -278,6 +324,28 @@ describe("Profiles", () => {
   });
 });
 
+/** What the table of a server's models has in its first column. */
+const modelsOf = (provider: string) =>
+  within(screen.getByRole("table", { name: `Models of ${provider}` }))
+    .getAllByRole("rowheader")
+    .map((cell) => cell.textContent);
+
+/** Pi starts with its last model, and the one before that is gone from it. */
+function ownServer(total: number): ListedProvider {
+  return {
+    provider: "workstation",
+    baseUrl: "https://workstation:8000/v1",
+    host: "workstation:8000",
+    models: Array.from({ length: total }, (_, index) => ({
+      id: `model-${index + 1}`,
+      start: index === total - 1,
+      added: true,
+      offered: index !== total - 2,
+      images: false,
+    })),
+  };
+}
+
 describe("Models", () => {
   test("shows each server, and the address as the user knows it", async () => {
     const { user, called } = await showApp({ screen: "models" });
@@ -301,23 +369,52 @@ describe("Models", () => {
     const models = await screen.findByRole("table", {
       name: "Models of openai-api",
     });
-    const names = () =>
-      within(
-        screen.getByRole("table", { name: "Models of openai-api" }),
-      ).getAllByRole("rowheader");
     expect(await within(models).findAllByText("Used by coding")).toHaveLength(
       2,
     );
-    expect(names()).toHaveLength(2);
-    await user.click(await button("Show all 39 models"));
-    expect(names()).toHaveLength(39);
-    await user.type(screen.getByRole("searchbox"), "6.2-sol");
-    expect(names()[0]?.textContent).toContain("gpt-6.2-sol");
-    await user.click(await button("More for gpt-6.2-sol"));
-    // The CLI refuses to start with a model that needs a key.
-    expect(
-      screen.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Remove model…"]);
+    expect(modelsOf("openai-api")).toHaveLength(2);
+    await user.click(await button("All 39 models"));
+    await heading("openai-api");
+    expect(modelsOf("openai-api")).toHaveLength(39);
+  });
+
+  test("shows only some models of a server without a key", async () => {
+    const { user } = await showApp(
+      { screen: "models" },
+      { models: [ownServer(6)] },
+    );
+    await button("All 6 models");
+    expect(modelsOf("workstation")).toEqual([
+      "model-6Pi starts with this",
+      "model-5No longer on this server",
+      "model-1",
+      "model-2",
+      "model-3",
+    ]);
+    await user.click(await button("All 6 models"));
+    await screen.findByRole("searchbox");
+    expect(modelsOf("workstation")).toHaveLength(6);
+    // A profile without a list uses all of them.
+    expect(screen.queryByRole("button", { name: /^In use/ })).toBeNull();
+  });
+
+  test("offers a few more models, and the rest on another screen", async () => {
+    const { user, called } = await showApp({ screen: "models" });
+    await button("Add glm-4.5-air");
+    expect(screen.getAllByRole("button", { name: /^Add (?!a )/ })).toHaveLength(
+      3,
+    );
+    await user.click(await button("12 more…"));
+    await heading("Add a model server");
+    await screen.findByRole("checkbox", { name: "phi-4-mini" });
+    for (const name of ["glm-4.5-air", "gemma-3-27b", "phi-4-mini"])
+      expect(screen.getByRole("checkbox", { name })).toHaveProperty(
+        "checked",
+        false,
+      );
+    expect(called("probeServer")).toEqual([
+      ["probeServer", "https://workstation:8000/v1"],
+    ]);
   });
 
   test("says if a key is missing, and which other keys sbx has", async () => {
@@ -462,6 +559,107 @@ describe("Models", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((done) => setTimeout(done, 50));
     expect(asked()).toBe(before);
+  });
+});
+
+describe("One server's models", () => {
+  const route = { screen: "server-models", provider: "openai-api" } as const;
+
+  test("finds a model, and shows the ones in use", async () => {
+    const { user } = await showApp(route);
+    await button("In use 2");
+    expect(modelsOf("openai-api").slice(0, 3)).toEqual([
+      "gpt-6.2-solUsed by coding",
+      "gpt-6.3-astraUsed by coding",
+      "chat-latest",
+    ]);
+    await user.type(screen.getByRole("searchbox"), "6.2-SOL");
+    expect(modelsOf("openai-api")).toEqual([
+      "gpt-6.2-solUsed by coding",
+      "gpt-6.2-sol-healthcare",
+    ]);
+    await user.click(await button("In use 2"));
+    expect(modelsOf("openai-api")).toEqual(["gpt-6.2-solUsed by coding"]);
+    await user.type(screen.getByRole("searchbox"), "xyz");
+    expect(
+      screen.getByText("No model matches. Try a shorter name."),
+    ).toBeTruthy();
+    await user.clear(screen.getByRole("searchbox"));
+    expect(modelsOf("openai-api")).toHaveLength(2);
+    await user.click(await button("More for gpt-6.2-sol"));
+    // The CLI refuses to start with a model that needs a key.
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Remove model…"]);
+  });
+
+  test("says if no profile uses them", async () => {
+    const { user } = await showApp(route, { profiles: [] });
+    await user.click(await button("In use 0"));
+    expect(screen.getByText("No profile uses these yet.")).toBeTruthy();
+  });
+
+  test("doesn't ask the servers again when it opens", async () => {
+    const { user, called } = await showApp({ screen: "models" });
+    const asked = () => called("models").filter(([, check]) => check).length;
+    const all = await button("All 39 models");
+    const before = asked();
+    await user.click(all);
+    await button("In use 2");
+    await new Promise((done) => setTimeout(done, 50));
+    expect(asked()).toBe(before);
+  });
+
+  test("deletes the key", async () => {
+    const { rho, user } = await showApp(route);
+    await button("Replace key…");
+    await user.click(await button("Delete key…"));
+    const shown = await dialog("Delete the API key of openai-api?");
+    await user.click(shown.getByRole("button", { name: "Delete key" }));
+    await shown.findByText(/^sbx is asking in Terminal/);
+    rho.answerKey("openai-api", false);
+    window.dispatchEvent(new Event("focus"));
+    await screen.findByText("This server’s API key is missing");
+    await button("Enter key…");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("goes back to Models once the server is gone", async () => {
+    const { rho, user } = await showApp(route);
+    const { approve, models } = rho;
+    let isGone = false;
+    rho.approve = async (operation, id) => {
+      isGone = true;
+      return approve(operation, id);
+    };
+    rho.models = async (check) =>
+      (await models(check)).filter(
+        ({ provider }) => !isGone || provider !== "openai-api",
+      );
+    await user.click(await button("Remove server…"));
+    const shown = await dialog(/^Remove openai-api/);
+    await user.click(await shown.findByRole("checkbox"));
+    const remove = shown.getByRole("button", { name: "Remove server" });
+    await waitFor(() => enabled(remove));
+    await user.click(remove);
+    await heading("Models");
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "openai-api" })).toBeNull(),
+    );
+    await heading("workstation");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("says if the server doesn't answer", async () => {
+    const { user, called } = await showApp(
+      { screen: "server-models", provider: "workstation" },
+      { models: [{ ...ownServer(6), error: "No answer." }] },
+    );
+    const check = await button("Check again");
+    const asked = () => called("models").filter(([, asks]) => asks).length;
+    const before = asked();
+    await user.click(check);
+    await waitFor(() => expect(asked()).toBe(before + 1));
   });
 });
 

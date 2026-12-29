@@ -14,6 +14,7 @@ import {
   count,
   list,
   modelLabel,
+  modelParts,
   serverName,
   serverOf,
   startModel,
@@ -41,17 +42,44 @@ export function ProfileModels({
   const [only, setOnly] = useState(models !== undefined || choosing || !usual);
   // rho refuses a list with a model that it doesn't have.
   const gone = models?.filter((name) => !serverOf(name, servers)) ?? [];
-  const [chosen, setChosen] = useState(
-    models?.filter((name) => !gone.includes(name)) ?? [],
+  // Fixed while the dialog is open, so that a row never moves under the pointer.
+  const [had] = useState(
+    () => models?.filter((name) => !gone.includes(name)) ?? [],
   );
+  const [chosen, setChosen] = useState(had);
   const [query, setQuery] = useState("");
   const wanted = query.trim().toLowerCase();
-  const groups = servers
-    .map((server) => ({
-      server,
-      items: server.models.filter(
-        ({ id, added }) => added && id.toLowerCase().includes(wanted),
-      ),
+  const groups = [
+    {
+      title: "In this profile",
+      note: "",
+      items: had.flatMap((name) => {
+        const server = serverOf(name, servers);
+        if (!server) return [];
+        const { provider } = server;
+        // Its server's own group, which says this too, might not be there.
+        const note = lacksKey(server) ? `${provider}, key missing` : provider;
+        return [{ name, id: modelParts(name).id, note }];
+      }),
+    },
+    ...servers.map((server) => ({
+      title: server.provider,
+      note: !server.needsKey
+        ? "No API key needed"
+        : lacksKey(server)
+          ? "Needs an API key, which is missing"
+          : "Needs an API key",
+      items: server.models
+        .filter(({ added }) => added)
+        .map(({ id }) => ({ name: `${server.provider}/${id}`, id, note: "" }))
+        .filter(({ name }) => !had.includes(name)),
+    })),
+  ]
+    .map((group, index) => ({
+      ...group,
+      // A server can have any name.
+      key: index === 0 ? "" : group.title,
+      items: group.items.filter(({ id }) => id.toLowerCase().includes(wanted)),
     }))
     .filter(({ items }) => items.length > 0);
   const paid = keyServers(chosen, servers);
@@ -129,30 +157,24 @@ export function ProfileModels({
             // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard must reach it
             tabIndex={0}
           >
-            {groups.map(({ server, items }) => (
-              <div key={server.provider} className="model-group">
+            {groups.map(({ key, title, note, items }) => (
+              <div key={key} className="model-group">
                 <div className="spread">
-                  <h3 className="t-label">{server.provider}</h3>
-                  <span className="t-cap">
-                    {!server.needsKey
-                      ? "No API key needed"
-                      : server.keyStored === false
-                        ? "Needs an API key, which is missing"
-                        : "Needs an API key"}
-                  </span>
+                  <h3 className="t-label">{title}</h3>
+                  <span className="t-cap">{note}</span>
                 </div>
-                {items.map(({ id }) => {
-                  const name = `${server.provider}/${id}`;
-                  return (
-                    <Checkbox
-                      key={id}
-                      checked={chosen.includes(name)}
-                      onChange={() => toggle(name)}
-                    >
-                      <span className="mono reads">{id}</span>
-                    </Checkbox>
-                  );
-                })}
+                {items.map((item) => (
+                  <Checkbox
+                    key={item.name}
+                    checked={chosen.includes(item.name)}
+                    onChange={() => toggle(item.name)}
+                  >
+                    <span className="spread">
+                      <span className="mono reads">{item.id}</span>{" "}
+                      {item.note && <span className="t-cap">{item.note}</span>}
+                    </span>
+                  </Checkbox>
+                ))}
               </div>
             ))}
             {groups.length === 0 && (
@@ -189,6 +211,9 @@ export function ProfileModels({
     </Dialog>
   );
 }
+
+const lacksKey = ({ needsKey, keyStored }: ListedProvider) =>
+  needsKey === true && keyStored === false;
 
 /** The servers of these models that need an API key. */
 export function keyServers(

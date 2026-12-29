@@ -1,67 +1,31 @@
-import { useState } from "react";
-import {
-  Button,
-  Menu,
-  type MenuItem,
-  Notice,
-  SearchField,
-  Sheet,
-  Table,
-  Tag,
-} from "../design/index.ts";
-import type { ListedProvider, ModelRef } from "../rho/client.ts";
-import {
-  useLoaded,
-  useProfiles,
-  useRho,
-  useServers,
-  useTask,
-} from "../rho/context.tsx";
-import { count, list } from "../rho/text.ts";
-import { DeleteKey, RemoveModel, RemoveServer } from "./delete-dialogs.tsx";
-import { useEnterKey } from "./enter-key.tsx";
-import { KeyNote } from "./key-users.tsx";
+import { Button, Menu, type MenuItem, Notice, Sheet } from "../design/index.ts";
+import type { ListedProvider } from "../rho/client.ts";
+import { useLoaded, useRho, useServers } from "../rho/context.tsx";
+import { count } from "../rho/text.ts";
 import { Names, Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
+import {
+  KeyState,
+  ModelTable,
+  NoAnswer,
+  type ServerActions,
+  shownUrl,
+  useServerActions,
+  useUsers,
+} from "./server-parts.tsx";
 
-/** The address as the user knows it. In a sandbox, this Mac has another name. */
-export function shownUrl(baseUrl: string): string {
-  return baseUrl.replace("//host.docker.internal", "//localhost");
-}
-
-const number = (value: number | undefined) =>
-  value === undefined ? "Not set" : value.toLocaleString("en-GB");
-
-/** A server with a key and more models than this shows only those in use. */
+/** A server with more models than this shows only some, and has its own page. */
 const MANY = 5;
-
-type Open =
-  | { is: "model"; server: ListedProvider; id: string }
-  | { is: "server" | "key"; server: ListedProvider };
+/** How many models to offer from those that a server has and rho doesn't. */
+const OFFERED = 3;
 
 export function Models() {
   const rho = useRho();
   const open = useOpen();
-  const task = useTask();
-  const enterKey = useEnterKey();
   const { data: servers, error, loading, reload } = useServers();
   const { data: keys } = useLoaded("keys", rho.keys);
-  const [dialog, setDialog] = useState<Open>();
-  const start = (model: ModelRef) =>
-    task.run(() => rho.startWith(model)).then(reload);
-  const askKey = ({ provider, keyStored }: ListedProvider) =>
-    task.run(() =>
-      enterKey(
-        (server) => server.provider === provider,
-        keyStored ? { replaces: true } : {},
-      ),
-    );
+  const actions = useServerActions(reload);
   const others = keys?.filter(({ provider }) => provider === null) ?? [];
-  const close = () => setDialog(undefined);
-  const done = () => {
-    close();
-    reload();
-  };
   return (
     <Sheet
       title="Models"
@@ -77,7 +41,7 @@ export function Models() {
         </>
       }
     >
-      <Problem error={task.error ?? error} />
+      <Problem error={actions.error ?? error} />
       {!servers && loading && (
         <p className="mid">Asking your servers for their models…</p>
       )}
@@ -89,11 +53,8 @@ export function Models() {
           key={server.provider}
           server={server}
           checking={loading}
-          busy={task.running}
           onCheck={reload}
-          onStart={start}
-          onKey={() => askKey(server)}
-          onOpen={setDialog}
+          actions={actions}
         />
       ))}
       {others.length > 0 && (
@@ -105,20 +66,7 @@ export function Models() {
           </p>
         </Notice>
       )}
-      {dialog?.is === "model" && (
-        <RemoveModel
-          server={dialog.server}
-          id={dialog.id}
-          onClose={close}
-          onDone={done}
-        />
-      )}
-      {dialog?.is === "server" && (
-        <RemoveServer server={dialog.server} onClose={close} onDone={done} />
-      )}
-      {dialog?.is === "key" && (
-        <DeleteKey server={dialog.server} onClose={close} onDone={done} />
-      )}
+      {actions.dialogs}
     </Sheet>
   );
 }
@@ -126,48 +74,35 @@ export function Models() {
 function Server({
   server,
   checking,
-  busy,
   onCheck,
-  onStart,
-  onKey,
-  onOpen,
+  actions,
 }: {
   server: ListedProvider;
   checking: boolean;
-  busy: boolean;
   onCheck: () => void;
-  onStart: (model: ModelRef) => void;
-  onKey: () => void;
-  onOpen: (dialog: Open) => void;
+  actions: ServerActions;
 }) {
   const { provider, baseUrl, error, models, needsKey, keyCommand, keyStored } =
     server;
   const open = useOpen();
-  const { data: profiles } = useProfiles();
-  const [showsAll, setShowsAll] = useState(false);
-  const [query, setQuery] = useState("");
+  const usersOf = useUsers(provider);
   const url = shownUrl(baseUrl);
   const added = models.filter((model) => model.added);
   const others = models.filter((model) => !model.added);
-  const usersOf = (id: string) =>
-    profiles
-      ?.filter((profile) => profile.models?.includes(`${provider}/${id}`))
-      .map(({ name }) => name) ?? [];
+  const more = others.length - OFFERED;
 
-  const folds = needsKey === true && added.length > MANY;
-  const used = added.filter(({ id }) => usersOf(id).length > 0);
-  const wanted = query.trim().toLowerCase();
+  const folds = added.length > MANY;
   const shown = !folds
     ? added
-    : showsAll
-      ? added.filter(({ id }) => id.toLowerCase().includes(wanted))
-      : used;
+    : needsKey
+      ? added.filter(({ id }) => usersOf?.(id).length)
+      : mostImportant(added);
   const menu: MenuItem[] = [
     ...(keyCommand
       ? [
           {
             label: keyStored ? "Replace key…" : "Enter key…",
-            onSelect: onKey,
+            onSelect: () => actions.enterKey(server),
           },
         ]
       : []),
@@ -176,14 +111,14 @@ function Server({
           {
             label: "Delete key…",
             deletes: true,
-            onSelect: () => onOpen({ is: "key", server }),
+            onSelect: () => actions.deleteKey(server),
           },
         ]
       : []),
     {
       label: "Remove server…",
       deletes: true,
-      onSelect: () => onOpen({ is: "server", server }),
+      onSelect: () => actions.removeServer(server),
     },
   ];
   return (
@@ -195,116 +130,34 @@ function Server({
         </div>
         <Menu label={`More for ${provider}`} items={menu} />
       </div>
-      {needsKey && <KeyState server={server} busy={busy} onKey={onKey} />}
+      {needsKey && <KeyState server={server} actions={actions} />}
       {error && (
-        <Notice
-          tone="warn"
-          action={
-            <Button size="sm" disabled={checking} onClick={onCheck}>
-              {checking ? "Checking…" : "Check again"}
-            </Button>
-          }
-        >
-          <p>rho can’t reach this server. Start it, then check again.</p>
-          <p className="t-cap reads selectable">{error}</p>
-        </Notice>
-      )}
-      {folds && showsAll && (
-        <div className="find-model">
-          <SearchField
-            label="Find a model"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
+        <NoAnswer error={error} checking={checking} onCheck={onCheck} />
       )}
       {folds && shown.length === 0 ? (
-        <p className="mid">
-          {showsAll
-            ? "No model matches. Try a shorter name."
-            : "No profile uses these yet."}
-        </p>
+        usersOf && <p className="mid">No profile uses these yet.</p>
       ) : (
-        <Table
-          label={`Models of ${provider}`}
-          snug
-          minWidth={640}
-          columns={[
-            { key: "model", title: "Model", width: "38%" },
-            { key: "context", title: "Context", width: "16%" },
-            { key: "output", title: "Max output", width: "16%" },
-            { key: "images", title: "Images", width: "11%" },
-            { key: "thinking", title: "Thinking", width: "11%" },
-            { key: "more", width: "8%", end: true },
-          ]}
-          rows={shown.map((model) => {
-            const users = usersOf(model.id);
-            return {
-              id: model.id,
-              model: (
-                <span className="line">
-                  <span className="mono reads">{model.id}</span>
-                  {model.start && <Tag>Pi starts with this</Tag>}
-                  {needsKey && users.length > 0 && (
-                    <Tag>Used by {list(users)}</Tag>
-                  )}
-                  {needsKey && !folds && profiles && users.length === 0 && (
-                    <Tag>No profile uses this</Tag>
-                  )}
-                  {model.offered === false && (
-                    <Tag tone="warn">No longer on this server</Tag>
-                  )}
-                </span>
-              ),
-              context: number(model.contextWindow),
-              output: number(model.maxTokens),
-              images: model.images ? "Yes" : "No",
-              thinking: model.thinking ? "Yes" : "No",
-              more: (
-                <Menu
-                  label={`More for ${model.id}`}
-                  items={[
-                    // Only a profile can make Pi start with a model that needs a key.
-                    ...(model.start || needsKey
-                      ? []
-                      : [
-                          {
-                            label: "Start Pi with this",
-                            onSelect: () => onStart({ provider, id: model.id }),
-                          },
-                        ]),
-                    {
-                      label: "Remove model…",
-                      deletes: true,
-                      onSelect: () =>
-                        onOpen({ is: "model", server, id: model.id }),
-                    },
-                  ]}
-                />
-              ),
-            };
-          })}
+        <ModelTable
+          server={server}
+          models={shown}
+          actions={actions}
+          marksUnused={!folds}
         />
       )}
       {folds && (
         <div>
           <Button
             size="sm"
-            onClick={() => {
-              setShowsAll(!showsAll);
-              setQuery("");
-            }}
+            onClick={() => open({ screen: "server-models", provider })}
           >
-            {showsAll
-              ? "Show only the ones in use"
-              : `Show all ${count(added.length, "model")}`}
+            All {count(added.length, "model")}
           </Button>
         </div>
       )}
       {others.length > 0 && (
         <div className="line">
           <span className="mid">Also on this server</span>
-          {others.map(({ id }) => (
+          {others.slice(0, OFFERED).map(({ id }) => (
             <Button
               key={id}
               size="sm"
@@ -315,58 +168,24 @@ function Server({
               {id}
             </Button>
           ))}
+          {more > 0 && (
+            <Button
+              size="sm"
+              kind="quiet"
+              onClick={() => open({ screen: "add-server", url })}
+            >
+              {more} more…
+            </Button>
+          )}
         </div>
       )}
     </section>
   );
 }
 
-/** Whether a server's key is there, and who can use the server. */
-function KeyState({
-  server: { keyCommand, keyStored, keyNote },
-  busy,
-  onKey,
-}: {
-  server: ListedProvider;
-  busy: boolean;
-  onKey: () => void;
-}) {
-  const only =
-    "Only projects whose profile lists one of these models can use it.";
-  const enter = (
-    <Button size="sm" disabled={busy} onClick={onKey}>
-      Enter key…
-    </Button>
-  );
-  return (
-    <>
-      {!keyCommand ? (
-        // Another server has the same address, and that one has the key.
-        <Notice icon="lock">{only}</Notice>
-      ) : keyStored ? (
-        <Notice icon="key">
-          <p>
-            <strong className="inline">Has an API key.</strong> {only}
-          </p>
-        </Notice>
-      ) : keyStored === false ? (
-        <Notice
-          tone="warn"
-          title="This server’s API key is missing"
-          action={enter}
-        >
-          Pi can’t use its models until you enter one.
-        </Notice>
-      ) : (
-        <Notice
-          tone="warn"
-          title="rho can’t tell whether this server has its API key"
-          action={enter}
-        >
-          sbx didn’t say which keys it has.
-        </Notice>
-      )}
-      {keyNote && <KeyNote>{keyNote}</KeyNote>}
-    </>
-  );
+/** The model that Pi starts with, then those with a warning, then the others. */
+function mostImportant(models: ListedProvider["models"]) {
+  const rank = ({ start, offered }: (typeof models)[number]) =>
+    start ? 0 : offered === false ? 1 : 2;
+  return models.toSorted((a, b) => rank(a) - rank(b)).slice(0, MANY);
 }

@@ -265,6 +265,38 @@ body {
 .rho-table tbody th {
   overflow-wrap: anywhere;
 }
+.table-empty {
+  padding: var(--s4) 0;
+}
+/* It reaches the edges of the sheet. If the window is too low, the sheet scrolls. */
+.rho-sheet > .rho-tablebox.is-scrolling {
+  flex: 1 0 0;
+  min-height: 200px;
+  overflow: auto;
+  margin: 0 -40px -40px;
+  padding: 0 40px 24px;
+  scroll-padding-top: 36px;
+}
+.rho-tablebox.is-scrolling:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--r-sheet);
+}
+.is-scrolling thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--paper);
+}
+/* Below the focus ring, which they would hide. */
+.is-scrolling:focus-visible thead th {
+  top: 2px;
+}
+/* In view even if the table is scrolled sideways. */
+.is-scrolling .table-empty {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+}
 .rho-empty.is-outlined {
   padding: 56px 32px;
   border-radius: var(--r-sheet);
@@ -677,7 +709,13 @@ body {
   align-items: flex-start;
 }
 .find-model {
-  max-width: 320px;
+  flex: 0 1 320px;
+}
+.notice-buttons {
+  flex: none;
+  display: flex;
+  gap: var(--s2);
+  margin: -4px 0;
 }
 .rho-row.is-model {
   padding: 8px 0;

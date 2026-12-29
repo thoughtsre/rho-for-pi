@@ -37,6 +37,8 @@ export type Route =
       back?: Route;
     }
   | { screen: "models" }
+  /** All of one server's models. */
+  | { screen: "server-models"; provider: string }
   /**
    * `model` is the only one to tick, if there is one. `openai` starts with
    * OpenAI's API instead of the user's own server.
