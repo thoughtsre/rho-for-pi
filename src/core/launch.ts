@@ -83,6 +83,8 @@ export type LaunchEvent =
       settings: number;
       /** The `host:port` of each model server. */
       hosts: string[];
+      /** The other servers that need an API key, which stay blocked. */
+      blocked: string[];
       model: string;
     }
   | { type: "started"; step: LaunchStep }
@@ -115,6 +117,7 @@ export async function prepareLaunch(
     packages: project.packages.length,
     settings: Object.keys(project.settings).length,
     hosts: models.hosts,
+    blocked: models.blocked,
     model: models.defaultModel,
   });
   report({ type: "done", step: "folder" });

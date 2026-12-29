@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ApplyMode } from "./apply.ts";
 import type { FileTree } from "./files.ts";
+import type { ModelRef } from "./models.ts";
 
 /** A sandbox that a plan deletes. */
 export interface PlannedSandbox {
@@ -51,6 +52,31 @@ export interface AddResourcesPlan {
   contents: string;
 }
 
+/** A profile that lists a model that a plan removes. */
+export interface AffectedProfile {
+  name: string;
+  /** How many of the removed models it lists. */
+  lists: number;
+  /** What its projects start with afterwards. Null if none is left. */
+  start: ModelRef | null;
+}
+
+/** What removing models changes. */
+interface RemovedModels {
+  /** How many models are left, with or without an API key. */
+  modelsLeft: number;
+  /**
+   * What Pi starts with afterwards, in a project that doesn't list its models.
+   * Null if every model that is left needs an API key, or none is left.
+   */
+  start: ModelRef | null;
+  profiles: AffectedProfile[];
+  /** An address that nothing needs, but existing sandboxes can reach. */
+  unusedHost?: string | undefined;
+  /** The command that deletes an API key that nothing needs. */
+  removeKeyCommand?: string | undefined;
+}
+
 /**
  * Everything that an operation is about to do. None of these can have an `id`,
  * because a preview has its own next to them.
@@ -70,28 +96,18 @@ export type Plan =
   | { kind: "deleteSandboxes"; sandboxes: PlannedSandbox[] }
   | { kind: "removeResource"; resource: string }
   | { kind: "removeProfile"; profile: string }
-  | {
+  | ({
       kind: "removeModel";
       provider: string;
       model: string;
       /** Whether the provider goes too, because it has no other models. */
       removesProvider: boolean;
-      /** The model that Pi starts with afterwards. Null if none is left. */
-      start: { provider: string; id: string } | null;
-      /** An address that nothing needs, but existing sandboxes can reach. */
-      unusedHost?: string | undefined;
-      /** The command that deletes an API key that nothing needs. */
-      removeKeyCommand?: string | undefined;
-    }
-  | {
+    } & RemovedModels)
+  | ({
       kind: "removeProvider";
       provider: string;
       models: string[];
-      /** As for `removeModel`. */
-      start: { provider: string; id: string } | null;
-      unusedHost?: string | undefined;
-      removeKeyCommand?: string | undefined;
-    };
+    } & RemovedModels);
 
 /**
  * Called once, just before the first change. Throws to stop. An operation may

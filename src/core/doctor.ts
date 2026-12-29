@@ -32,6 +32,8 @@ export interface Check {
   group: CheckGroup;
   /** The provider whose server this checks, if it does. */
   provider?: string;
+  /** What is wrong, if the user can fix it by storing the API key again. */
+  problem?: "key";
   status: "pass" | "warn" | "fail" | "skip";
   /** What was found, how to fix it, or why it was skipped. */
   message: string;
@@ -344,13 +346,16 @@ async function checkFromSandbox(
     }
     const command = keyCommand(provider);
     if (command && (status === 401 || status === 403)) {
-      return fail(
-        name,
-        withHint(
-          `The server refused with status ${status}, so its API key is probably missing or wrong. Store it with: ${command}`,
-          plainHttpNote(provider) ?? "",
+      return {
+        ...fail(
+          name,
+          withHint(
+            `The server refused with status ${status}, so its API key is probably missing or wrong. Store it with: ${command}`,
+            plainHttpNote(provider) ?? "",
+          ),
         ),
-      );
+        problem: "key",
+      };
     }
     // An error status can also come from sbx's proxy, such as 502 if the proxy
     // can't reach the server.

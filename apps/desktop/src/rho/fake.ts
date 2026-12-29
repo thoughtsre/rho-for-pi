@@ -451,6 +451,7 @@ export function demoData(): FakeData {
         packages: 1,
         settings: 2,
         hosts: ["workstation:8000"],
+        blocked: [],
         model: "workstation/qwen3-coder-30b",
       },
       { type: "done", step: "folder" },
@@ -556,12 +557,21 @@ function demoPlan(
         provider,
         model: rest.join("/"),
         removesProvider: false,
+        modelsLeft: 3,
         start: { provider: "workstation", id: "qwen3-coder-30b" },
+        profiles: [],
       };
     }
     // The app has no button for this yet.
     case "removeProvider":
-      return { kind, provider: last, models: [], start: null };
+      return {
+        kind,
+        provider: last,
+        models: [],
+        modelsLeft: 0,
+        start: null,
+        profiles: [],
+      };
   }
 }
 

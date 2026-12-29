@@ -232,5 +232,9 @@ export function addSettingsCommands(
   const { libraryDir, modelsFile } = storagePaths(home);
   addResourceCommand(program, libraryDir, cwd, ui);
   addProfileCommand(program, { libraryDir, modelsFile }, ui);
-  addModelCommand(program, modelsFile, { home, ui, inSandbox, sandboxes });
+  addModelCommand(
+    program,
+    { libraryDir, modelsFile },
+    { home, ui, inSandbox, sandboxes },
+  );
 }

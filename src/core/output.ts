@@ -86,6 +86,8 @@ export interface ListedProvider extends Pick<Provider, "baseUrl" | "host"> {
   keyCommand?: string;
   /** Whether `sbx` has the key. Left out if it didn't say. */
   keyStored?: boolean;
+  /** What else the server needs before `sbx` adds its key. */
+  keyNote?: string;
   models: ListedModel[];
 }
 

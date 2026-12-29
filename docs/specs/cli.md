@@ -109,7 +109,7 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - It replaces the sandbox's resources with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
 - It merges the project's packages and settings into Pi's own. Pi installs missing packages when it starts. If that fails, Pi warns and starts without the package.
 - Only `rho launch` accepts options after `--`.
-- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied and allowed.
+- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied, and which servers are allowed (`hosts`) or stay blocked (`blocked`).
 - `--prepared` doesn't copy anything, so use it right after `--prepare`. It blocks servers that need a key again.
 - A launch copies only the [models that the project may use](file-formats.md#models-in-a-profile). It blocks every other server that needs an API key. If it can't, Pi doesn't start.
 
@@ -415,7 +415,7 @@ sbx secret set openai
 
 `rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers. Models that aren't in the file yet are listed separately under each server. If a server can't be reached, rho says so and still lists its models from the file. With `--no-check`, it doesn't ask the servers.
 
-For a server that needs an API key, it shows whether `sbx` has the key. In `--json`, these fields are `needsKey`, `keyStored`, and `keyCommand` for the `sbx` command.
+For a server that needs an API key, it shows whether `sbx` has the key. In `--json`, these fields are `needsKey`, `keyStored`, and `keyCommand` for the `sbx` command. `keyNote` says what else a server on this machine needs.
 
 ### Removing a model
 
@@ -427,7 +427,7 @@ For a server that needs an API key, it shows whether `sbx` has the key. In `--js
 - If Pi started with the removed model, it starts with the next one in the file.
 - Existing sandboxes can still reach a removed provider's address until `rho sandbox reset`.
 - rho blocks only servers in `models.json`. After a key server's last model is removed, rho prints the `sbx` command that deletes the key. A preview has it as `removeKeyCommand`.
-
+- rho names each profile that lists a removed model, and what its projects start with afterwards. A preview has this as `profiles`.
 - `--provider` removes a provider with all its models. Its plan has the kind `removeProvider`.
 
 ## API keys
@@ -514,6 +514,7 @@ For a server that needs an API key:
 
 - The check from this Mac is skipped if the server refuses it, because only a sandbox can use the key.
 - In a project that lists one of its models, the check from the sandbox uses the key. It fails with the `sbx` command if the server refuses.
+- That failed check has `"problem": "key"` in `--json`.
 - In any other project, the check passes if the sandbox can't reach the server. Otherwise it warns, and the next launch blocks it.
 - If the server lists its models without a key, the check can't show whether the key works, and says so.
 

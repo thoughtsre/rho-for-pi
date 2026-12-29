@@ -5,7 +5,12 @@ import { UserError } from "../core/errors.ts";
 import { init } from "../core/init.ts";
 import { OPENAI_MODELS } from "../core/openai-models.ts";
 import { saveProject } from "../core/project.ts";
-import { fakeSandboxes, startServer, tempHome } from "../core/test-helpers.ts";
+import {
+  fakeSandboxes,
+  startServer,
+  tempHome,
+  write,
+} from "../core/test-helpers.ts";
 import { type Answer, ENTER, fakeUi } from "./fake-prompts.ts";
 import { type Actions, createProgram } from "./program.ts";
 
@@ -964,7 +969,7 @@ test("removes a provider with all its models", async () => {
   );
   expect(plan).toMatchObject({
     ...{ kind: "removeProvider", provider: "office", models: ["x", "y"] },
-    ...{ start: { provider: "local", id: "m" } },
+    ...{ start: { provider: "local", id: "m" }, modelsLeft: 1, profiles: [] },
     unusedHost: "office.example:443",
     removeKeyCommand: "sbx secret rm --placeholder sbx-office",
   });
@@ -975,6 +980,41 @@ test("removes a provider with all its models", async () => {
   const wrong = await rho("remove --provider nope -y");
   expect(wrong.error).toContain('no provider "nope"');
   expect((await rho("remove x --provider office -y")).error).toContain("both");
+});
+
+test("says which profiles list a removed model", async () => {
+  save({
+    local: provider("models.example", "m"),
+    office: { ...provider("office.example", "x", "y"), apiKey: "sbx-office" },
+  });
+  const profile = (name: string, models: string[]) =>
+    write(
+      home,
+      `.config/rho/library/profiles/${name}.json`,
+      JSON.stringify({ schemaVersion: 1, name, models }),
+    );
+  profile("coding", ["office/x", "office/y", "local/m"]);
+  profile("paid", ["office/x"]);
+  profile("plain", ["local/m"]);
+  const preview = async (command: string) =>
+    JSON.parse((await rho(`${command} --preview`)).out).profiles;
+  const local = { provider: "local", id: "m" };
+  expect(await preview("remove --provider office")).toEqual([
+    { name: "coding", lists: 2, start: local },
+    { name: "paid", lists: 1, start: null },
+  ]);
+  expect(await preview("remove office/x")).toEqual([
+    { name: "coding", lists: 1, start: { provider: "office", id: "y" } },
+    { name: "paid", lists: 1, start: null },
+  ]);
+  const { messages } = await rho("remove --provider office", [false]);
+  expect(messages[0]).toContain(
+    'Profile "coding" lists 2 of these 2 models. Projects with its list will start with m (local).',
+  );
+  expect(messages[0]).toContain("will have no model left");
+  expect((await rho("remove office/x", [false])).messages[0]).toContain(
+    'Profile "paid" lists it.',
+  );
 });
 
 test("adds a server with a key from JSON", async () => {
@@ -1014,6 +1054,7 @@ test("lists which providers need a key, without calling that an error", async ()
   const [found] = JSON.parse((await rho("list --json")).out);
   expect(found).toMatchObject({
     ...{ needsKey: true, keyCommand: command, keyStored: false },
+    keyNote: expect.stringContaining("secret.allowPlaintextHTTP"),
   });
   expect(found).not.toHaveProperty("error");
   expect(found.models[0]).toMatchObject({ start: false, offered: null });

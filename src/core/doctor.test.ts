@@ -372,7 +372,9 @@ test("checks a server with a key only from a project that lists it", async () =>
 
   fake.network.status = 401;
   const refused = (await run()).at(-1);
-  expect(refused).toMatchObject({ status: "fail", provider: "paid" });
+  expect(refused).toMatchObject({
+    ...{ status: "fail", provider: "paid", problem: "key" },
+  });
   expect(refused?.message).toContain(
     "sbx secret set-custom --host localhost --placeholder sbx-paid",
   );

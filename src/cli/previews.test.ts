@@ -156,7 +156,11 @@ const cases: {
   },
   {
     command: "model remove m",
-    plan: { kind: "removeModel", model: "m", start: null },
+    before: () => rho("profile edit coding --models local/m"),
+    plan: {
+      ...{ kind: "removeModel", model: "m", start: null, modelsLeft: 0 },
+      profiles: [{ name: "coding", lists: 1, start: null }],
+    },
     change: () =>
       write(
         home,
@@ -174,7 +178,7 @@ const cases: {
   },
   {
     command: "model remove --provider local",
-    plan: { kind: "removeProvider", models: ["m"], start: null },
+    plan: { kind: "removeProvider", models: ["m"], start: null, profiles: [] },
     change: () =>
       write(
         home,

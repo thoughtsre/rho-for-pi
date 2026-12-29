@@ -1,6 +1,11 @@
 import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
-import { hasKey, keyCommand, removeKeyCommand } from "../core/model-keys.ts";
+import {
+  hasKey,
+  keyCommand,
+  plainHttpNote,
+  removeKeyCommand,
+} from "../core/model-keys.ts";
 import {
   fetchModels,
   NeedsKeyError,
@@ -24,7 +29,8 @@ import {
 } from "../core/models.ts";
 import { parseNewModels, probeServer } from "../core/new-models.ts";
 import type { ListedModel, ListedProvider } from "../core/output.ts";
-import type { Plan } from "../core/plan.ts";
+import type { AffectedProfile, Plan } from "../core/plan.ts";
+import { listProfiles, type Profile } from "../core/profile.ts";
 import {
   type ApprovalOptions,
   addApprovalOptions,
@@ -51,7 +57,7 @@ const MANY = 5;
 /** Add `rho model`, which manages models.json. */
 export function addModelCommand(
   program: Command,
-  file: string,
+  { libraryDir, modelsFile: file }: { libraryDir: string; modelsFile: string },
   context: ModelContext,
 ): void {
   const { ui, inSandbox } = context;
@@ -223,13 +229,15 @@ export function addModelCommand(
       if (options.provider !== undefined && id !== undefined) {
         throw new UserError("Give a model or --provider, not both.");
       }
+      const profiles = await listProfiles(libraryDir);
       const removal =
         options.provider === undefined
           ? describeRemoval(
               providers,
               await selectModel(modelRefs(providers), id, ui),
+              profiles,
             )
-          : describeProviderRemoval(providers, options.provider);
+          : describeProviderRemoval(providers, options.provider, profiles);
       const { question, plan } = removal;
       await withApproval(ui, options, async ({ confirm, approve }) => {
         if (!(await confirm(question))) return;
@@ -307,6 +315,7 @@ async function compare(
 ): Promise<ListedProvider> {
   const { name, baseUrl, host, models, needsKey } = provider;
   const command = keyCommand(provider);
+  const note = plainHttpNote(provider);
   let offered: ServerModel[] | undefined;
   let error: string | undefined;
   try {
@@ -336,6 +345,7 @@ async function compare(
     ...(error !== undefined && { error }),
     ...(needsKey && { needsKey }),
     ...(command !== undefined && { keyCommand: command }),
+    ...(note !== undefined && { keyNote: note }),
     models: [...added, ...others],
   };
 }
@@ -391,13 +401,15 @@ type Removal = Extract<Plan, { kind: "removeModel" | "removeProvider" }>;
 function describeRemoval(
   providers: Provider[],
   model: ModelRef,
+  profiles: Profile[],
 ): { question: string; plan: Removal } {
   const left = modelRefs(providers).filter((other) => !isSame(other, model));
   const ownerGoes = !left.some(({ provider }) => provider === model.provider);
-  const { effects, start, ...unused } = effectsOf(
+  const { effects, ...rest } = effectsOf(
     providers,
     left,
     ownerGoes ? model.provider : undefined,
+    profiles,
   );
   if (ownerGoes) {
     effects.unshift(
@@ -411,8 +423,7 @@ function describeRemoval(
       provider: model.provider,
       model: model.id,
       removesProvider: ownerGoes,
-      start,
-      ...unused,
+      ...rest,
     },
   };
 }
@@ -420,6 +431,7 @@ function describeRemoval(
 function describeProviderRemoval(
   providers: Provider[],
   name: string,
+  profiles: Profile[],
 ): { question: string; plan: Removal } {
   const owner = providers.find((item) => item.name === name);
   if (!owner) {
@@ -428,7 +440,7 @@ function describeProviderRemoval(
     );
   }
   const left = modelRefs(providers).filter(({ provider }) => provider !== name);
-  const { effects, ...rest } = effectsOf(providers, left, name);
+  const { effects, ...rest } = effectsOf(providers, left, name, profiles);
   const { models } = owner;
   const what =
     models.length > MANY ? `${models.length} models` : models.join(", ");
@@ -445,6 +457,7 @@ function effectsOf(
   providers: Provider[],
   left: ModelRef[],
   gone: string | undefined,
+  profiles: Profile[],
 ) {
   const start = startModel(providers);
   const next = startModel(
@@ -467,6 +480,18 @@ function effectsOf(
         : "Every model that is left needs an API key, so Pi will start only in projects that list one.",
     );
   }
+  const affected = affectedProfiles(providers, left, profiles);
+  const removed = modelRefs(providers).length - left.length;
+  for (const { name, lists, start } of affected) {
+    const what = removed === 1 ? "it" : `${lists} of these ${removed} models`;
+    effects.push(
+      `Profile "${name}" lists ${what}. ${
+        start
+          ? `Projects with its list will start with ${modelTitle(start)}.`
+          : "Projects with its list will have no model left, so Pi can't start in them."
+      }`,
+    );
+  }
   const owner = providers.find(({ name }) => name === gone);
   const others = providers.filter(({ name }) => name !== gone);
   const hostInUse = others.some(({ host }) => host === owner?.host);
@@ -474,8 +499,28 @@ function effectsOf(
   const keyInUse = others.some((other) => removeKeyCommand(other) === command);
   return {
     effects,
+    modelsLeft: left.length,
     start: next ?? null,
+    profiles: affected,
     unusedHost: hostInUse ? undefined : owner?.host,
     removeKeyCommand: keyInUse ? undefined : command,
   };
+}
+
+/** The profiles that list a model that isn't in `left`. */
+function affectedProfiles(
+  providers: Provider[],
+  left: ModelRef[],
+  profiles: Profile[],
+): AffectedProfile[] {
+  const kept = new Map(left.map((model) => [modelName(model), model]));
+  const removed = modelRefs(providers)
+    .map(modelName)
+    .filter((name) => !kept.has(name));
+  return profiles.flatMap(({ name, models = [] }) => {
+    const lists = models.filter((item) => removed.includes(item)).length;
+    if (lists === 0) return [];
+    const first = models.find((item) => kept.has(item));
+    return [{ name, lists, start: kept.get(first ?? "") ?? null }];
+  });
 }

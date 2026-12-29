@@ -246,7 +246,7 @@ test("prepares a launch step by step, and then runs only Pi", async () => {
   expect(events[1]).toEqual({
     ...{ type: "plan", project: project.id, folder: work },
     ...{ resources: 0, packages: 0, settings: 0 },
-    ...{ hosts: ["models.example:443"], model: "local/m" },
+    ...{ hosts: ["models.example:443"], blocked: [], model: "local/m" },
   });
   expect(events).toContainEqual({
     ...{ type: "done", step: "sandbox", was: "stopped" },
@@ -358,6 +358,16 @@ test("a prepared launch blocks the server again", async () => {
   await withKeyServer();
   await launch({ ...options(work), piArgs: [], prepared: true });
   expect(fake.calls).toEqual([`block ${PAID}`, "pi --model local/m"]);
+});
+
+test("the plan names the servers that stay blocked", async () => {
+  await withKeyServer();
+  const { events } = await prepare();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      ...{ type: "plan", hosts: ["models.example:443"], blocked: [PAID] },
+    }),
+  );
 });
 
 test("a model that the project may not use falls back to its first", async () => {
