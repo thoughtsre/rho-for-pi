@@ -66,7 +66,7 @@ export function ServerModels({ provider }: { provider: string }) {
       gap={20}
       actions={
         <Button kind="quiet" onClick={() => actions.removeServer(server)}>
-          Remove server…
+          Remove provider…
         </Button>
       }
     >

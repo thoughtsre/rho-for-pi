@@ -68,7 +68,7 @@ export function addModelCommand(
 
   const add = model
     .command("add")
-    .description("connect to a model server, and choose which models to add")
+    .description("connect to a model provider, and choose which models to add")
     .argument("[id...]", "the models to add. Without any, rho asks.");
   addModelOptions(add).action(
     async (ids: string[], options: AddModelOptions) => {
@@ -257,7 +257,7 @@ export function addModelCommand(
         }
         if (plan.removeKeyCommand) {
           ui.print(
-            `rho no longer blocks this server, so delete its API key too: ${plan.removeKeyCommand}`,
+            `rho no longer blocks this provider, so delete its API key too: ${plan.removeKeyCommand}`,
           );
         }
       });

@@ -123,8 +123,8 @@ function LaunchStep({
     copy: ["Copy resources and settings", launch.plan && copyNote(launch.plan)],
     network: [
       (launch.plan?.hosts.length ?? 1) === 1
-        ? "Allow the model server"
-        : "Allow the model servers",
+        ? "Allow the model provider"
+        : "Allow the model providers",
       launch.plan && networkNote(launch.plan, servers),
     ],
     open: [
@@ -154,7 +154,7 @@ function LaunchStep({
   );
 }
 
-/** Such as `workstation:8000. Servers with an API key stay blocked.` */
+/** Such as `workstation:8000. Providers with an API key stay blocked.` */
 function networkNote(
   { hosts, blocked }: NonNullable<Launch["plan"]>,
   servers: ListedProvider[] | undefined,
@@ -164,7 +164,7 @@ function networkNote(
   const some = servers?.some(
     ({ needsKey, host }) => needsKey && hosts.includes(host),
   );
-  return `${allowed}. ${some ? "Other servers" : "Servers"} with an API key stay blocked.`;
+  return `${allowed}. ${some ? "Other providers" : "Providers"} with an API key stay blocked.`;
 }
 
 function sandboxNote(
@@ -293,7 +293,7 @@ function NoModel({ launch: { folder, target, error } }: { launch: Launch }) {
           className="link is-inline"
           onClick={() => open({ screen: "add-server" })}
         >
-          add a server that needs no key
+          add a provider that needs no key
         </button>
         . Every project {project?.models ? "without a list " : ""}can use its
         models.
@@ -351,7 +351,7 @@ function WhatNow({ launch }: { launch: Launch }) {
           </Button>
         ) : error?.code === "no-model" ? (
           <Button kind="main" onClick={() => open({ screen: "add-server" })}>
-            Add a server
+            Add a provider
           </Button>
         ) : (
           <Button kind="main" onClick={again}>

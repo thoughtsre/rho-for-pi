@@ -94,7 +94,7 @@ export function AddServer({
   const back = () => open({ screen: known ? "models" : "welcome" });
   return (
     <Sheet
-      title="Add a model server"
+      title="Add a model provider"
       gap={28}
       parent={
         hasModels(providers) ? { label: "Models", open: back } : undefined
@@ -102,7 +102,7 @@ export function AddServer({
     >
       <div>
         <Segmented
-          label="Which server"
+          label="Which provider"
           options={[
             { value: "own", label: "Your own server" },
             { value: "openai", label: "OpenAI’s API" },
@@ -299,7 +299,7 @@ function OwnServer({
             onChange={(event) => setName(event.target.value)}
             hint={
               existing
-                ? "You have this server already."
+                ? "You have this provider already."
                 : "Taken from the address. Change it if you like."
             }
           />

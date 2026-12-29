@@ -101,7 +101,7 @@ const thinkingLevelMap = {
 test("sets up the first model", async () => {
   rmSync(file);
   const { asked, messages, said, out, error, left } = await rho("add", [
-    "a new server",
+    "a new provider",
     url,
     ENTER,
     ["big"],
@@ -120,8 +120,8 @@ test("sets up the first model", async () => {
     "Save these settings, or choose a model to change?",
   ]);
   expect(asked[0]?.choices).toEqual([
-    "a new server",
-    "OpenAI's API  needs an API key",
+    "a new provider",
+    "OpenAI's API    needs an API key",
   ]);
   expect(asked[2]?.initial).toBe("local");
   expect(asked[3]?.choices).toEqual([
@@ -159,7 +159,7 @@ test("sets up the first model", async () => {
 
 test("explains every bad answer", async () => {
   const { asked, messages, said, error, left } = await rho("add", [
-    "a new server",
+    "a new provider",
     "",
     "localhost",
     "http://localhost:1/v1",
@@ -210,14 +210,14 @@ test("explains every bad answer", async () => {
 test("adds /v1 to the URL if that is where the models are", async () => {
   rmSync(file);
   const typed = url.replace("/v1", "/");
-  await rho("add", ["a new server", typed, ENTER, ["big"], false, "Save"]);
+  await rho("add", ["a new provider", typed, ENTER, ["big"], false, "Save"]);
   expect(saved().providers.local.baseUrl).toBe(baseUrl);
 });
 
 test("changes a model's settings before saving", async () => {
   rmSync(file);
   const { asked, said, left } = await rho("add", [
-    "a new server",
+    "a new provider",
     url,
     ENTER,
     ["big"],
@@ -262,7 +262,7 @@ test("changes a model's settings before saving", async () => {
 
 test("a second run adds to the same provider, and can change the start", async () => {
   rmSync(file);
-  await rho("add", ["a new server", url, ENTER, ["big"], false, "Save"]);
+  await rho("add", ["a new provider", url, ENTER, ["big"], false, "Save"]);
   const second = await rho("add", [
     "local",
     ["small"],
@@ -271,9 +271,9 @@ test("a second run adds to the same provider, and can change the start", async (
     "Save",
   ]);
   expect(second.asked[0]?.choices).toEqual([
-    `local         localhost:${server.port}`,
-    "a new server",
-    "OpenAI's API  needs an API key",
+    `local           localhost:${server.port}`,
+    "a new provider",
+    "OpenAI's API    needs an API key",
   ]);
   expect(second.busy).toEqual(["Asking local for its models"]);
   expect(second.messages).not.toContain("Server URL");
@@ -298,7 +298,7 @@ test("a second run adds to the same provider, and can change the start", async (
   offered.pop();
   const before = text();
   // Typing the URL again finds the same provider.
-  const fourth = await rho("add", ["a new server", `${url}/`, ENTER]);
+  const fourth = await rho("add", ["a new provider", `${url}/`, ENTER]);
   expect(fourth.messages).not.toContain("Name for this provider");
   expect(fourth.said).toContain("in the file already");
   expect(fourth.out).toBe("Nothing changed.");
@@ -328,7 +328,7 @@ test("asks again if a provider's server can't be reached", async () => {
 });
 
 test("suggests another name when the host's name is taken", async () => {
-  const { asked } = await rho("add", ["a new server", url]);
+  const { asked } = await rho("add", ["a new provider", url]);
   expect(asked[2]?.initial).toBe("local-2");
 });
 
@@ -336,7 +336,7 @@ test("keeps an edit made while the questions were open", async () => {
   // rho has read the file by the time it asks the server.
   onRequest = () => save({ local: provider("models.example", "m", "by-hand") });
   const { asked, error } = await rho("add", [
-    "a new server",
+    "a new provider",
     url,
     "mine",
     ["big"],
@@ -353,7 +353,7 @@ test("keeps an edit made while the questions were open", async () => {
 test("saves nothing if cancelled at any question, or without a terminal", async () => {
   const before = text();
   const answers: Answer[] = [
-    "a new server",
+    "a new provider",
     url,
     "mine",
     ["big", "unknown"],
@@ -380,7 +380,7 @@ test("saves nothing if cancelled at any question, or without a terminal", async 
 test("options save the same file as the questions do", async () => {
   rmSync(file);
   await rho("add", [
-    "a new server",
+    "a new provider",
     url,
     "mine",
     ["big", "small"],
@@ -498,7 +498,7 @@ test.each([
 
 test("explains a server without models", async () => {
   offered = [];
-  const { said, error } = await rho("add", ["a new server", url]);
+  const { said, error } = await rho("add", ["a new provider", url]);
   expect(said).toContain("offers no models");
   expect(error).toContain("nothing was added");
 });
@@ -861,7 +861,7 @@ test("the questions save the same file as --key", async () => {
   const withOptions = saved().providers;
   save({ local: provider("models.example", "m") });
   const { error, left, messages, asked } = await rho("add", [
-    "a new server",
+    "a new provider",
     url,
     ENTER,
     "office",
@@ -885,7 +885,7 @@ test("the questions save the same file as --key", async () => {
 test("asks where the model is again if a server needs no key", async () => {
   locked = true;
   const before = text();
-  const { messages } = await rho("add", ["a new server", url, false]);
+  const { messages } = await rho("add", ["a new provider", url, false]);
   expect(messages.at(-1)).toBe("Where is the model?");
   expect(text()).toBe(before);
 });
@@ -920,7 +920,7 @@ test("sets up OpenAI's API by asking only for the key", async () => {
   // The next time, only the key can be missing.
   fake.sandboxes.blockNetwork = async () => {};
   const { asked } = await rho("add", ["openai-api"]);
-  expect(asked[0]?.choices).not.toContain("OpenAI's API  needs an API key");
+  expect(asked[0]?.choices).not.toContain("OpenAI's API    needs an API key");
   expect(fake.calls).toEqual(["secret set openai", "secret set openai"]);
   fake.keys.push({ name: "openai", hosts: [] });
   const again = await rho("add", ["openai-api"]);

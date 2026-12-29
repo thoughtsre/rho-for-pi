@@ -107,7 +107,7 @@ function Ask({
           tone="warn"
           action={
             <Button size="sm" onClick={() => open({ screen: "add-server" })}>
-              Add a server
+              Add a provider
             </Button>
           }
         >
@@ -148,14 +148,14 @@ function Ask({
         <section className="stack-5 side-column">
           <Can
             title="Pi can change"
-            items={["Your library", "Your profiles", "Your model servers"]}
+            items={["Your library", "Your profiles", "Your model providers"]}
           />
           <Can
             title="Pi can’t"
             items={[
               "See your projects or other files",
               "Apply a profile to a project",
-              "Add a server that needs an API key",
+              "Add a provider that needs an API key",
               "Save anything without you",
             ]}
           />

@@ -181,7 +181,7 @@ export function ProfileModels({
               <p className="mid model-group">
                 {wanted
                   ? "No model matches. Try a shorter name."
-                  : "You have no models yet. Add a server in Models first."}
+                  : "You have no models yet. Add a provider in Models first."}
               </p>
             )}
           </section>

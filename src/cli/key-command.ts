@@ -40,7 +40,7 @@ export function addKeyCommand(
   const { ui, sandboxes } = context;
   const key = program
     .command("key")
-    .description("manage the API keys of model servers, which sbx holds");
+    .description("manage the API keys of model providers, which sbx holds");
 
   key
     .command("list")
@@ -57,7 +57,7 @@ export function addKeyCommand(
         return;
       }
       if (keys.length === 0) {
-        ui.print("No model server in the file needs an API key.");
+        ui.print("No provider in the file needs an API key.");
       }
       for (const { provider, host, stored, models } of keys) {
         ui.print(`${provider}  ${host}`);
@@ -141,12 +141,12 @@ export async function blockBeforeKey(
     // For a provider that has a key already, rho did this earlier.
     if (existing) return;
     throw new UserError(
-      "A server that needs an API key can't be added in the wizard. Tell the user to run this command after they exit Pi.",
+      "A provider that needs an API key can't be added in the wizard. Tell the user to run this command after they exit Pi.",
     );
   }
   const host = networkHost(name, baseUrl);
   const sameHost = before.filter((item) => item.host === host);
-  await ui.busy("Blocking the server in existing sandboxes", () =>
+  await ui.busy("Blocking the provider in existing sandboxes", () =>
     blockKeyServer({ home, sandboxes }, host, [
       ...modelRefs(sameHost).map(modelName),
       ...added,
@@ -250,7 +250,7 @@ async function selectKeyProvider(
   if (only && keyed.length === 1) return only;
   if (!prompts) throw new UserError(`Say which provider: ${names}.`);
   const chosen = await prompts.select({
-    message: "Which server's key?",
+    message: "Which provider's key?",
     choices: rows(keyed, (item) => [item.name, item.host]),
   });
   if (!chosen) throw new UserError("No provider was chosen.");

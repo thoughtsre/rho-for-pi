@@ -62,6 +62,8 @@ User-level resources are available inside the sandbox only. They are never insta
 
 The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it, so a sandbox is identified by its project and workspace together. Only the workspace is mounted in it. See [ADR-005](../decisions/005-mount-only-the-workspace.md).
 
-## Model server
+## Model provider
 
-An OpenAI-compatible endpoint that Pi uses. Its address is set once for all projects. A profile can list the models that its projects may use, and must do so for a server that needs an API key.
+An entry in `models.json`: a name, the address of an OpenAI-compatible server, and the models to use from it. It is set once for all projects. A profile can list the models that its projects may use, and must do so for a provider that needs an API key.
+
+A **server** is what answers at a provider's address.

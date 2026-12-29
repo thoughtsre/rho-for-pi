@@ -91,7 +91,7 @@ interface Server {
 /** What the user can choose besides a provider in the file. */
 type NewServer = "new" | "openai";
 
-/** Ask for a provider in the file or a new server, until one answers. */
+/** Ask for a provider in the file or a new one, until one answers. */
 async function askServer(
   providers: Provider[],
   prompts: Prompts,
@@ -104,7 +104,7 @@ async function askServer(
       await prompts.select<Provider | NewServer>({
         message: "Where is the model?",
         choices: rows([...providers, ...others], (item) => {
-          if (item === "new") return ["a new server", ""];
+          if (item === "new") return ["a new provider", ""];
           if (item === "openai") return ["OpenAI's API", "needs an API key"];
           return [item.name, item.host];
         }),

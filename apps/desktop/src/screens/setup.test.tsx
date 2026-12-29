@@ -405,7 +405,7 @@ describe("Models", () => {
       3,
     );
     await user.click(await button("12 more…"));
-    await heading("Add a model server");
+    await heading("Add a model provider");
     await screen.findByRole("checkbox", { name: "phi-4-mini" });
     for (const name of ["glm-4.5-air", "gemma-3-27b", "phi-4-mini"])
       expect(screen.getByRole("checkbox", { name })).toHaveProperty(
@@ -422,7 +422,7 @@ describe("Models", () => {
       { screen: "models" },
       { models: [officeServer(false)], otherKeys: ["anthropic", "github"] },
     );
-    await screen.findByText("This server’s API key is missing");
+    await screen.findByText("This provider’s API key is missing");
     await screen.findByText("No profile uses this");
     expect(
       (await screen.findByText(/^sbx also has keys for/)).textContent,
@@ -434,11 +434,11 @@ describe("Models", () => {
     expect(called("setKey")).toEqual([["setKey", "office"]]);
   });
 
-  test("removes a server only once its key is gone", async () => {
+  test("removes a provider only once its key is gone", async () => {
     const { rho, user, called } = await showApp({ screen: "models" });
     await user.click(await button("More for openai-api"));
     await user.click(
-      await screen.findByRole("menuitem", { name: "Remove server…" }),
+      await screen.findByRole("menuitem", { name: "Remove provider…" }),
     );
     const shown = await dialog("Remove openai-api and its 39 models?");
     expect(
@@ -447,7 +447,7 @@ describe("Models", () => {
     expect(
       await shown.findByRole("checkbox", { name: /Delete its API key too/ }),
     ).toHaveProperty("checked", true);
-    const remove = shown.getByRole("button", { name: "Remove server" });
+    const remove = shown.getByRole("button", { name: "Remove provider" });
     await waitFor(() => enabled(remove));
     await user.click(remove);
     await shown.findByText(/^sbx is asking in Terminal/);
@@ -472,15 +472,15 @@ describe("Models", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  test("doesn't remove a server if the user cancels", async () => {
+  test("doesn't remove a provider if the user cancels", async () => {
     const { rho, user, called } = await showApp({ screen: "models" });
     await user.click(await button("More for openai-api"));
     await user.click(
-      await screen.findByRole("menuitem", { name: "Remove server…" }),
+      await screen.findByRole("menuitem", { name: "Remove provider…" }),
     );
     const shown = await dialog(/^Remove openai-api/);
     await shown.findByRole("checkbox");
-    const remove = shown.getByRole("button", { name: "Remove server" });
+    const remove = shown.getByRole("button", { name: "Remove provider" });
     await waitFor(() => enabled(remove));
     await user.click(remove);
     await shown.findByText(/^sbx is asking in Terminal/);
@@ -501,11 +501,11 @@ describe("Models", () => {
     })) as typeof preview;
     await user.click(await button("More for openai-api"));
     await user.click(
-      await screen.findByRole("menuitem", { name: "Remove server…" }),
+      await screen.findByRole("menuitem", { name: "Remove provider…" }),
     );
     const shown = await dialog(/^Remove openai-api/);
     await shown.findByRole("checkbox");
-    const remove = shown.getByRole("button", { name: "Remove server" });
+    const remove = shown.getByRole("button", { name: "Remove provider" });
     await waitFor(() => enabled(remove));
     await user.click(remove);
     await shown.findByText(/^sbx is asking in Terminal/);
@@ -514,7 +514,7 @@ describe("Models", () => {
     window.dispatchEvent(new Event("focus"));
     await shown.findByText(/^Something changed since you looked/);
     await waitFor(() =>
-      enabled(shown.getByRole("button", { name: "Remove server" })),
+      enabled(shown.getByRole("button", { name: "Remove provider" })),
     );
     expect(called("approve")).toEqual([]);
   });
@@ -523,12 +523,12 @@ describe("Models", () => {
     const { user, called } = await showApp({ screen: "models" });
     await user.click(await button("More for openai-api"));
     await user.click(
-      await screen.findByRole("menuitem", { name: "Remove server…" }),
+      await screen.findByRole("menuitem", { name: "Remove provider…" }),
     );
     const shown = await dialog(/^Remove openai-api/);
     await user.click(await shown.findByRole("checkbox"));
     expect(shown.getByText(/^rho stops blocking OpenAI/)).toBeTruthy();
-    const remove = shown.getByRole("button", { name: "Remove server" });
+    const remove = shown.getByRole("button", { name: "Remove provider" });
     await waitFor(() => enabled(remove));
     await user.click(remove);
     await waitFor(() => expect(called("approve")).toHaveLength(1));
@@ -546,7 +546,7 @@ describe("Models", () => {
     await shown.findByText(/^sbx is asking in Terminal/);
     rho.answerKey("openai-api", false);
     window.dispatchEvent(new Event("focus"));
-    await screen.findByText("This server’s API key is missing");
+    await screen.findByText("This provider’s API key is missing");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(called("approve")).toEqual([]);
   });
@@ -562,7 +562,7 @@ describe("Models", () => {
   });
 });
 
-describe("One server's models", () => {
+describe("One provider's models", () => {
   const route = { screen: "server-models", provider: "openai-api" } as const;
 
   test("finds a model, and shows the ones in use", async () => {
@@ -619,12 +619,12 @@ describe("One server's models", () => {
     await shown.findByText(/^sbx is asking in Terminal/);
     rho.answerKey("openai-api", false);
     window.dispatchEvent(new Event("focus"));
-    await screen.findByText("This server’s API key is missing");
+    await screen.findByText("This provider’s API key is missing");
     await button("Enter key…");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("goes back to Models once the server is gone", async () => {
+  test("goes back to Models once the provider is gone", async () => {
     const { rho, user } = await showApp(route);
     const { approve, models } = rho;
     let isGone = false;
@@ -636,10 +636,10 @@ describe("One server's models", () => {
       (await models(check)).filter(
         ({ provider }) => !isGone || provider !== "openai-api",
       );
-    await user.click(await button("Remove server…"));
+    await user.click(await button("Remove provider…"));
     const shown = await dialog(/^Remove openai-api/);
     await user.click(await shown.findByRole("checkbox"));
-    const remove = shown.getByRole("button", { name: "Remove server" });
+    const remove = shown.getByRole("button", { name: "Remove provider" });
     await waitFor(() => enabled(remove));
     await user.click(remove);
     await heading("Models");
@@ -663,7 +663,7 @@ describe("One server's models", () => {
   });
 });
 
-describe("Add a server", () => {
+describe("Add a provider", () => {
   const route = {
     screen: "add-server",
     url: "http://gpu-box:8080/v1",
@@ -832,7 +832,7 @@ describe("OpenAI", () => {
     await heading("openai-api");
   });
 
-  test("can be the first server", async () => {
+  test("can be the first provider", async () => {
     const { user } = await showApp(
       { screen: "welcome" },
       { projects: [], sandboxes: [], models: [] },

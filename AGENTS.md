@@ -15,7 +15,7 @@ These commands are built:
 - `rho resume [session]` continues an earlier session of the current workspace, and `rho sessions` lists them.
 - `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID. `rho project move` follows a moved folder.
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's, or on one given by name.
-- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. With `--key`, a server can need an API key, which `sbx` holds. The user can also edit that file by hand. `rho model probe` shows what a server offers.
+- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. With `--key`, a provider can need an API key, which `sbx` holds. The user can also edit that file by hand. `rho model probe` shows what a server offers.
 - `rho key list|set|remove` manages the API keys that `sbx` holds, and shows which models need them.
 - `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them. With `--review-later`, `rho wizard status|review|save|discard|finish` do that afterwards.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
@@ -95,7 +95,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Don't follow symlinks when copying or committing files that the sandbox could have changed. Refuse to write to `.pi/` through one.
 - For model access, add a rule for only the model server's host and port, and only for that sandbox. Never widen the machine-wide `sbx` policy.
 - Never store or read API keys. `sbx` asks for them in its own prompt and holds them. rho may start that prompt, but nothing may pass a key through rho. Don't run `/login` inside a sandbox. Have Git ignore `auth.json`.
-- Block a server that needs a key in every sandbox whose project doesn't list it, before Pi starts and before the user stores the key. If a block fails, stop.
+- Block a provider that needs a key in every sandbox whose project doesn't list it, before Pi starts and before the user stores the key. If a block fails, stop.
 - Never overwrite a user's file without asking, including existing files in `.pi/`.
 
 ## Working here
@@ -150,7 +150,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 ## Scope of the first version
 
-In scope: library, profiles, projects, OpenAI-compatible model servers, launch or resume, and the macOS app.
+In scope: library, profiles, projects, OpenAI-compatible model providers, launch or resume, and the macOS app.
 
 Out of scope: subscription logins such as a ChatGPT plan, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
 

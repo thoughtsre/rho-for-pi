@@ -4,7 +4,7 @@ rho runs the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-
 
 - **One folder:** the sandbox can see the folder you work in, and no other folder on your Mac.
 - **Resources for each project:** keep your skills, extensions, prompts and packages in one library. Group them into profiles, and apply a profile to a project.
-- **Your own model:** Pi uses an OpenAI-compatible server that you run, or OpenAI's API. If a server needs an API key, `sbx` keeps it, and rho never sees it.
+- **Your own model:** Pi uses an OpenAI-compatible server that you run, or OpenAI's API. If a provider needs an API key, `sbx` keeps it, and rho never sees it.
 
 rho only starts the session. After that, you work in Pi's normal terminal interface.
 
@@ -41,7 +41,7 @@ To update either one, run its command again. See [install and release](docs/setu
 Open rho from Applications. The first time, it helps you through three steps:
 
 1. **Check this Mac.** rho says what to fix if `sbx` or Git isn't ready.
-2. **Connect a model server.** Enter its address, then pick the models that Pi can use.
+2. **Connect a model provider.** Enter its server's address, then pick the models that Pi can use.
 3. **Choose your first folder.** It can be a Git repo or a plain folder.
 
 Then choose **Launch in iTerm** or **Launch in Terminal** on the project's page. The first time, macOS may ask whether rho can control iTerm. Allow it, or Pi can't open there directly.
@@ -54,7 +54,7 @@ To continue an earlier session, choose **Resume** next to it. If the sandbox is 
 | **Ask Pi** | Tell Pi what to change in your library, profiles or models. You check the changes before rho saves them. |
 | **Library** | Add skills, extensions and other resources. You can drag them in from Finder. |
 | **Profiles** | Pick the resources and Pi settings for a kind of work |
-| **Models** | Add servers, and see the models that Pi can use |
+| **Models** | Add providers, and see the models that Pi can use |
 | **Sandboxes** | Reset, delete or clean up sandboxes |
 | **Check setup** | Find out why Pi can't start or can't reach its model |
 
@@ -62,7 +62,7 @@ rho stays in the menu bar when you close its window. Click its icon to launch a 
 
 ## Use the command line
 
-Connect to your model server, then check that everything works:
+Connect to your model provider, then check that everything works:
 
 ```bash
 rho model add

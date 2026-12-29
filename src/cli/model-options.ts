@@ -44,11 +44,11 @@ export interface AddModelOptions {
 export function addModelOptions(command: Command): Command {
   return command
     .option("--provider <name>", "the provider in the file that has the models")
-    .option("--url <url>", "the server that has the models, if it is new")
-    .option("--name <name>", "a name for the new server's provider")
+    .option("--url <url>", "the address of a new provider that has the models")
+    .option("--name <name>", "a name for the new provider")
     .option(
       "--key",
-      "the new server needs an API key, which you then store with sbx",
+      "the new provider needs an API key, which you then store with sbx",
     )
     .option(
       "--context-window <tokens>",
@@ -85,7 +85,7 @@ export async function modelsFromOptions(
   }
   if (ids.length === 0) {
     throw new UserError(
-      'Say which models to add, by ID. "rho model list" shows what the servers in the file offer.',
+      'Say which models to add, by ID. "rho model list" shows what the providers in the file offer.',
     );
   }
   const known = ids.filter((id) => target.existing?.models.includes(id));
@@ -202,10 +202,10 @@ function findTarget(providers: Provider[], options: AddModelOptions): Target {
     throw new UserError("Use either --provider or --url, not both.");
   }
   if (options.key && url === undefined && name === undefined) {
-    throw new UserError("--key is for a new server, so it needs --url.");
+    throw new UserError("--key is for a new provider, so it needs --url.");
   }
   if (newName !== undefined && url === undefined) {
-    throw new UserError("--name is for a new server, so it needs --url.");
+    throw new UserError("--name is for a new provider, so it needs --url.");
   }
   if (url !== undefined) {
     return findExisting(providers, parseServerUrl(url));
@@ -213,13 +213,13 @@ function findTarget(providers: Provider[], options: AddModelOptions): Target {
   const names = providers.map(({ name }) => name).join(", ");
   if (name === undefined) {
     throw new UserError(
-      `Say where the models are: --url for a new server${names && `, or --provider for one in the file (${names})`}.`,
+      `Say where the models are: --url for a new provider${names && `, or --provider for one in the file (${names})`}.`,
     );
   }
   const existing = providers.find((item) => item.name === name);
   if (!existing) {
     throw new UserError(
-      `There is no provider "${name}" in the file. ${names ? `Use one of: ${names}. Or give` : "Give"} a new server's address with --url.`,
+      `There is no provider "${name}" in the file. ${names ? `Use one of: ${names}. Or give` : "Give"} a new provider's address with --url.`,
     );
   }
   return { baseUrl: existing.baseUrl, existing };

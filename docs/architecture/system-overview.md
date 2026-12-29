@@ -44,7 +44,7 @@ React ──► Rust ──► the app's own Node and rho ──► core
 
 ```txt
 ~/.config/rho/
-├── models.json               # the model servers, in Pi's own format
+├── models.json               # the model providers, in Pi's own format
 ├── models.json.bak           # the one before the wizard last changed it
 ├── library/                  # one Git repo
 │   ├── use-cases/<name>/
@@ -75,7 +75,7 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.
 6. Replace `models.json`, with only the project's models in it, and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
 7. Merge the project's packages and settings into Pi's `settings.json`.
-8. Block every server that needs an API key and isn't the project's. Then allow the addresses of the project's models.
+8. Block every provider that needs an API key and isn't the project's. Then allow the addresses of the project's models.
 9. Run Pi attached to the current terminal, using the project's first model, or a resumed session's own model. Pi first installs any package that is missing or has another version.
 
 Steps 6 to 8 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
@@ -105,12 +105,12 @@ The first row follows Docker's documentation and hasn't been tested. The `sbx` p
 
 The second row was tested with an HTTPS address served through Tailscale from another machine.
 
-### Servers that need an API key
+### Providers that need an API key
 
 `sbx` stores the key on the host. Its proxy adds the key to requests as they leave a sandbox. See [ADR-011](../decisions/011-profiles-choose-models.md).
 
-- A stored key works in all sandboxes at once, and the machine-wide policy already allows OpenAI. So rho blocks such a server wherever the project doesn't list it.
-- `rho model add` and `rho key set` block the server in existing sandboxes before `sbx` asks for the key. Each launch does it again.
+- A stored key works in all sandboxes at once, and the machine-wide policy already allows OpenAI. So rho blocks such a provider wherever the project doesn't list it.
+- `rho model add` and `rho key set` block the provider in existing sandboxes before `sbx` asks for the key. Each launch does it again.
 - `sbx` asks for the key in its own prompt, which rho starts in the terminal. rho reads only which keys exist.
 - rho checks with `sbx` that a block works, and doesn't start Pi if it doesn't.
 - `sbx` refuses a rule that contradicts an earlier one, so rho removes the old rule first.

@@ -32,7 +32,7 @@ describe("Welcome", () => {
       screen.getByLabelText("Server address"),
       "http://gpu-box:8080/v1{Enter}",
     );
-    await heading("Add a model server");
+    await heading("Add a model provider");
     expect(
       await screen.findByText("This server offers 4 models."),
     ).toBeTruthy();

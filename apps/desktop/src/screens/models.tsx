@@ -36,7 +36,7 @@ export function Models() {
             Ask Pi
           </Button>
           <Button kind="main" onClick={() => open({ screen: "add-server" })}>
-            Add a server
+            Add a provider
           </Button>
         </>
       }
@@ -46,7 +46,7 @@ export function Models() {
         <p className="mid">Asking your servers for their models…</p>
       )}
       {servers?.length === 0 && (
-        <p className="mid">Pi needs a model server. Add one to start.</p>
+        <p className="mid">Pi needs a model provider. Add one to start.</p>
       )}
       {servers?.map((server) => (
         <Server
@@ -116,7 +116,7 @@ function Server({
         ]
       : []),
     {
-      label: "Remove server…",
+      label: "Remove provider…",
       deletes: true,
       onSelect: () => actions.removeServer(server),
     },

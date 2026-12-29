@@ -471,7 +471,7 @@ function Effects({
     <>
       {isOne && plan.removesProvider && (
         <p>
-          {plan.provider} has no other models, so rho forgets this server too.
+          {plan.provider} has no other models, so rho forgets this provider too.
         </p>
       )}
       {modelsLeft === 0 ? (
@@ -543,7 +543,7 @@ export function RemoveServer({
       operation={operations.removeServer(provider)}
       title={`Remove ${provider} and its ${total === 1 ? "model" : count(total, "model")}?`}
       text="Pi can’t use it from the next launch. You can add it again later."
-      remove="Remove server"
+      remove="Remove provider"
     />
   );
 }

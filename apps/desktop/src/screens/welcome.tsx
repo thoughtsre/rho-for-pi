@@ -6,7 +6,7 @@ import { hasModels, list, startModel } from "../rho/text.ts";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
-/** The first launch: check this Mac, connect a model server, choose a folder. */
+/** The first launch: check this Mac, connect a model provider, choose a folder. */
 export function Welcome() {
   const rho = useRho();
   const open = useOpen();
@@ -74,7 +74,7 @@ export function Welcome() {
           <WelcomeStep
             number={2}
             state={connected ? "done" : ready ? "now" : "later"}
-            title="Connect a model server"
+            title="Connect a model provider"
           >
             {connected ? (
               <p className="mid">

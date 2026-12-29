@@ -245,7 +245,7 @@ export function KeyState({
       ) : keyStored === false ? (
         <Notice
           tone="warn"
-          title="This server’s API key is missing"
+          title="This provider’s API key is missing"
           action={enter}
         >
           Pi can’t use its models until you enter one.
@@ -253,7 +253,7 @@ export function KeyState({
       ) : (
         <Notice
           tone="warn"
-          title="rho can’t tell whether this server has its API key"
+          title="rho can’t tell whether this provider has its API key"
           action={enter}
         >
           sbx didn’t say which keys it has.

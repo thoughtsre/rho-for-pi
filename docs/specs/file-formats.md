@@ -23,11 +23,11 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 - Without a list, Pi starts with the first model in the file that needs no key.
 - For a server on this machine, use `host.docker.internal` in `baseUrl`. rho rejects `localhost`, which would mean the sandbox itself.
 - `apiKey` is only a placeholder. Pi hides the model when it has no value. Don't put a real key here, because Pi can read this file in the sandbox.
-- An `apiKey` that starts with `sbx-` means that the server needs a key. See [servers that need an API key](#servers-that-need-an-api-key).
+- An `apiKey` that starts with `sbx-` means that the provider needs a key. See [providers that need an API key](#providers-that-need-an-api-key).
 - `contextWindow` must match what the server really loads. Pi assumes 128,000 tokens when it is missing, and then compacts too late.
 - Pi also accepts a `compat` object for servers that differ from OpenAI's behaviour.
 
-### Servers that need an API key
+### Providers that need an API key
 
 `sbx` holds the key, and replaces the placeholder as a request leaves the sandbox. `rho model add --key` writes such a provider:
 
@@ -44,8 +44,8 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 
 - After `sbx-`, the placeholder can have only letters, digits, dots, dashes and underscores.
 - The placeholder marks the whole server. Another provider with the same host and port needs a key too, even without a placeholder.
-- rho blocks the server in every project that doesn't list one of its models.
-- Prefer `rho model add` to adding a placeholder by hand. It blocks the server in existing sandboxes at once, and not only at their next launch.
+- rho blocks the provider in every project that doesn't list one of its models.
+- Prefer `rho model add` to adding a placeholder by hand. It blocks the provider in existing sandboxes at once, and not only at their next launch.
 - For `api.openai.com`, rho copies `thinkingLevelMap`, `compat` and `cost` from Pi's own list of models.
 
 ## Use-case: `library/use-cases/<name>/use-case.json`
