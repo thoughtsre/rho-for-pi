@@ -4,5 +4,7 @@
 <dict>
   <key>NSAppleEventsUsageDescription</key>
   <string>rho opens Pi in a new iTerm window.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>rho checks the model servers that you run on your network.</string>
 </dict>
 </plist>

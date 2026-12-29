@@ -4,6 +4,9 @@ set -euo pipefail
 
 usage="Usage: scripts/release.sh [patch | minor | major | <version>] [--dry-run]"
 package=rho-for-pi.tgz
+app=rho.dmg
+# The keychain item with the credentials for notarising. See releasing.md.
+profile=rho-notary
 
 fail() {
   echo "error: $*" >&2
@@ -24,7 +27,14 @@ cd "$(dirname "$0")/.."
 repo=$PWD
 [[ $(node --version) == "v$(<.nvmrc)" ]] || fail 'wrong Node version. Run "nvm use" first.'
 
+identity=$(security find-identity -v -p codesigning |
+  sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)
 if ! $dry_run; then
+  # macOS refuses to open a downloaded app without these.
+  [[ -n $identity ]] ||
+    fail "there is no Developer ID Application certificate in your keychain. See docs/setup/releasing.md."
+  xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1 ||
+    fail "Apple didn't accept the notarisation credentials \"$profile\". See docs/setup/releasing.md."
   [[ $(git branch --show-current) == main ]] || fail "switch to main first."
   [[ -z $(git status --porcelain) ]] || fail "commit or stash your changes first."
   gh auth status >/dev/null 2>&1 || fail 'sign in with "gh auth login" first.'
@@ -43,8 +53,12 @@ git config user.name "$(git -C "$repo" config user.name)"
 git config user.email "$(git -C "$repo" config user.email)"
 
 npm ci --no-audit --no-fund
-# This includes the development tools, because they build the package.
-npm audit || fail "npm audit didn't pass, so nothing was released."
+npm ci --prefix apps/desktop --no-audit --no-fund
+# This includes the development tools, because they build the package and the app.
+for folder in . apps/desktop; do
+  npm audit --prefix "$folder" ||
+    fail "npm audit didn't pass in $folder, so nothing was released."
+done
 npm run check
 previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
 notes=$(git log --reverse --format='- %s' "${previous:+$previous..}HEAD")
@@ -60,8 +74,33 @@ shasum -a 256 "$package" >"$package.sha256"
 npm_config_prefix=$tmp/prefix npm install --global --ignore-scripts --no-audit --no-fund --silent "./$package"
 [[ v$("$tmp/prefix/bin/rho" --version) == "$tag" ]] || fail "the package doesn't run."
 
+# Build the app. A copy of the Node download saves time, and is checked again.
+cd "$tmp/repo"
+downloads=apps/desktop/src-tauri/bundle
+mkdir -p "$downloads"
+cp "$repo/$downloads"/node-v*.tar.gz "$downloads" 2>/dev/null || true
+APPLE_SIGNING_IDENTITY=${identity:--} scripts/build-app.sh --dmg
+built=apps/desktop/src-tauri/target/release/bundle
+contents=$built/macos/rho.app/Contents
+codesign --verify --deep --strict "$built/macos/rho.app"
+[[ v$("$contents/MacOS/node" "$contents/Resources/rho/dist/cli/main.js" --version) == "$tag" ]] ||
+  fail "the rho in the app doesn't run."
+[[ v$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist") == "$tag" ]] ||
+  fail "the app has the wrong version."
+mv "$built"/dmg/*.dmg "$tmp/files/$app"
+cd "$tmp/files"
+if ! $dry_run; then
+  # Apple checks the app, and the .dmg then carries the result.
+  xcrun notarytool submit "$app" --keychain-profile "$profile" --wait
+  xcrun stapler staple "$app" || fail "Apple didn't notarise the app, so nothing was released."
+  spctl --assess --type open --context context:primary-signature "$app" ||
+    fail "macOS would refuse to open $app, so nothing was released."
+fi
+shasum -a 256 "$app" >"$app.sha256"
+
 printf '\n%s has these changes:\n%s\n\n' "$tag" "$notes"
 if $dry_run; then
+  [[ -n $identity ]] || echo "The app isn't signed for other Macs, because there is no certificate."
   echo "This was a dry run, so nothing was released."
   exit
 fi
@@ -71,8 +110,8 @@ read -r -p "Push main and release $tag on GitHub? [y/N] " answer
 cd "$repo"
 git -C "$tmp/repo" push --quiet --atomic "$(git remote get-url --push origin)" HEAD:refs/heads/main "$tag"
 git pull --quiet --ff-only --tags origin main
-if ! gh release create "$tag" "$tmp/files/$package" "$tmp/files/$package.sha256" \
+if ! gh release create "$tag" "$tmp/files"/* \
   --verify-tag --title "$tag" --notes "$notes"; then
   trap - EXIT
-  fail "$tag is pushed, but has no release. Its files are in $tmp/files. Attach both to a new release for $tag."
+  fail "$tag is pushed, but has no release. Its files are in $tmp/files. Attach them all to a new release for $tag."
 fi

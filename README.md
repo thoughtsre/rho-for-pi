@@ -8,25 +8,31 @@ rho runs the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-
 
 rho only starts the session. After that, you work in Pi's normal terminal interface.
 
+There is a macOS app and a command line. Use either, or both together.
+
 ## Requirements
 
 - A Mac with Apple silicon
 - [Docker Sandboxes (`sbx`)](https://docs.docker.com/sandboxes-cli/install/), signed in with `sbx login`. You don't need Docker Desktop.
-- Node.js 26.15 or later
+- Node.js 26.15 or later, for the command line. The app has its own.
 - Git
 - An OpenAI-compatible model server, on this Mac or another machine
 
 ## Install
 
+**The app:** download `rho.dmg` from the [latest release](https://github.com/thoughtsre/rho-for-pi/releases/latest), and drag rho to Applications. It opens Pi in iTerm if you have it, and otherwise in Terminal.
+
+**The command line:**
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.sh | sh
 ```
 
-Run the same command to update. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
+To update either one, do the same again. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
 
 ## Get started
 
-Connect to your model server, then check that everything works:
+The app takes you through these steps when you first open it. On the command line, connect to your model server, then check that everything works:
 
 ```bash
 rho model add

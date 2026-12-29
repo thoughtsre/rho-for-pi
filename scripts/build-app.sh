@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build the desktop app for Apple silicon. See docs/setup/releasing.md.
+# Set APPLE_SIGNING_IDENTITY to sign it for other Macs.
 set -euo pipefail
 
 usage="Usage: scripts/build-app.sh [--debug] [--dmg]"
@@ -57,5 +58,8 @@ rm -rf "$bundle/rho"
 mv "$tmp/package" "$bundle/rho"
 mv "$tmp/$node_name/LICENSE" "$bundle/rho/LICENSE-node"
 
+# "-" signs without a certificate, for this Mac. macOS then has the same limits
+# for the app as in a release. CI stops Tauri from opening Finder for the .dmg.
+export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:--} CI=true
 cd apps/desktop
 npm run tauri -- build --bundles "$bundles" --config src-tauri/tauri.bundle.conf.json ${options[@]+"${options[@]}"}
