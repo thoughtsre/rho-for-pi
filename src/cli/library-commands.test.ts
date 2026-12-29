@@ -370,3 +370,96 @@ test("saves nothing if an option is wrong", async () => {
   expect(JSON.parse((await rho("profile list --json")).out)).toHaveLength(1);
   expect(git(libraryDir, "status", "--porcelain")).toBe("");
 });
+
+/** Adds a server that needs a key to models.json. */
+const addKeyServer = () =>
+  write(
+    home,
+    ".config/rho/models.json",
+    JSON.stringify({
+      providers: {
+        local: { baseUrl: "https://a.example/v1", models: [{ id: "m" }] },
+        paid: {
+          baseUrl: "https://paid.example/v1",
+          apiKey: "sbx-paid",
+          models: [{ id: "p" }, { id: "q" }],
+        },
+      },
+    }),
+  );
+
+test("a profile can list models, even with an empty library", async () => {
+  addKeyServer();
+  const { out } = await rho("profile create mine --models paid/p local/m");
+  expect(out).toContain("prompts and code to paid.example:443");
+  expect(profile("mine").models).toEqual(["paid/p", "local/m"]);
+  expect((await rho("profile list")).out).toContain("paid/p, local/m");
+  expect((await rho("profile show mine")).out).toContain(
+    "Models: paid/p, local/m",
+  );
+  expect(JSON.parse((await rho("profile list --json")).out)[0].models).toEqual([
+    "paid/p",
+    "local/m",
+  ]);
+
+  // Only a new model with a key is worth a warning.
+  const edited = await rho("profile edit mine --models local/m paid/p");
+  expect(edited.out).not.toContain("prompts and code");
+  expect(profile("mine").models).toEqual(["local/m", "paid/p"]);
+
+  for (const [options, message] of [
+    ["--models nope/x", "Use one of: local/m, paid/p, paid/q"],
+    ["--models paid/p paid/p", "listed twice"],
+    ["--default-models", "leave nothing"],
+  ] as const) {
+    await expect(rho(`profile edit mine ${options}`)).rejects.toThrow(message);
+  }
+  expect(profile("mine").models).toEqual(["local/m", "paid/p"]);
+});
+
+test("goes back to the default models", async () => {
+  addKeyServer();
+  await rho("resource add coding");
+  await rho("profile create mine --add coding --models paid/p");
+  await rho("profile edit mine --default-models");
+  expect(profile("mine")).not.toHaveProperty("models");
+  expect((await rho("profile show mine")).out).toContain(
+    "Models: every model that needs no API key",
+  );
+});
+
+test("asks for models only if one needs a key, or the profile has some", async () => {
+  await rho("resource add coding");
+  const plain = await rho("profile create plain", ["skills/commit"]);
+  expect(plain.asked).toHaveLength(1);
+
+  addKeyServer();
+  const { asked } = await rho(
+    "profile create mine",
+    ["skills/commit"],
+    ["m (local)", "q (paid)"],
+    "q (paid)",
+  );
+  expect(asked[1]?.choices).toEqual([
+    "m (local)",
+    "p (paid)   needs an API key",
+    "q (paid)   needs an API key",
+  ]);
+  expect(profile("mine").models).toEqual(["paid/q", "local/m"]);
+
+  // Enter keeps everything, with the same model first.
+  const again = await rho("profile edit mine", ENTER, ENTER, ENTER);
+  expect(again.asked[2]?.initial).toBe("q (paid)");
+  expect(profile("mine").models).toEqual(["paid/q", "local/m"]);
+  await rho("profile edit mine", ENTER, []);
+  expect(profile("mine")).not.toHaveProperty("models");
+});
+
+test("asks only for models if the library is empty", async () => {
+  addKeyServer();
+  await rho("profile create mine", ["p (paid)"]);
+  expect(profile("mine")).toMatchObject({ resources: [], models: ["paid/p"] });
+  await expect(rho("profile create other", [])).rejects.toThrow(
+    "nothing was saved",
+  );
+});

@@ -20,7 +20,7 @@ import {
 } from "./files.ts";
 import { gitEnvironment, withHistory } from "./history.ts";
 import { type FileResource, isFileResource, readLibrary } from "./library.ts";
-import { readModelConfig, replaceModels } from "./models.ts";
+import { parseProviders, readModelConfig, replaceModels } from "./models.ts";
 import { storagePaths } from "./paths.ts";
 import { hashTrees } from "./plan.ts";
 import { listProfiles } from "./profile.ts";
@@ -221,6 +221,7 @@ async function assertExpected(
   before: Settings,
   after: Settings,
 ): Promise<void> {
+  assertNoNewKeys(before.models, after.models);
   const files = after.library.filter(isFileResource);
   for (const path of changed.filter((path) => after.files.has(path))) {
     const profile = after.profiles.some(
@@ -248,6 +249,21 @@ async function assertExpected(
     );
     if (left) throw new UserError(`${item.id} is no longer a ${item.type}.`);
   }
+}
+
+/**
+ * Refuse another server that needs an API key. Only `rho model add` blocks it in
+ * the sandboxes that exist, which has to happen before the user stores its key.
+ */
+function assertNoNewKeys(before: unknown, after: unknown): void {
+  const keyed = (models: unknown) =>
+    parseProviders(models).filter(({ needsKey }) => needsKey);
+  const known = keyed(before).map(({ host }) => host);
+  const added = keyed(after).find(({ host }) => !known.includes(host));
+  if (!added) return;
+  throw new UserError(
+    `Provider "${added.name}" in the draft needs an API key for ${added.host}. The wizard can't add that. Use "rho model add --key" yourself.`,
+  );
 }
 
 /** Where a resource is in the tree of the user's settings. */

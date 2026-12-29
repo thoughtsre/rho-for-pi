@@ -163,3 +163,11 @@ test("tries /v1 only when there is nothing at the URL", async () => {
     send(response, {}, url === "/v1/models" ? 401 : 404);
   await expect(findServer(base)).rejects.toThrow("needs an API key");
 });
+
+test("prefers /v1 if a server refuses every address without a key", async () => {
+  answer = (_, response) => send(response, {}, 401);
+  await expect(findServer(base)).rejects.toMatchObject({
+    code: "needs-key",
+    baseUrl: `${base}/v1`,
+  });
+});

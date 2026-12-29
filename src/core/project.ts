@@ -4,6 +4,7 @@ import { errorCode, UserError } from "./errors.ts";
 import { listFolder } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, type JsonObject, readJson, writeJson } from "./json.ts";
+import { parseModelList } from "./models.ts";
 import { projectId } from "./names.ts";
 import {
   type PackageSource,
@@ -23,6 +24,11 @@ export interface Project {
   dir: string;
   /** The profile that was applied last. A label that nothing syncs with. */
   profile?: string | undefined;
+  /**
+   * The only models that it may use, as `provider/id`. Pi starts with the first.
+   * Without it, the project gets every model that needs no API key.
+   */
+  models?: string[] | undefined;
   packages: PackageSource[];
   settings: JsonObject;
 }
@@ -62,6 +68,7 @@ export async function saveProject(project: Project): Promise<void> {
   await writeJson(file, {
     ...(isObject(data) ? data : {}),
     profile: project.profile,
+    models: project.models,
     packages: project.packages.map(({ source }) => source),
     settings: project.settings,
   });
@@ -169,12 +176,14 @@ async function readProject(
   }
   const real = await realpath(data.folder).catch(() => undefined);
   try {
+    const models = parseModelList(data.models);
     return {
       id,
       folder: real ?? data.folder,
       folderExists: real !== undefined,
       dir: join(projectsDir, id),
       ...(data.profile !== undefined && { profile: data.profile }),
+      ...(models && { models }),
       packages: parsePackages(data.packages),
       settings: parseSettings(data.settings),
     };

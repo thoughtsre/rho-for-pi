@@ -1,18 +1,26 @@
 import { UserError } from "../core/errors.ts";
+import { assertCanHaveKey, OPENAI_URL } from "../core/model-keys.ts";
 import {
   fetchModels,
   findServer,
+  NeedsKeyError,
   parseServerUrl,
   type ServerModel,
 } from "../core/model-server.ts";
 import {
   type ModelRef,
+  modelRefs,
   type NewModel,
   type NewModels,
   type Provider,
   sameUrl,
 } from "../core/models.ts";
-import { suggestName, suggestOutput } from "../core/new-models.ts";
+import {
+  assertModelId,
+  knownModels,
+  suggestName,
+  suggestOutput,
+} from "../core/new-models.ts";
 import { assertGroupName } from "../core/resources.ts";
 import { answered } from "./add-questions.ts";
 import { chooseModel, rows } from "./choose.ts";
@@ -28,22 +36,29 @@ export async function askModels(
   prompts: Prompts,
   busy: Ui["busy"],
 ): Promise<NewModels> {
-  const { baseUrl, offered, existing } = await askServer(
-    providers,
-    prompts,
-    busy,
-  );
+  const server = await askServer(providers, prompts, busy);
+  const { baseUrl, offered, existing, needsKey } = server;
   const provider =
-    existing?.name ?? (await askName(baseUrl, providers, prompts));
-  const current = providers.flatMap(({ name, models }) =>
-    models.map((id): ModelRef => ({ provider: name, id })),
-  );
+    existing?.name ??
+    (baseUrl === OPENAI_URL
+      ? suggestName(baseUrl, namesOf(providers))
+      : await askName(baseUrl, providers, prompts));
+  const known = needsKey ? knownModels(baseUrl, existing) : undefined;
+  if (known) return { provider, baseUrl, needsKey, models: known };
+  if (!offered) {
+    const id = await askId(existing, prompts);
+    const models = await askSettings([{ id, images: false }], prompts);
+    await review(models, prompts);
+    return { provider, baseUrl, needsKey, models };
+  }
 
+  // Only a model without a key can be the one that Pi starts with.
+  const current = modelRefs(providers.filter((item) => !item.needsKey));
   const available = offered.filter(({ id }) => !existing?.models.includes(id));
   if (available.length === 0) {
     prompts.say("Every model that the server offers is in the file already.");
     const start = await askStart(current, prompts);
-    return { provider, baseUrl, models: [], start };
+    return { provider, baseUrl, needsKey, models: [], start };
   }
   // With several models in the file, the user may only want to change the start.
   const optional = current.length > 1;
@@ -55,18 +70,26 @@ export async function askModels(
     }),
   );
   const models = chosen.length > 0 ? await askSettings(chosen, prompts) : [];
-  const added = models.map(({ id }): ModelRef => ({ provider, id }));
+  const added = models
+    .filter(() => !needsKey && !existing?.needsKey)
+    .map(({ id }): ModelRef => ({ provider, id }));
   const start = await askStart([...current, ...added], prompts);
   if (models.length > 0) await review(models, prompts);
-  return { provider, baseUrl, models, start };
+  return { provider, baseUrl, needsKey, models, start };
 }
 
 interface Server {
   baseUrl: string;
-  offered: ServerModel[];
+  /** Undefined if the server gives no list without an API key. */
+  offered: ServerModel[] | undefined;
+  /** Whether its provider has a placeholder for a key, or gets one. */
+  needsKey: boolean;
   /** The provider in the file with this URL. */
   existing: Provider | undefined;
 }
+
+/** What the user can choose besides a provider in the file. */
+type NewServer = "new" | "openai";
 
 /** Ask for a provider in the file or a new server, until one answers. */
 async function askServer(
@@ -74,36 +97,61 @@ async function askServer(
   prompts: Prompts,
   busy: Ui["busy"],
 ): Promise<Server> {
-  while (providers.length > 0) {
-    // Null stands for a new server.
-    const existing = answered(
-      await prompts.select({
+  const hasOpenAi = providers.some((item) => sameUrl(item.baseUrl, OPENAI_URL));
+  const others: NewServer[] = hasOpenAi ? ["new"] : ["new", "openai"];
+  while (true) {
+    const chosen = answered(
+      await prompts.select<Provider | NewServer>({
         message: "Where is the model?",
-        choices: rows([...providers, null], (provider) =>
-          provider ? [provider.name, provider.host] : ["a new server", ""],
-        ),
+        choices: rows([...providers, ...others], (item) => {
+          if (item === "new") return ["a new server", ""];
+          if (item === "openai") return ["OpenAI's API", "needs an API key"];
+          return [item.name, item.host];
+        }),
       }),
     );
-    if (!existing) break;
+    if (chosen === "openai") {
+      return {
+        baseUrl: OPENAI_URL,
+        offered: undefined,
+        existing: undefined,
+        needsKey: true,
+      };
+    }
+    if (chosen === "new") {
+      const found = await askNewServer(providers, prompts);
+      if (found) return found;
+      continue;
+    }
+    const existing = chosen;
     const { baseUrl } = existing;
+    const needsKey = existing.placeholder !== undefined;
+    if (needsKey && knownModels(baseUrl)) {
+      return { baseUrl, offered: undefined, existing, needsKey };
+    }
     try {
       const offered = await busy(`Asking ${existing.name} for its models`, () =>
         fetchModels(baseUrl),
       );
-      return { baseUrl, offered, existing };
+      return { baseUrl, offered, existing, needsKey };
     } catch (error) {
       if (!(error instanceof UserError)) throw error;
+      if (needsKey && error instanceof NeedsKeyError) {
+        return { baseUrl, offered: undefined, existing, needsKey };
+      }
       prompts.say(error.message);
     }
   }
-  return askNewServer(providers, prompts);
 }
 
-/** Ask for a URL until a server with models answers there. */
+/**
+ * Ask for a URL until a server with models answers there, or one that wants an
+ * API key. Resolves to undefined if the user says that it needs no key.
+ */
 async function askNewServer(
   providers: Provider[],
   prompts: Prompts,
-): Promise<Server> {
+): Promise<Server | undefined> {
   let server: Server | undefined;
   const text = answered(
     await prompts.text({
@@ -118,19 +166,54 @@ async function askNewServer(
   // Set by now, because the question ends only with a URL that works.
   const found = answered(server);
   if (found.baseUrl !== text) prompts.say(`Using ${found.baseUrl}`);
-  return found;
+  if (found.offered || found.existing) return found;
+  // A VPN or a proxy can refuse a request too.
+  const question = `${found.baseUrl} refused, as a server does that needs an API key. Does it need one?`;
+  return answered(await prompts.confirm(question, true)) ? found : undefined;
 }
 
 async function findNewServer(
   text: string,
   providers: Provider[],
 ): Promise<Server> {
-  const { baseUrl, models } = await findServer(parseServerUrl(text));
-  const existing = providers.find((item) => sameUrl(item.baseUrl, baseUrl));
-  if (models.length === 0 && !existing) {
-    throw new UserError(`The server at ${baseUrl} offers no models.`);
+  const find = (baseUrl: string) =>
+    providers.find((item) => sameUrl(item.baseUrl, baseUrl));
+  try {
+    const { baseUrl, models } = await findServer(parseServerUrl(text));
+    const existing = find(baseUrl);
+    if (models.length === 0 && !existing) {
+      throw new UserError(`The server at ${baseUrl} offers no models.`);
+    }
+    const needsKey = existing?.placeholder !== undefined;
+    return { baseUrl, offered: models, existing, needsKey };
+  } catch (error) {
+    if (!(error instanceof NeedsKeyError)) throw error;
+    const { baseUrl } = error;
+    const existing = find(baseUrl);
+    if (existing && existing.placeholder === undefined) throw error;
+    assertCanHaveKey(baseUrl);
+    return { baseUrl, offered: undefined, existing, needsKey: true };
   }
-  return { baseUrl, offered: models, existing };
+}
+
+/** Ask for a model, because the server doesn't say which ones it has. */
+async function askId(
+  existing: Provider | undefined,
+  prompts: Prompts,
+): Promise<string> {
+  return answered(
+    await prompts.text({
+      message: "ID of the model, as the server's documentation has it",
+      validate: (id) =>
+        existing?.models.includes(id)
+          ? `The file already has ${id}.`
+          : problemOf(() => assertModelId(id)),
+    }),
+  );
+}
+
+function namesOf(providers: Provider[]): string[] {
+  return providers.map(({ name }) => name);
 }
 
 async function askName(
@@ -138,7 +221,7 @@ async function askName(
   providers: Provider[],
   prompts: Prompts,
 ): Promise<string> {
-  const taken = providers.map(({ name }) => name);
+  const taken = namesOf(providers);
   return answered(
     await prompts.text({
       message: "Name for this provider",

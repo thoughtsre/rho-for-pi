@@ -370,3 +370,39 @@ test("keeps the settings from before out of the sandbox", async () => {
   expect((await run()).result).toMatchObject({ outcome: "unchanged" });
   expect.assertions(4);
 });
+
+test("gives the wizard no model that needs a key, and blocks its server", async () => {
+  const file = join(settings, "models.json");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  const paid = {
+    baseUrl: "https://paid.example/v1",
+    apiKey: "sbx-paid",
+    models: [{ id: "p" }],
+  };
+  data.providers = { paid, ...data.providers };
+  writeFileSync(file, JSON.stringify(data));
+  fake.pi.run = async () => {
+    // The draft still has it, so that profiles can list it.
+    expect(readFileSync(draft("models.json"), "utf8")).toContain("paid");
+    return 0;
+  };
+  expect((await run()).result).toMatchObject({ outcome: "unchanged" });
+  expect(copied.get("/home/agent/.pi/agent/models.json")).not.toContain("paid");
+  const network = fake.calls.filter((call) => /^(allow|block|pi)/.test(call));
+  expect(network.map((call) => call.split(" --append")[0])).toEqual([
+    "block paid.example:443",
+    "allow models.example:443",
+    "pi --model local/m",
+  ]);
+
+  fake.calls.length = 0;
+  fake.sandboxes.blockNetwork = async () => {
+    throw new Error("can still reach it");
+  };
+  expect((await run()).result).toBe("can still reach it");
+  expect(fake.calls.some((call) => call.startsWith("pi"))).toBe(false);
+
+  data.providers = { paid };
+  writeFileSync(file, JSON.stringify(data));
+  expect((await run()).result).toContain("needs an API key");
+});

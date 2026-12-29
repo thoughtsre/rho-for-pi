@@ -6,8 +6,20 @@ import {
   type Target,
 } from "./launch.ts";
 import type { Machine } from "./machine.ts";
-import { fetchModels, modelsUrl, UnreachableError } from "./model-server.ts";
-import { type Provider, readModelConfig, readProviders } from "./models.ts";
+import { keyCommand, plainHttpNote } from "./model-keys.ts";
+import {
+  fetchModels,
+  modelsUrl,
+  NeedsKeyError,
+  UnreachableError,
+} from "./model-server.ts";
+import {
+  type ModelSelection,
+  type Provider,
+  readModelConfig,
+  readProviders,
+  readSelection,
+} from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
@@ -150,7 +162,7 @@ async function checkModels(
     return {
       check: pass(
         name,
-        `${models.length} in models.json. Pi starts with ${defaultModel}.`,
+        `${models.length} in models.json. ${defaultModel ? `Pi starts with ${defaultModel}, unless a project lists its models.` : "All need an API key, so a project has to list the ones that it uses."}`,
       ),
       providers: providers.filter(({ models }) => models.length > 0),
     };
@@ -161,8 +173,11 @@ async function checkModels(
 
 interface Server {
   provider: Provider;
-  /** Whether this machine got a list of models from it. */
-  answered: boolean;
+  /**
+   * Whether this machine got a list of models from it, or was told that it needs
+   * an API key, as it should.
+   */
+  answered: boolean | "needs-key";
   check: Result;
 }
 
@@ -184,6 +199,16 @@ async function checkServer(provider: Provider): Promise<Server> {
     };
   } catch (error) {
     const message = explain(error);
+    if (provider.needsKey && error instanceof NeedsKeyError) {
+      return {
+        provider,
+        answered: "needs-key",
+        check: skip(
+          name,
+          "It answers, but needs an API key. Only a sandbox can use the key.",
+        ),
+      };
+    }
     return {
       provider,
       answered: false,
@@ -207,6 +232,7 @@ async function checkSandbox(
 ): Promise<Result[]> {
   const name = "Sandbox";
   let sandbox: string;
+  let list: string[] | undefined;
   try {
     const { projectsDir } = storagePaths(home);
     const target = await findTarget(projectsDir, cwd, projectId);
@@ -220,17 +246,60 @@ async function checkSandbox(
       return [skip(name, "It is stopped, so rho didn't look inside.")];
     }
     sandbox = found.name;
+    list = target.project.models;
   } catch (error) {
     if (error instanceof NoProjectError) return [skip(name, error.message)];
     return [fail(name, explain(error))];
   }
   const checks: Result[] = [];
+  let selection: ModelSelection | undefined;
+  try {
+    selection = await readSelection(storagePaths(home).modelsFile, list);
+    if (selection.missing.length > 0) {
+      const missing = selection.missing.join(", ");
+      checks.push(
+        check(
+          "Project's models",
+          "warn",
+          `This project lists models that aren't in models.json: ${missing}.`,
+        ),
+      );
+    }
+  } catch (error) {
+    checks.push(fail("Project's models", explain(error)));
+  }
   // One at a time, because the first request may have to start the sandbox.
   for (const server of servers) {
-    const check = await checkFromSandbox(sandboxes, sandbox, server);
-    checks.push({ ...check, provider: server.provider.name });
+    const { provider } = server;
+    const check = selection?.hosts.includes(provider.host)
+      ? await checkFromSandbox(sandboxes, sandbox, server)
+      : await checkUnused(sandboxes, sandbox, provider);
+    checks.push({ ...check, provider: provider.name });
   }
   return checks;
+}
+
+/** Check a server that the project doesn't use. */
+async function checkUnused(
+  sandboxes: Sandboxes,
+  sandbox: string,
+  provider: Provider,
+): Promise<Result> {
+  const name = `${title(provider)} from the sandbox`;
+  if (!provider.needsKey) {
+    return skip(name, "Not checked, because this project doesn't list it.");
+  }
+  try {
+    return (await sandboxes.allowsNetwork(sandbox, provider.host))
+      ? check(
+          name,
+          "warn",
+          'This project doesn\'t list its models, but the sandbox can reach it. The next "rho launch" blocks it.',
+        )
+      : pass(name, "Blocked, because this project doesn't list its models.");
+  } catch (error) {
+    return fail(name, explain(error));
+  }
 }
 
 /** Resolves to the workspace's sandbox, if it exists. */
@@ -263,9 +332,25 @@ async function checkFromSandbox(
       );
     }
     const url = modelsUrl(provider.baseUrl);
-    const status = await sandboxes.httpStatus(sandbox, url);
+    const { placeholder } = provider;
+    const status = await sandboxes.httpStatus(sandbox, url, placeholder);
     if (status !== undefined && status >= 200 && status < 300) {
-      return pass(name, "The server answers.");
+      return pass(
+        name,
+        placeholder && answered !== "needs-key"
+          ? "The server answers. It lists its models without an API key too, so this doesn't show whether the key works."
+          : "The server answers.",
+      );
+    }
+    const command = keyCommand(provider);
+    if (command && (status === 401 || status === 403)) {
+      return fail(
+        name,
+        withHint(
+          `The server refused with status ${status}, so its API key is probably missing or wrong. Store it with: ${command}`,
+          plainHttpNote(provider) ?? "",
+        ),
+      );
     }
     // An error status can also come from sbx's proxy, such as 502 if the proxy
     // can't reach the server.

@@ -1,7 +1,10 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UserError } from "./errors.ts";
 import { listFolder } from "./files.ts";
-import { type ModelConfig, readModelConfig } from "./models.ts";
+import { writeJson } from "./json.ts";
+import { type ModelSelection, readSelection } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import {
@@ -33,7 +36,7 @@ export interface LaunchOptions {
   piArgs: string[];
   /** Launch this project in its own folder, instead of the one for `cwd`. */
   projectId?: string | undefined;
-  /** Use this model, as `provider/id`, if models.json has it. */
+  /** Use this model, as `provider/id`, if the project may use it. */
   model?: string | undefined;
   /** Skip the setup, because `prepareLaunch` has just done it. */
   prepared?: boolean | undefined;
@@ -48,13 +51,13 @@ export async function launch(options: LaunchOptions): Promise<number> {
   const target = await findTarget(projectsDir, options.cwd, options.projectId);
   const models = await checkTarget(target, options.home);
   const name = options.prepared
-    ? await findPrepared(target, options.sandboxes)
+    ? await findPrepared(target, models, options.sandboxes)
     : await prepareSandbox(target, models, options);
   const { model = models.defaultModel } = options;
   const known = models.models.includes(model);
   if (!known) {
     options.notify(
-      `${model} isn't in models.json, so Pi will use ${models.defaultModel}.`,
+      `This project can't use ${model} any more, so Pi will use ${models.defaultModel}.`,
     );
   }
   // The image makes Anthropic look available, so always name the model.
@@ -119,9 +122,10 @@ export async function prepareLaunch(
   report({ type: "ready", sandbox });
 }
 
-/** Find a sandbox that is set up already, and check what it can see. */
+/** Find a sandbox that is set up already, and check what it can see and reach. */
 async function findPrepared(
   { project, folder }: Target,
+  { blocked }: ModelSelection,
   sandboxes: Sandboxes,
 ): Promise<string> {
   const name = sandboxName(project.id, folder);
@@ -133,6 +137,8 @@ async function findPrepared(
     );
   }
   assertMounts(existing, folder);
+  // Another program ran the setup, or didn't, so don't rely on its blocks.
+  for (const host of blocked) await sandboxes.blockNetwork(name, host);
   return name;
 }
 
@@ -140,9 +146,10 @@ async function findPrepared(
 export async function checkTarget(
   { project, folder }: Target,
   home: string,
-): Promise<ModelConfig> {
+): Promise<ModelSelection> {
   await assertSafeToMount(folder, home);
-  const models = await readModelConfig(storagePaths(home).modelsFile);
+  const { modelsFile } = storagePaths(home);
+  const models = await readSelection(modelsFile, project.models);
   const extensions = join(project.dir, "extensions");
   for (const extension of await listFolder(extensions)) {
     await assertNoDependencies(join(extensions, extension));
@@ -156,13 +163,12 @@ export async function checkTarget(
  */
 export async function prepareSandbox(
   { project, folder, linkedWorktree }: Target,
-  models: ModelConfig,
+  models: ModelSelection,
   {
-    home,
     sandboxes,
     notify,
     report,
-  }: Pick<LaunchOptions, "home" | "sandboxes" | "notify"> & {
+  }: Pick<LaunchOptions, "sandboxes" | "notify"> & {
     report?: (event: LaunchEvent) => void;
   },
 ): Promise<string> {
@@ -174,14 +180,27 @@ export async function prepareSandbox(
   if (linkedWorktree) {
     notify("This is a linked Git worktree, so Git won't work in the sandbox.");
   }
+  if (models.missing.length > 0) {
+    notify(
+      `This project lists models that aren't in models.json: ${models.missing.join(", ")}`,
+    );
+  }
 
   // These steps are safe to repeat, so a half-finished setup repairs itself.
   report?.({ type: "started", step: "copy" });
   const { copies, shared } = await resourceCopies(project.dir);
-  await sandboxes.replace(name, [
-    { from: storagePaths(home).modelsFile, to: `${PI_FOLDER}/models.json` },
-    ...copies,
-  ]);
+  const temporary = await mkdtemp(join(tmpdir(), "rho-launch-"));
+  try {
+    // Only the project's models, so Pi doesn't offer any that it can't reach.
+    const from = join(temporary, "models.json");
+    await writeJson(from, models.data, 0o600);
+    await sandboxes.replace(name, [
+      { from, to: `${PI_FOLDER}/models.json` },
+      ...copies,
+    ]);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
   await sandboxes.mergeSettings(name, {
     settings: project.settings,
     packages: project.packages.map(({ source }) => source),
@@ -189,6 +208,8 @@ export async function prepareSandbox(
   });
   report?.({ type: "done", step: "copy" });
   report?.({ type: "started", step: "network" });
+  // A stored key works in every sandbox, so Pi must not start without these.
+  for (const host of models.blocked) await sandboxes.blockNetwork(name, host);
   for (const host of models.hosts) await sandboxes.allowNetwork(name, host);
   report?.({ type: "done", step: "network" });
   return name;

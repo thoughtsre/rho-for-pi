@@ -62,6 +62,7 @@ test("shows a project as text", async () => {
     "  skills/commit",
     "Packages:",
     "  @a/b  1.2.3",
+    "Models: every model that needs no API key",
     'Settings: {"theme":"dark"}',
     `Storage: ${dir}`,
     "Workspaces:",

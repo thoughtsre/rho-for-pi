@@ -19,11 +19,34 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 }
 ```
 
-- rho uses the first model in the file, and allows every provider's address in the sandbox.
+- A sandbox gets only the models that its project may use, and may reach only their addresses. Without a [list of models](#models-in-a-profile), these are all that need no API key.
+- Without a list, Pi starts with the first model in the file that needs no key.
 - For a server on this machine, use `host.docker.internal` in `baseUrl`. rho rejects `localhost`, which would mean the sandbox itself.
-- `apiKey` is a placeholder. Pi hides the model when it has no value. Don't put a real key here, because Pi can read this file in the sandbox.
+- `apiKey` is only a placeholder. Pi hides the model when it has no value. Don't put a real key here, because Pi can read this file in the sandbox.
+- An `apiKey` that starts with `sbx-` means that the server needs a key. See [servers that need an API key](#servers-that-need-an-api-key).
 - `contextWindow` must match what the server really loads. Pi assumes 128,000 tokens when it is missing, and then compacts too late.
 - Pi also accepts a `compat` object for servers that differ from OpenAI's behaviour.
+
+### Servers that need an API key
+
+`sbx` holds the key, and replaces the placeholder as a request leaves the sandbox. `rho model add --key` writes such a provider:
+
+```json
+{
+  "openai-api": {
+    "baseUrl": "https://api.openai.com/v1",
+    "api": "openai-responses",
+    "apiKey": "sbx-openai-api",
+    "models": [{ "id": "MODEL_ID", "contextWindow": 400000, "maxTokens": 32000, "reasoning": true }]
+  }
+}
+```
+
+- After `sbx-`, the placeholder can have only letters, digits, dots, dashes and underscores.
+- The placeholder marks the whole server. Another provider with the same host and port needs a key too, even without a placeholder.
+- rho blocks the server in every project that doesn't list one of its models.
+- Prefer `rho model add` to adding a placeholder by hand. It blocks the server in existing sandboxes at once, and not only at their next launch.
+- For `api.openai.com`, rho copies `thinkingLevelMap`, `compat` and `cost` from Pi's own list of models.
 
 ## Use-case: `library/use-cases/<name>/use-case.json`
 
@@ -67,6 +90,7 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
     { "resource": "coding/skills/init-workflows", "scope": "repo" }
   ],
   "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
+  "models": ["openai-api/MODEL_ID", "local/MODEL_ID"],
   "settings": { "defaultThinkingLevel": "high" }
 }
 ```
@@ -74,6 +98,7 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 - `resource` is the resource's path in the library.
 - `scope` is `user` or `repo`. See [key concepts](../architecture/key-concepts.md#scope).
 - `packages` lists published Pi packages. They don't have to be in the library.
+- `models` is optional. See [models in a profile](#models-in-a-profile).
 - `settings` is merged into Pi's own `settings.json`. Each top-level setting replaces Pi's value as a whole.
 - `defaultModel` has no effect in `settings`, because rho always names the model when it starts Pi.
 
@@ -83,7 +108,16 @@ rho refuses a profile with any of these:
 - Two resources with the same type and name.
 - A package without an exact version, or from anywhere but npm.
 - `packages`, `defaultProjectTrust` or `sessionDir` inside `settings`. rho couldn't find sessions stored elsewhere.
+- An empty `models` list, or one that has a model twice.
 - A field that isn't listed here.
+
+### Models in a profile
+
+`models` lists the only models that a project may use, as `<provider>/<id>` from `models.json`. Pi starts with the first one.
+
+- Without the list, a project gets every model that needs no API key.
+- A model that needs a key must always be listed.
+- If `models.json` no longer has a listed model, rho says so and uses the others. If none is left, the launch stops.
 
 ## Project: `projects/<id>/project.json`
 
@@ -94,6 +128,7 @@ rho refuses a profile with any of these:
   "folder": "/Users/me/code/my-app",
   "profile": "coding",
   "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
+  "models": ["openai-api/MODEL_ID", "local/MODEL_ID"],
   "settings": { "defaultThinkingLevel": "high" }
 }
 ```
@@ -104,10 +139,10 @@ rho refuses a profile with any of these:
 - Worktrees and sandboxes are not listed here. rho gets worktrees from Git, and builds each sandbox name from the project ID and the workspace path.
 - Past sessions are not listed here. They live in the sandbox.
 
-The last three fields are optional:
+The last four fields are optional:
 
 - `profile` names the profile that was applied last. Nothing syncs with it.
-- `packages` and `settings` work as they do in a profile, with the same rules.
+- `packages`, `models` and `settings` work as they do in a profile, with the same rules.
 
 ### Resource folders
 

@@ -15,6 +15,7 @@ import {
   addApprovalOptions,
   withApproval,
 } from "./approval.ts";
+import { describeModels } from "./profile-command.ts";
 import { table, titledTable, type Ui } from "./ui.ts";
 
 export interface ProjectActions {
@@ -141,6 +142,7 @@ function describe({
       "Packages",
       project.packages.map(({ name, version }) => [name, version]),
     ),
+    `Models: ${describeModels(project.models)}`,
     `Settings: ${JSON.stringify(project.settings)}`,
     `Storage: ${project.dir}`,
     "Workspaces:",
@@ -172,6 +174,7 @@ function toJson({
     resources,
     repoResources,
     packages: project.packages.map(({ source }) => source),
+    ...(project.models && { models: project.models }),
     settings: project.settings,
     workspaces,
   };

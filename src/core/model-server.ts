@@ -30,6 +30,17 @@ export class UnreachableError extends UserError {
   }
 }
 
+/** The server refused, as it does without an API key. */
+export class NeedsKeyError extends UserError {
+  /** The address that refused, as models.json needs it. */
+  readonly baseUrl: string;
+
+  constructor(message: string, baseUrl: string) {
+    super(message, "needs-key");
+    this.baseUrl = baseUrl;
+  }
+}
+
 /** Check a URL that the user typed, and return it as models.json needs it. */
 export function parseServerUrl(text: string): string {
   const url = URL.canParse(text) ? new URL(text) : undefined;
@@ -52,7 +63,7 @@ export function parseServerUrl(text: string): string {
 
 /**
  * Get a server's models, trying the URL with `/v1` if there is nothing at the
- * URL itself. Resolves to the URL that worked, too.
+ * URL itself, or it needs a key. Resolves to the URL that worked, too.
  */
 export async function findServer(
   baseUrl: string,
@@ -61,13 +72,19 @@ export async function findServer(
   try {
     return { baseUrl, models: await fetchModels(baseUrl, access) };
   } catch (error) {
-    if (!(error instanceof NotFoundError) || baseUrl.endsWith("/v1")) {
+    const needsKey = error instanceof NeedsKeyError;
+    if (
+      !(needsKey || error instanceof NotFoundError) ||
+      baseUrl.endsWith("/v1")
+    ) {
       throw error;
     }
     const longer = `${baseUrl}/v1`;
     try {
       return { baseUrl: longer, models: await fetchModels(longer, access) };
     } catch (second) {
+      // A server can refuse every address without a key, even a wrong one.
+      if (needsKey) throw second instanceof NeedsKeyError ? second : error;
       throw second instanceof NotFoundError ? error : second;
     }
   }
@@ -101,9 +118,9 @@ export async function fetchModels(
     throw new UnreachableError(`This sandbox isn't allowed to reach ${url}.`);
   }
   if (status === 401 || status === 403) {
-    throw new UserError(
-      `${url} needs an API key, which rho doesn't support (status ${status}).`,
-      "needs-key",
+    throw new NeedsKeyError(
+      `${url} refused with status ${status}, so it probably needs an API key. To add its models, use "rho model add" with --key.`,
+      baseUrl,
     );
   }
   if (status >= 300 && status < 400) {

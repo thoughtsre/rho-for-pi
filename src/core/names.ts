@@ -12,6 +12,9 @@ export function projectId(folder: string): string {
   return slug ? `${slug}-${hash}` : hash;
 }
 
+/** The sandbox of `rho wizard`. There is only one at a time. */
+export const WIZARD_SANDBOX = "rho-wizard";
+
 /** Each workspace of a project has its own sandbox. */
 export function sandboxName(projectId: string, workspace: string): string {
   return `rho-${projectId}-${shortHash(workspace, 10)}`;

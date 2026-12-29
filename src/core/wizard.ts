@@ -25,14 +25,13 @@ import { errorCode, UserError } from "./errors.ts";
 import { entryKind, type FileTree } from "./files.ts";
 import { isObject, readJson } from "./json.ts";
 import { assertMounts } from "./launch.ts";
-import { type ModelConfig, readModelConfig } from "./models.ts";
+import { type ModelSelection, readSelection } from "./models.ts";
+import { WIZARD_SANDBOX as SANDBOX } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import { type Copy, PI_FOLDER, type Sandboxes } from "./sandbox.ts";
 import { oneLine } from "./text.ts";
 import { wizardPrompt } from "./wizard-prompt.ts";
 import { assertSafeToMount } from "./workspace.ts";
-
-const SANDBOX = "rho-wizard";
 
 /** Where things go in the sandbox. */
 const RHO = "/home/agent/rho";
@@ -72,7 +71,8 @@ export interface WizardResult {
 export async function wizard(options: WizardOptions): Promise<WizardResult> {
   const { home, notify, decide } = options;
   await assertReadable(home);
-  const models = await readModelConfig(storagePaths(home).modelsFile);
+  // Without a list, these are the models that need no API key.
+  const models = await readSelection(storagePaths(home).modelsFile);
   const places = await findPlaces(home);
   const { draftHome } = places;
   const unlock = await lock(places.lockFile);
@@ -403,7 +403,7 @@ async function clearEarlier(
 async function runInSandbox(
   places: Places,
   before: FileTree,
-  models: ModelConfig,
+  models: ModelSelection,
   options: WizardOptions,
 ): Promise<number> {
   const { sandboxes, notify } = options;
@@ -412,7 +412,7 @@ async function runInSandbox(
   let started = false;
   try {
     await createDraft(places, before);
-    const copies = await stage(staging, draftHome, before, options);
+    const copies = await stage(staging, draftHome, models, options);
     notify("Creating a sandbox for the wizard");
     try {
       await sandboxes.create(SANDBOX, draftHome);
@@ -422,6 +422,9 @@ async function runInSandbox(
       if (!created) throw new UserError(`sbx didn't create ${SANDBOX}.`);
       assertMounts(created, draftHome);
       await sandboxes.replace(SANDBOX, copies);
+      for (const host of models.blocked) {
+        await sandboxes.blockNetwork(SANDBOX, host);
+      }
       for (const host of models.hosts) {
         await sandboxes.allowNetwork(SANDBOX, host);
       }
@@ -452,7 +455,7 @@ async function runInSandbox(
 async function stage(
   staging: string,
   draftHome: string,
-  before: FileTree,
+  models: ModelSelection,
   { entry: given, help }: WizardOptions,
 ): Promise<Copy[]> {
   const entry = await realpath(given);
@@ -465,7 +468,7 @@ async function stage(
   await mkdir(at("work"));
   await writeFile(at("rho"), command, { mode: 0o755 });
   await writeFile(at("prompt"), wizardPrompt({ draft, work: WORK }, help));
-  await writeFile(at("models"), before.get("models.json")?.data ?? "");
+  await writeFile(at("models"), JSON.stringify(models.data, null, 2));
   const [code = ""] = relative(root, entry).split("/");
   return [
     { from: join(root, "package.json"), to: `${RHO}/package.json` },

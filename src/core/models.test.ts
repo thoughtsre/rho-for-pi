@@ -13,9 +13,11 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   addModels,
   parseModelConfig,
+  parseModelList,
   readModelConfig,
   readProviders,
   removeModel,
+  selectModels,
 } from "./models.ts";
 import { tempHome } from "./test-helpers.ts";
 
@@ -26,11 +28,12 @@ function config(...urls: string[]) {
       { baseUrl, models: [{ id: `org/m${i}` }] },
     ]),
   );
-  return parseModelConfig(JSON.stringify({ providers }));
+  return selectModels({ providers });
 }
 
 test("uses the first model and every server", () => {
-  expect(config("https://a.example/v1", "http://b.example:8000/v1")).toEqual({
+  const found = config("https://a.example/v1", "http://b.example:8000/v1");
+  expect(found).toMatchObject({
     defaultModel: "p0/org/m0",
     models: ["p0/org/m0", "p1/org/m1"],
     hosts: ["a.example:443", "b.example:8000"],
@@ -52,8 +55,113 @@ test.each([
 });
 
 test("rejects a file without a model", () => {
-  expect(() => parseModelConfig("{}")).toThrow("no provider lists a model");
-  expect(() => parseModelConfig("null")).toThrow("no provider lists a model");
+  expect(() => parseModelConfig({})).toThrow("no provider lists a model");
+  expect(() => parseModelConfig(null)).toThrow("no provider lists a model");
+});
+
+/** A server with a key, two without, and another provider for the first. */
+const mixed = {
+  $schema: "x",
+  providers: {
+    paid: {
+      baseUrl: "https://paid.example/v1",
+      apiKey: "sbx-paid",
+      models: [{ id: "p1" }, { id: "p2" }],
+    },
+    local: {
+      baseUrl: "https://local.example/v1",
+      apiKey: "not-needed",
+      compat: { x: 1 },
+      models: [{ id: "a/b", cost: 0 }, { id: "l2" }],
+    },
+    // The same host with another path and no placeholder.
+    sneaky: {
+      baseUrl: "https://PAID.example:443/v2",
+      apiKey: "not-needed",
+      models: [{ id: "s" }],
+    },
+    other: { baseUrl: "http://other.example/v1", models: [{ id: "o" }] },
+  },
+};
+
+test("without a list, allows every model whose server needs no key", () => {
+  const { $schema, providers } = mixed;
+  expect(selectModels(mixed)).toEqual({
+    defaultModel: "local/a/b",
+    models: ["local/a/b", "local/l2", "other/o"],
+    hosts: ["local.example:443", "other.example:80"],
+    blocked: ["paid.example:443"],
+    missing: [],
+    data: {
+      $schema,
+      providers: { local: providers.local, other: providers.other },
+    },
+  });
+  expect(parseModelConfig(mixed).defaultModel).toBe("local/a/b");
+});
+
+test("without a list or a key, leaves the file as it is", () => {
+  const data = {
+    providers: { ...mixed.providers, paid: undefined, sneaky: undefined },
+  };
+  const plain = JSON.parse(JSON.stringify(data));
+  plain.providers.settings = { baseUrl: "https://s.example", headers: {} };
+  expect(selectModels(plain).data).toEqual(plain);
+  expect(selectModels(plain).hosts).toContain("s.example:443");
+});
+
+test("with a list, allows only its models, in its order", () => {
+  const list = ["paid/p2", "gone/x", "local/a/b"];
+  const { providers } = mixed;
+  expect(selectModels(mixed, list)).toEqual({
+    defaultModel: "paid/p2",
+    models: ["paid/p2", "local/a/b"],
+    hosts: ["paid.example:443", "local.example:443"],
+    blocked: [],
+    missing: ["gone/x"],
+    data: {
+      $schema: "x",
+      providers: {
+        paid: { ...providers.paid, models: [{ id: "p2" }] },
+        local: { ...providers.local, models: [{ id: "a/b", cost: 0 }] },
+      },
+    },
+  });
+  expect(selectModels(mixed, ["other/o"]).blocked).toEqual([
+    "paid.example:443",
+  ]);
+});
+
+test("stops if a project has no model left", () => {
+  const { paid } = mixed.providers;
+  const code = "no-allowed-model";
+  expect(() => selectModels({ providers: { paid } })).toThrow(
+    expect.objectContaining({ code }),
+  );
+  expect(() => selectModels(mixed, ["gone/x"])).toThrow(
+    expect.objectContaining({ code, message: expect.stringContaining("gone") }),
+  );
+  expect(parseModelConfig({ providers: { paid } })).toEqual({
+    defaultModel: undefined,
+    models: ["paid/p1", "paid/p2"],
+  });
+});
+
+test("refuses a placeholder that could be part of another command", () => {
+  const paid = { ...mixed.providers.paid, apiKey: "sbx-x; rm -rf ~" };
+  expect(() => parseModelConfig({ providers: { paid } })).toThrow(
+    'provider "paid": an apiKey that starts with "sbx-"',
+  );
+});
+
+test.each([
+  ["no list", {}, "at least one"],
+  ["an empty list", [], "at least one"],
+  ["a name without a provider", ["m"], "a provider and a model"],
+  ["a control character", ["a/b\u001b"], "a provider and a model"],
+  ["one model twice", ["a/b", "a/b"], "listed twice"],
+])("refuses %s as a list of models", (_name, value, message) => {
+  expect(() => parseModelList(value)).toThrow(message);
 });
 
 let home: string;
@@ -256,4 +364,36 @@ test.each([
 test("suggests rho model add when there is no file", async () => {
   await expect(readModelConfig(file)).rejects.toThrow("rho model add");
   expect(await readProviders(file)).toEqual([]);
+});
+
+test("gives a provider with a key a placeholder", async () => {
+  const thinking = { ...model("m"), thinking: true };
+  await addModels(file, {
+    provider: "office",
+    baseUrl: "https://office.example/v1",
+    needsKey: true,
+    models: [thinking],
+  });
+  await addModels(file, {
+    provider: "openai-api",
+    baseUrl: "https://api.openai.com/v1",
+    needsKey: true,
+    models: [thinking],
+  });
+  const { office, "openai-api": openAi } = saved().providers;
+  expect(office).toMatchObject({
+    ...{ api: "openai-completions", apiKey: "sbx-office" },
+    models: [{ reasoning: true, thinkingLevelMap }],
+  });
+  expect(openAi).toMatchObject({
+    ...{ api: "openai-responses", apiKey: "sbx-openai-api" },
+    models: [{ reasoning: true }],
+  });
+  expect(openAi.models[0]).not.toHaveProperty("thinkingLevelMap");
+
+  // Someone took the placeholder out meanwhile, so nothing blocks the server.
+  const more = { provider: "office", baseUrl: "https://office.example/v1" };
+  await expect(
+    addModels(file, { ...more, models: [model("m2")] }),
+  ).rejects.toThrow("another apiKey");
 });

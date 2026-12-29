@@ -64,4 +64,4 @@ The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it,
 
 ## Model server
 
-The OpenAI-compatible endpoint that Pi uses. It belongs to the machine, not to a profile or project, so its address is set once for all projects.
+An OpenAI-compatible endpoint that Pi uses. Its address is set once for all projects. A profile can list the models that its projects may use, and must do so for a server that needs an API key.

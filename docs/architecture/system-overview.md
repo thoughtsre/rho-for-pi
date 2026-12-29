@@ -71,12 +71,12 @@ The JSON files are defined in [file formats](../specs/file-formats.md).
 1. Find the project, and stop if there is none. In Git, it is the repo's project. Outside Git, it is the nearest parent folder that is a project. The user can also name or choose one.
 2. Choose the workspace to mount: the top of the current Git repo or worktree. Outside Git, or for a project that the user named or chose, it is the project's folder.
 3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
-4. Read `models.json`, and stop if no model is set up. Stop too if an extension needs npm packages.
+4. Read `models.json`, and choose the models that the project may use. Stop if there is none. Stop too if an extension needs npm packages.
 5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.
-6. Replace `models.json` and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
+6. Replace `models.json`, with only the project's models in it, and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
 7. Merge the project's packages and settings into Pi's `settings.json`.
-8. Allow each model server's address.
-9. Run Pi attached to the current terminal, using the first model in the file, or a resumed session's own model. Pi first installs any package that is missing or has another version.
+8. Block every server that needs an API key and isn't the project's. Then allow the addresses of the project's models.
+9. Run Pi attached to the current terminal, using the project's first model, or a resumed session's own model. Pi first installs any package that is missing or has another version.
 
 Steps 6 to 8 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
 
@@ -92,7 +92,7 @@ It records what it set in `rho-state.json`, next to `settings.json`. At the next
 
 `rho sessions` and `rho resume` run another Node script inside the sandbox. It prints each session's ID, name, first message and time. The host checks this output, because Pi can change it. It accepts only valid IDs, shortens the text, and strips characters that could control the terminal.
 
-`rho resume` runs a similar script to find the model that the session used last. rho must name a model when it starts Pi, and Pi uses that one instead of the session's. The host uses the result only if `models.json` has that model.
+`rho resume` runs a similar script to find the model that the session used last. rho must name a model when it starts Pi, and Pi uses that one instead of the session's. The host uses the result only if the project may use that model.
 
 ## Reaching the model server
 
@@ -104,6 +104,16 @@ It records what it set in `rho-state.json`, next to `settings.json`. At the next
 The first row follows Docker's documentation and hasn't been tested. The `sbx` proxy translates `host.docker.internal` to `localhost`, so the rule must name `localhost`.
 
 The second row was tested with an HTTPS address served through Tailscale from another machine.
+
+### Servers that need an API key
+
+`sbx` stores the key on the host. Its proxy adds the key to requests as they leave a sandbox. See [ADR-011](../decisions/011-profiles-choose-models.md).
+
+- A stored key works in all sandboxes at once, and the machine-wide policy already allows OpenAI. So rho blocks such a server wherever the project doesn't list it.
+- `rho model add` and `rho key set` block the server in existing sandboxes before `sbx` asks for the key. Each launch does it again.
+- `sbx` asks for the key in its own prompt, which rho starts in the terminal. rho reads only which keys exist.
+- rho checks with `sbx` that a block works, and doesn't start Pi if it doesn't.
+- `sbx` refuses a rule that contradicts an earlier one, so rho removes the old rule first.
 
 ## Trust boundary
 
@@ -118,4 +128,5 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **`rho doctor` reads only a status code from the sandbox.** It asks for the model server's list of models there, and discards the list. If the request can't run, it shows the error as text.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
+- **An API key never enters the sandbox, but code there can use it.** In a project that lists a model with a key, anything in the sandbox can call that server and spend money. The block covers a whole server, not single models.
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

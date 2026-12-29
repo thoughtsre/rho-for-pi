@@ -1,10 +1,16 @@
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { UserError } from "./errors.ts";
 import { init } from "./init.ts";
 import { type LaunchEvent, launch, prepareLaunch } from "./launch.ts";
-import { fakeSandboxes, git, tempHome } from "./test-helpers.ts";
+import { fakeSandboxes, git, tempHome, write } from "./test-helpers.ts";
 
 let home: string;
 let work: string;
@@ -38,7 +44,9 @@ test("creates the sandbox once, and copies files in at every launch", async () =
   fake.calls.length = 0;
   expect(await runLaunch(work, ["--continue"])).toBe(7);
   expect(fake.calls).toEqual([
-    `replace /home/agent/.pi/agent/models.json with ${home}/.config/rho/models.json`,
+    expect.stringMatching(
+      /^replace \/home\/agent\/.pi\/agent\/models.json with .*rho-launch-/,
+    ),
     ...["skills", "extensions", "prompts", "agents", "workflows"].map(
       (name) =>
         `replace /home/agent/.pi/agent/${name} with ${project.dir}/${name}`,
@@ -269,4 +277,92 @@ test("stops at the step that fails", async () => {
   const { steps, error } = await prepare();
   expect(steps.at(-1)).toBe("started sandbox");
   expect(error?.code).toBe("wrong-mounts");
+});
+
+const PAID = "paid.example:443";
+
+/** Adds a server with a key. Resolves to a project that lists `models`. */
+async function withKeyServer(models?: string[]) {
+  const providers = {
+    paid: {
+      baseUrl: "https://paid.example/v1",
+      apiKey: "sbx-paid",
+      models: [{ id: "p" }],
+    },
+    local: { baseUrl: "https://models.example/v1", models: [{ id: "m" }] },
+  };
+  write(home, ".config/rho/models.json", JSON.stringify({ providers }));
+  const project = await runInit();
+  const file = join(project.dir, "project.json");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...data, models }));
+  fake.calls.length = 0;
+  messages.length = 0;
+}
+
+/** Keeps the models.json that the sandbox gets, before rho deletes it. */
+function watchModels() {
+  const copied: { from: string; providers: string[] }[] = [];
+  const { replace } = fake.sandboxes;
+  fake.sandboxes.replace = async (name, copies) => {
+    const from = copies[0]?.from ?? "";
+    const { providers } = JSON.parse(readFileSync(from, "utf8"));
+    copied.push({ from, providers: Object.keys(providers) });
+    await replace(name, copies);
+  };
+  return copied;
+}
+const network = () =>
+  fake.calls.filter((call) => /^(allow|block|pi) /.test(call));
+
+test("blocks a server that needs a key before Pi starts", async () => {
+  await withKeyServer();
+  const copied = watchModels();
+  await runLaunch();
+  expect(network()).toEqual([
+    `block ${PAID}`,
+    "allow models.example:443",
+    "pi --model local/m",
+  ]);
+  expect(copied[0]?.providers).toEqual(["local"]);
+  expect(() => readFileSync(copied[0]?.from ?? "")).toThrow("ENOENT");
+});
+
+test("allows only the models that the project lists", async () => {
+  await withKeyServer(["paid/p", "gone/x"]);
+  const copied = watchModels();
+  await runLaunch();
+  expect(network()).toEqual([`allow ${PAID}`, "pi --model paid/p"]);
+  expect(copied[0]?.providers).toEqual(["paid"]);
+  expect(messages.join()).toContain("aren't in models.json: gone/x");
+});
+
+test("never runs Pi if a block fails", async () => {
+  await withKeyServer();
+  fake.sandboxes.blockNetwork = async () => {
+    throw new UserError("can still reach it");
+  };
+  await expect(runLaunch()).rejects.toThrow("can still reach it");
+  const prepared = { ...options(work), piArgs: [], prepared: true };
+  await expect(launch(prepared)).rejects.toThrow("can still reach it");
+  expect(network()).toEqual([]);
+});
+
+test("stops before the sandbox if no listed model is left", async () => {
+  await withKeyServer(["gone/x"]);
+  await expect(runLaunch()).rejects.toThrow("gone/x");
+  expect(fake.calls).toEqual([]);
+});
+
+test("a prepared launch blocks the server again", async () => {
+  await withKeyServer();
+  await launch({ ...options(work), piArgs: [], prepared: true });
+  expect(fake.calls).toEqual([`block ${PAID}`, "pi --model local/m"]);
+});
+
+test("a model that the project may not use falls back to its first", async () => {
+  await withKeyServer();
+  await launch({ ...options(work), piArgs: [], model: "paid/p" });
+  expect(network().at(-1)).toBe("pi --model local/m");
+  expect(messages.join()).toContain("can't use paid/p any more");
 });

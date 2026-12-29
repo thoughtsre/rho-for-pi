@@ -1,3 +1,4 @@
+import type { StoredKey } from "./model-keys.ts";
 import type { PiSetup } from "./settings.ts";
 
 export interface SandboxInfo {
@@ -52,8 +53,16 @@ export interface Sandboxes {
   replace(name: string, copies: Copy[]): Promise<void>;
   /** Merge into Pi's settings.json, undoing what the last merge set. */
   mergeSettings(name: string, wanted: PiSetup): Promise<void>;
-  /** Allow one `host:port` for this sandbox only. */
+  /**
+   * Allow one `host:port` for this sandbox only. Replaces an earlier
+   * `blockNetwork`.
+   */
   allowNetwork(name: string, host: string): Promise<void>;
+  /**
+   * Block one `host:port` for this sandbox only, and check that it worked.
+   * Replaces an earlier `allowNetwork`.
+   */
+  blockNetwork(name: string, host: string): Promise<void>;
   /**
    * The workspace's latest sessions, as untrusted JSON for `parseSessions`.
    * Starts the sandbox if it is stopped.
@@ -78,9 +87,22 @@ export interface Sandboxes {
   allowsNetwork(name: string, host: string): Promise<boolean>;
   /**
    * The HTTP status that a URL gives inside the sandbox, or undefined if there
-   * was no answer. Starts the sandbox if it is stopped.
+   * was no answer. Starts the sandbox if it is stopped. `placeholder` is what
+   * to send as the API key, for the sandbox tool to replace.
    */
-  httpStatus(name: string, url: string): Promise<number | undefined>;
+  httpStatus(
+    name: string,
+    url: string,
+    placeholder?: string,
+  ): Promise<number | undefined>;
+  /** The API keys that every sandbox can use. Says only which ones there are. */
+  storedKeys(): Promise<StoredKey[]>;
+  /**
+   * Store or delete an API key, with arguments from `keyArgs` or
+   * `removeKeyArgs`. The sandbox tool asks for the key, so rho never sees it.
+   * This needs a terminal. Resolves to whether it worked.
+   */
+  changeKey(args: string[]): Promise<boolean>;
   /** Run Pi attached to the current terminal. Resolves to its exit code. */
   runPi(name: string, args: string[]): Promise<number>;
 }

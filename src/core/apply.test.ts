@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { type InitOptions, init } from "./init.ts";
 import { addResources } from "./library.ts";
+import type { ApplyPlan } from "./plan.ts";
 import { type Profile, saveProfile } from "./profile.ts";
 import { listProjects } from "./project.ts";
 import { parsePackages, type Scope } from "./resources.ts";
@@ -53,7 +54,11 @@ const addToLibrary = () =>
 
 const saveCoding = (
   picks: Record<string, Scope>,
-  rest: { packages?: string[]; settings?: Profile["settings"] } = {},
+  rest: {
+    packages?: string[];
+    models?: string[];
+    settings?: Profile["settings"];
+  } = {},
 ) =>
   saveProfile(libraryDir, {
     name: "coding",
@@ -62,6 +67,7 @@ const saveCoding = (
       scope,
     })),
     packages: parsePackages(rest.packages),
+    models: rest.models,
     settings: rest.settings ?? {},
   });
 
@@ -289,4 +295,51 @@ test("puts repo-level resources in the worktree where it runs", async () => {
   await apply({ cwd: tree });
   expect(existsSync(join(tree, SKILL))).toBe(true);
   expect(existsSync(join(work, ".pi"))).toBe(false);
+});
+
+test("an update keeps the project's models unless the profile has some", async () => {
+  const models = async () => (await projects())[0]?.models;
+  await saveCoding({ "skills/commit": "user" }, { models: ["a/1", "b/2"] });
+  await apply();
+  expect(await models()).toEqual(["a/1", "b/2"]);
+
+  await saveCoding({ "skills/commit": "user" }, { models: ["b/2", "a/1"] });
+  await apply({ mode: "update" });
+  expect(await models()).toEqual(["b/2", "a/1"]);
+
+  await saveCoding({ "skills/commit": "user" });
+  await apply({ mode: "update" });
+  expect(await models()).toEqual(["b/2", "a/1"]);
+  expect(questions).toEqual([]);
+
+  await apply({ mode: "reset" });
+  expect(await models()).toBeUndefined();
+  expect(questions.join()).toContain("models");
+});
+
+test("plans say what happens to the models", async () => {
+  const plans: ApplyPlan[] = [];
+  const plan = async (mode: "update" | "reset") => {
+    const approve: InitOptions["approve"] = async (plan) => {
+      plans.push(plan as ApplyPlan);
+      throw new Error("only a preview");
+    };
+    await expect(apply({ mode, approve })).rejects.toThrow("only a preview");
+    const { adds, replaces, removes, contents } = plans.at(-1) as ApplyPlan;
+    return { adds, replaces, removes, contents };
+  };
+  await saveCoding({});
+  await apply();
+  await saveCoding({}, { models: ["a/1"] });
+  const added = await plan("update");
+  expect(added).toMatchObject({ adds: ["models"], replaces: [], removes: [] });
+  await apply({ mode: "update" });
+  expect(await plan("update")).toMatchObject({ adds: [], replaces: [] });
+  await saveCoding({}, { models: ["a/2"] });
+  const replaced = await plan("reset");
+  expect(replaced).toMatchObject({ replaces: ["models"], removes: [] });
+  expect(replaced.contents).not.toBe(added.contents);
+  await saveCoding({});
+  expect(await plan("reset")).toMatchObject({ removes: ["models"] });
+  expect(await plan("update")).toMatchObject({ removes: [] });
 });

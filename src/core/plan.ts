@@ -22,7 +22,10 @@ export interface ApplyPlan {
   git: boolean;
   profile?: string | undefined;
   mode: ApplyMode | "create";
-  /** Such as `skills/commit`, `packages/ms` or `settings/theme`. */
+  /**
+   * Such as `skills/commit`, `packages/ms` or `settings/theme`. The list of
+   * models is just `models`.
+   */
   adds: string[];
   replaces: string[];
   removes: string[];
@@ -77,6 +80,17 @@ export type Plan =
       start: { provider: string; id: string } | null;
       /** An address that nothing needs, but existing sandboxes can reach. */
       unusedHost?: string | undefined;
+      /** The command that deletes an API key that nothing needs. */
+      removeKeyCommand?: string | undefined;
+    }
+  | {
+      kind: "removeProvider";
+      provider: string;
+      models: string[];
+      /** As for `removeModel`. */
+      start: { provider: string; id: string } | null;
+      unusedHost?: string | undefined;
+      removeKeyCommand?: string | undefined;
     };
 
 /**

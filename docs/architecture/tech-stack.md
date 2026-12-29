@@ -12,7 +12,7 @@ What to install, and the versions checked, are in the [requirements](../setup/re
 | Interfaces | Command line, and a macOS app |
 | App | Tauri, with React, Vite and a thin layer of Rust |
 | First platform | macOS on Apple silicon, with Linux kept possible |
-| Model access | Any OpenAI-compatible endpoint the user runs |
+| Model access | Any OpenAI-compatible endpoint, with `sbx` holding its API key if it needs one |
 | Data storage | JSON files in `~/.config/rho`, no database |
 | Versioning of rho's data | Git |
 | Tests | Vitest, with Testing Library for the app, and `cargo test` for Rust |

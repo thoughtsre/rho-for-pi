@@ -277,7 +277,7 @@ test("resumes with the session's model, if models.json still has it", async () =
   fake.sessions.model = '{"provider":"anthropic","modelId":"x"}';
   await resume({ ...options, sessionId: "a" });
   expect(fake.calls.at(-1)).toBe("pi --model local/m --session a");
-  expect(messages.join()).toContain("anthropic/x isn't in models.json");
+  expect(messages.join()).toContain("can't use anthropic/x any more");
 });
 
 test("doesn't start a stopped sandbox if told not to", async () => {

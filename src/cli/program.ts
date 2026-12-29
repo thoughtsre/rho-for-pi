@@ -13,6 +13,7 @@ import {
 } from "./approval.ts";
 import { chooseProject, initQuestions } from "./choose.ts";
 import { addDoctorCommand, type DoctorActions } from "./doctor-command.ts";
+import { addKeyCommand } from "./key-command.ts";
 import { addModelCommand } from "./model-command.ts";
 import { addProfileCommand } from "./profile-command.ts";
 import { addProjectCommand, type ProjectActions } from "./project-command.ts";
@@ -206,12 +207,16 @@ export function createProgram(
   addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
   addSettingsCommands(program, context);
+  addKeyCommand(program, storagePaths(context.home).modelsFile, context);
   addWizardCommand(program, actions, context);
   addDoctorCommand(program, actions, ui);
   return program;
 }
 
-/** Add the commands that change only what is in rho's storage. */
+/**
+ * Add the commands that change only what is in rho's storage. `rho model` also
+ * blocks servers in the sandboxes, if there are any.
+ */
 export function addSettingsCommands(
   program: Command,
   {
@@ -219,10 +224,13 @@ export function addSettingsCommands(
     home,
     ui,
     inSandbox,
-  }: Pick<Context, "cwd" | "home" | "ui"> & ServerAccess,
+    sandboxes,
+  }: Pick<Context, "cwd" | "home" | "ui"> &
+    Partial<Pick<Context, "sandboxes">> &
+    ServerAccess,
 ): void {
   const { libraryDir, modelsFile } = storagePaths(home);
   addResourceCommand(program, libraryDir, cwd, ui);
-  addProfileCommand(program, libraryDir, ui);
-  addModelCommand(program, modelsFile, ui, { inSandbox });
+  addProfileCommand(program, { libraryDir, modelsFile }, ui);
+  addModelCommand(program, modelsFile, { home, ui, inSandbox, sandboxes });
 }

@@ -1,7 +1,8 @@
 import { type FileTree, sameTree } from "./files.ts";
 import { isObject, type JsonObject } from "./json.ts";
 import { isPackage, type Resource } from "./library.ts";
-import { parseModelConfig } from "./models.ts";
+import { removeKeyCommand } from "./model-keys.ts";
+import { modelName, parseModelConfig, parseProviders } from "./models.ts";
 import type { Profile } from "./profile.ts";
 
 /** Settings that rho has read, and the files that they came from. */
@@ -40,8 +41,10 @@ export function findChanges(before: Settings, after: Settings): Change[] {
   const addresses = addressChanges(before.models, after.models);
   const resources = resourceChanges(before, after);
   const models = modelChanges(before, after);
+  const keys = keyChanges(before.models, after.models);
   const changes = [
     ...addresses,
+    ...keys,
     ...resources,
     ...profileChanges(before, after),
     ...models,
@@ -108,6 +111,38 @@ function addressChanges(before: unknown, after: unknown): Change[] {
       ...(b !== undefined && { risk: "server" }),
     }),
   );
+}
+
+/**
+ * Providers that no longer have the placeholder that they had for an API key.
+ * rho blocks a server that needs a key only because of its placeholder.
+ */
+function keyChanges(before: unknown, after: unknown): Change[] {
+  const old = parseProviders(before).filter(
+    ({ placeholder }) => placeholder !== undefined,
+  );
+  const now = parseProviders(after);
+  return old.flatMap((provider): Change[] => {
+    const { name, host, placeholder } = provider;
+    const next = now.find((item) => item.name === name);
+    if (next?.placeholder === placeholder) return [];
+    const isBlocked = now.some((item) => item.needsKey && item.host === host);
+    const details = [
+      `was ${placeholder}`,
+      next?.placeholder && `now ${next.placeholder}`,
+      !isBlocked &&
+        `rho would no longer block ${host}, so every project could use the key that sbx has for it. To delete the key: ${removeKeyCommand(provider)}`,
+    ].filter((line) => typeof line === "string");
+    return [
+      {
+        action: next?.placeholder ? "changed" : "removed",
+        name: `API key of ${name}`,
+        path: MODELS,
+        details,
+        risk: "server",
+      },
+    ];
+  });
 }
 
 /** By provider, and by where it is in the provider if it isn't at the top. */
@@ -189,15 +224,33 @@ function profileChanges(before: Settings, after: Settings): Change[] {
   const byName = ({ profiles }: Settings) =>
     new Map(profiles.map((item) => [item.name, item]));
   const empty = { resources: [], packages: [], settings: {} };
+  const keyed = new Map(
+    parseProviders(after.models)
+      .filter(({ needsKey }) => needsKey)
+      .flatMap(({ name, host, models }) =>
+        models.map((id) => [modelName({ provider: name, id }), host] as const),
+      ),
+  );
   const changes = compare(
     byName(before),
     byName(after),
     sameJson,
-    (name, a, b) => ({
-      name: `profile ${name}`,
-      path: `library/profiles/${name}.json`,
-      details: b ? profileDetails({ name, ...empty, ...a }, b) : [],
-    }),
+    (name, a, b): Omit<Change, "action"> => {
+      const paid = (b?.models ?? []).flatMap((model) => {
+        const host = a?.models?.includes(model) ? undefined : keyed.get(model);
+        return host === undefined
+          ? []
+          : [`sends prompts and code to ${host}, with your API key`];
+      });
+      return {
+        name: `profile ${name}`,
+        path: `library/profiles/${name}.json`,
+        details: b
+          ? [...new Set(paid), ...profileDetails({ name, ...empty, ...a }, b)]
+          : [],
+        ...(paid.length > 0 && { risk: "server" }),
+      };
+    },
   );
   // A profile can pick a package that isn't in the library.
   const known = new Set(
@@ -231,6 +284,9 @@ function profileDetails(before: Profile, after: Profile): string[] {
       Object.entries(settings).map(([key, v]) => [key, JSON.stringify(v)]),
     );
   const words = { added: "picks", removed: "no longer picks", changed: "has" };
+  const models = after.models
+    ? `may use only ${after.models.join(", ")}`
+    : "may use every model that needs no API key";
   const same = (a: string, b: string) => a === b;
   const describe = (name: string, _a?: string, b?: string) => ({
     name,
@@ -246,6 +302,7 @@ function profileDetails(before: Profile, after: Profile): string[] {
       ({ name, details: [value] }) =>
         value ? `sets ${name} to ${value}` : `no longer sets ${name}`,
     ),
+    ...(sameJson(before.models, after.models) ? [] : [models]),
   ];
 }
 
@@ -257,7 +314,7 @@ function modelChanges(before: Settings, after: Settings): Change[] {
     (name) => ({ name: `model ${name}`, path: MODELS, details: [] }),
   );
   const start = ({ models }: Settings) =>
-    parseModelConfig(JSON.stringify(models)).defaultModel;
+    parseModelConfig(models).defaultModel ?? "none";
   if (start(before) !== start(after)) {
     const details = [`${start(before)} → ${start(after)}`];
     const name = "the model that Pi starts with";

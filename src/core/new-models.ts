@@ -1,5 +1,6 @@
 import { UserError } from "./errors.ts";
 import { isObject } from "./json.ts";
+import { assertCanHaveKey, isOpenAi, OPENAI_URL } from "./model-keys.ts";
 import {
   fetchModels,
   findServer,
@@ -11,9 +12,11 @@ import {
   type ModelRef,
   type NewModel,
   type NewModels,
+  networkHost,
   type Provider,
   sameUrl,
 } from "./models.ts";
+import { OPENAI_MODELS } from "./openai-models.ts";
 import { assertGroupName } from "./resources.ts";
 import { stripControl } from "./sessions.ts";
 
@@ -74,13 +77,13 @@ export async function probeServer(
 
 /** The first part of the host, or `local` for this machine or an IP address. */
 export function suggestName(baseUrl: string, taken: string[]): string {
-  const { hostname } = new URL(baseUrl);
+  const { hostname, host } = new URL(baseUrl);
   const isAddress = /^[\d.]+$|^\[/.test(hostname);
   const label = hostname.split(".")[0] ?? "";
-  const name =
-    hostname !== HOST_MACHINE && !isAddress && /^[a-z][a-z0-9-]*$/.test(label)
-      ? label
-      : "local";
+  const isName = hostname !== HOST_MACHINE && !isAddress;
+  let name = isName && /^[a-z][a-z0-9-]*$/.test(label) ? label : "local";
+  // Pi has its own provider called openai.
+  if (host === new URL(OPENAI_URL).host) name = "openai-api";
   let unique = name;
   for (let i = 2; taken.includes(unique); i++) unique = `${name}-${i}`;
   return unique;
@@ -88,6 +91,20 @@ export function suggestName(baseUrl: string, taken: string[]): string {
 
 export function suggestOutput(contextWindow: number): number {
   return Math.min(MAX_OUTPUT, Math.max(1, Math.floor(contextWindow / 4)));
+}
+
+/**
+ * The models that a server is known to have. Undefined for every server but
+ * OpenAI's, which never lists its models without a key.
+ */
+export function knownModels(
+  baseUrl: string,
+  existing?: Provider,
+): NewModel[] | undefined {
+  if (!isOpenAi({ host: networkHost("", baseUrl) })) return undefined;
+  return OPENAI_MODELS.filter(({ id }) => !existing?.models.includes(id)).map(
+    ({ settings: _, ...model }) => model,
+  );
 }
 
 /** Refuse an ID that could send escape codes to a terminal. */
@@ -109,10 +126,13 @@ export function parseNewModels(text: string, providers: Provider[]): NewModels {
     throw new UserError("The input isn't valid JSON.");
   }
   if (!isObject(data)) throw new UserError("The input needs to be an object.");
-  const { provider, baseUrl: url, models, start, ...rest } = data;
+  const { provider, baseUrl: url, needsKey, models, start, ...rest } = data;
   assertNoOthers(rest, "The input");
   if (typeof provider !== "string" || typeof url !== "string") {
     throw new UserError("The input needs a provider and a baseUrl.");
+  }
+  if (needsKey !== undefined && typeof needsKey !== "boolean") {
+    throw new UserError("needsKey has to be true or false.");
   }
   const existing = providers.find(({ name }) => name === provider);
   // A URL in the file can have what rho wouldn't accept in a new one.
@@ -150,9 +170,32 @@ export function parseNewModels(text: string, providers: Provider[]): NewModels {
   return {
     provider,
     baseUrl,
+    needsKey: resolveKey(existing, baseUrl, needsKey),
     models: added,
     start: start === undefined ? undefined : parseRef(start),
   };
+}
+
+/**
+ * Whether new models get a provider with a key. One in the file keeps what it
+ * has, and refuses `asked` if that is something else.
+ */
+export function resolveKey(
+  existing: Provider | undefined,
+  baseUrl: string,
+  asked: boolean | undefined,
+): boolean {
+  if (!existing) {
+    if (asked) assertCanHaveKey(baseUrl);
+    return asked ?? false;
+  }
+  const hasKey = existing.placeholder !== undefined;
+  if (asked !== undefined && asked !== hasKey) {
+    throw new UserError(
+      `Provider "${existing.name}" is in the file ${hasKey ? "with" : "without"} an API key. To change that, remove its models and add them again.`,
+    );
+  }
+  return hasKey;
 }
 
 function parseNewModel(data: unknown): NewModel {

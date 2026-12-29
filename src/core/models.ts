@@ -7,18 +7,50 @@ import {
   replaceFile,
   writeJson,
 } from "./json.ts";
+import { isOpenAi, newPlaceholder, readPlaceholder } from "./model-keys.ts";
+import { OPENAI_MODELS } from "./openai-models.ts";
 
 export interface ModelConfig {
-  /** The first model in the file, as Pi's `provider/id`. */
-  defaultModel: string;
+  /**
+   * The first model that needs no API key, as Pi's `provider/id`. Projects that
+   * don't list models start with it. Undefined if every model needs a key.
+   */
+  defaultModel: string | undefined;
   /** Every model in the file, named the same way. */
   models: string[];
-  /** The `host:port` of each model server, as sbx network rules name them. */
+}
+
+/** The models that one project may use. */
+export interface ModelSelection {
+  /** The one that Pi starts with, as Pi's `provider/id`. */
+  defaultModel: string;
+  /** All of them, named the same way. */
+  models: string[];
+  /** The `host:port` of their servers, as sbx network rules name them. */
   hosts: string[];
+  /** The other servers that need an API key, named the same way. */
+  blocked: string[];
+  /** What the project lists, but models.json doesn't have. */
+  missing: string[];
+  /** The models.json for the project's sandbox, without any other model. */
+  data: JsonObject;
 }
 
 /** Read what rho needs from a Pi models.json. */
 export async function readModelConfig(file: string): Promise<ModelConfig> {
+  return parseModelConfig(await readModels(file));
+}
+
+/** Read the models that a project may use, given the ones that it lists. */
+export async function readSelection(
+  file: string,
+  list?: string[],
+): Promise<ModelSelection> {
+  return selectModels(await readModels(file), list);
+}
+
+/** Read a models.json that has at least one model. */
+async function readModels(file: string): Promise<unknown> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
@@ -30,23 +62,98 @@ export async function readModelConfig(file: string): Promise<ModelConfig> {
     );
   }
   try {
-    return parseModelConfig(text);
+    const data: unknown = JSON.parse(text);
+    parseModelConfig(data);
+    return data;
   } catch (error) {
     throw new UserError(`${file}: ${(error as Error).message}`);
   }
 }
 
-export function parseModelConfig(text: string): ModelConfig {
-  const providers = parseProviders(JSON.parse(text));
-  const models = providers.flatMap(({ name, models }) =>
-    models.map((id) => `${name}/${id}`),
-  );
-  const defaultModel = models[0];
-  if (!defaultModel) {
+export function parseModelConfig(data: unknown): ModelConfig {
+  const providers = parseProviders(data);
+  const models = modelRefs(providers).map(modelName);
+  if (models.length === 0) {
     throw new Error('no provider lists a model. Add one with "rho model add".');
   }
-  const hosts = new Set(providers.map(({ host }) => host));
-  return { defaultModel, models, hosts: [...hosts] };
+  const start = startModel(providers);
+  return { defaultModel: start && modelName(start), models };
+}
+
+/**
+ * Choose the models that a project may use from a parsed models.json. Without a
+ * list, these are all that need no API key.
+ */
+export function selectModels(data: unknown, list?: string[]): ModelSelection {
+  const providers = parseProviders(data);
+  const listed = new Set(list);
+  const isAllowed = (provider: Provider, id: string) =>
+    list
+      ? listed.has(modelName({ provider: provider.name, id }))
+      : !provider.needsKey;
+  // Without a list, a provider that has only other settings for Pi stays.
+  const used = providers.filter((provider) =>
+    list
+      ? provider.models.some((id) => isAllowed(provider, id))
+      : !provider.needsKey,
+  );
+  const found = used.flatMap((provider) =>
+    provider.models
+      .filter((id) => isAllowed(provider, id))
+      .map((id) => modelName({ provider: provider.name, id })),
+  );
+  const models = list ? list.filter((name) => found.includes(name)) : found;
+  const [defaultModel] = models;
+  if (defaultModel === undefined) {
+    throw new UserError(
+      list
+        ? `models.json has none of the models that this project may use: ${list.join(", ")}. Add one with "rho model add", or change the list with "rho profile edit" and apply the profile again.`
+        : 'Every model in models.json needs an API key, so a project can use one only if its profile lists it. Use "rho profile edit <name> --models <provider/id>", and apply the profile with "rho init".',
+      "no-allowed-model",
+    );
+  }
+  const hosts = [...new Set(used.map(({ host }) => host))];
+  const keyHosts = providers.filter(({ needsKey }) => needsKey);
+  const all = isObject(data) && isObject(data.providers) ? data.providers : {};
+  const kept = used.map((provider): [string, unknown] => {
+    const settings = all[provider.name] as JsonObject;
+    if (!list) return [provider.name, settings];
+    const models = entries(settings).filter(
+      (entry) => typeof entry?.id === "string" && isAllowed(provider, entry.id),
+    );
+    return [provider.name, { ...settings, models }];
+  });
+  return {
+    defaultModel,
+    models,
+    hosts,
+    blocked: [...new Set(keyHosts.map(({ host }) => host))].filter(
+      (host) => !hosts.includes(host),
+    ),
+    missing: (list ?? []).filter((name) => !found.includes(name)),
+    data: { ...(data as JsonObject), providers: Object.fromEntries(kept) },
+  };
+}
+
+/** Check a list of models in a profile or project. Undefined if it has none. */
+export function parseModelList(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new UserError(
+      "models must be a list with at least one model. Leave it out to allow every model that needs no API key.",
+    );
+  }
+  for (const [i, name] of value.entries()) {
+    if (typeof name !== "string" || !/^[^/\p{C}]+\/\P{C}+$/u.test(name)) {
+      throw new UserError(
+        `${JSON.stringify(name)} needs to name a provider and a model, such as "local/MODEL_ID"`,
+      );
+    }
+    if (value.indexOf(name) !== i) {
+      throw new UserError(`${name} is listed twice.`);
+    }
+  }
+  return value;
 }
 
 export interface Provider {
@@ -56,12 +163,19 @@ export interface Provider {
   host: string;
   /** The IDs of its models. */
   models: string[];
+  /** What it has instead of its API key, which `sbx` replaces. */
+  placeholder?: string | undefined;
+  /**
+   * Whether its server needs an API key. Another provider with the same `host`
+   * can be the one that has the placeholder.
+   */
+  needsKey: boolean;
 }
 
 /** The providers in a parsed models.json, in the file's order. */
 export function parseProviders(data: unknown): Provider[] {
   const providers = isObject(data) ? data.providers : undefined;
-  return Object.entries(providers ?? {}).map(([name, provider]) => {
+  const found = Object.entries(providers ?? {}).map(([name, provider]) => {
     if (typeof provider?.baseUrl !== "string") {
       throw new Error(`provider "${name}" has no baseUrl`);
     }
@@ -76,8 +190,26 @@ export function parseProviders(data: unknown): Provider[] {
       baseUrl,
       host,
       models: ids.filter((id) => typeof id === "string"),
+      placeholder: placeholderOf(name, provider.apiKey),
     };
   });
+  const keyHosts = new Set(
+    found
+      .filter(({ placeholder }) => placeholder !== undefined)
+      .map(({ host }) => host),
+  );
+  return found.map((provider) => ({
+    ...provider,
+    needsKey: keyHosts.has(provider.host),
+  }));
+}
+
+function placeholderOf(name: string, apiKey: unknown): string | undefined {
+  try {
+    return readPlaceholder(apiKey);
+  } catch (error) {
+    throw new Error(`provider "${name}": ${(error as Error).message}`);
+  }
 }
 
 /** The providers in models.json. There are none if the file doesn't exist. */
@@ -114,7 +246,7 @@ export async function readModelSettings(
     for (const model of entries(provider as JsonObject)) {
       if (typeof model?.id !== "string") continue;
       const { contextWindow, maxTokens, input, reasoning } = model;
-      found.set(`${name}/${model.id}`, {
+      found.set(modelName({ provider: name, id: model.id }), {
         ...(typeof contextWindow === "number" && { contextWindow }),
         ...(typeof maxTokens === "number" && { maxTokens }),
         images: Array.isArray(input) && input.includes("image"),
@@ -131,6 +263,22 @@ export interface ModelRef {
   id: string;
 }
 
+/** What Pi, profiles and projects call a model. */
+export function modelName({ provider, id }: ModelRef): string {
+  return `${provider}/${id}`;
+}
+
+export function modelRefs(providers: Provider[]): ModelRef[] {
+  return providers.flatMap(({ name, models }) =>
+    models.map((id) => ({ provider: name, id })),
+  );
+}
+
+/** What Pi starts with in a project that doesn't list its models. */
+export function startModel(providers: Provider[]): ModelRef | undefined {
+  return modelRefs(providers.filter(({ needsKey }) => !needsKey))[0];
+}
+
 export interface NewModel {
   id: string;
   contextWindow: number;
@@ -139,10 +287,18 @@ export interface NewModel {
   thinking: boolean;
 }
 
+/** A model whose settings rho knows, without asking its server. */
+export interface KnownModel extends NewModel {
+  /** What else its entry in models.json gets. */
+  settings: JsonObject;
+}
+
 export interface NewModels {
   /** A provider in the file, or the name for a new one. */
   provider: string;
   baseUrl: string;
+  /** Whether the provider has a placeholder for an API key. */
+  needsKey?: boolean | undefined;
   models: NewModel[];
   /** The model that Pi starts with. Leave it out to keep the current one. */
   start?: ModelRef | undefined;
@@ -154,25 +310,31 @@ export interface NewModels {
  */
 export async function addModels(
   file: string,
-  { provider: name, baseUrl, models, start }: NewModels,
+  { provider: name, baseUrl, needsKey = false, models, start }: NewModels,
 ): Promise<void> {
   await changeProviders(file, (providers) => {
     if (models.length > 0) {
-      // Pi hides models without a key, so this needs a placeholder.
+      const openAi = isOpenAi({ host: networkHost(name, baseUrl) });
+      // Pi hides models without a key, so this always needs some text.
       const provider = providers.get(name) ?? {
         baseUrl,
-        api: "openai-completions",
-        apiKey: "not-needed",
+        api: openAi ? "openai-responses" : "openai-completions",
+        apiKey: needsKey ? newPlaceholder(name) : "not-needed",
       };
       if (!sameUrl(String(provider.baseUrl), baseUrl)) {
         throw new UserError(
           `${file} changed, and provider "${name}" now has another URL. Nothing was saved.`,
         );
       }
+      if ((readPlaceholder(provider.apiKey) !== undefined) !== needsKey) {
+        throw new UserError(
+          `${file} changed, and provider "${name}" now has another apiKey. Nothing was saved.`,
+        );
+      }
       const current = entries(provider);
       const added = models
         .filter(({ id }) => !current.some((entry) => entry?.id === id))
-        .map(toEntry);
+        .map((model) => (openAi ? toOpenAiEntry(model) : toEntry(model)));
       providers.set(name, { ...provider, models: [...current, ...added] });
     }
     return start ? startWith(file, providers, start) : providers;
@@ -198,6 +360,17 @@ export async function removeModel(
       providers.delete(name);
     }
     return providers;
+  });
+}
+
+/** Remove a provider from models.json, with all its models. */
+export async function removeProvider(
+  file: string,
+  name: string,
+): Promise<void> {
+  await changeProviders(file, (providers) => {
+    if (providers.delete(name)) return providers;
+    throw new UserError(`${file} no longer has provider "${name}".`);
   });
 }
 
@@ -289,13 +462,21 @@ function toEntry(model: NewModel): JsonObject {
   };
 }
 
+function toOpenAiEntry(model: NewModel): JsonObject {
+  // OpenAI has no level called "off", so only use a map that Pi has for it.
+  const { thinkingLevelMap: _, ...entry } = toEntry(model);
+  const known = OPENAI_MODELS.find(({ id }) => id === model.id);
+  return { ...entry, ...known?.settings };
+}
+
 /** Whether two valid URLs are the same, ignoring a slash at the end. */
 export function sameUrl(a: string, b: string): boolean {
   const normal = (url: string) => new URL(url).href.replace(/\/+$/, "");
   return normal(a) === normal(b);
 }
 
-function networkHost(provider: string, baseUrl: string): string {
+/** The `host:port` of a provider's URL, as sbx network rules name it. */
+export function networkHost(provider: string, baseUrl: string): string {
   if (!URL.canParse(baseUrl)) {
     throw new Error(`provider "${provider}" has an invalid baseUrl`);
   }

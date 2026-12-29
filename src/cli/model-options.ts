@@ -1,8 +1,10 @@
 import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
+import { OPENAI_URL } from "../core/model-keys.ts";
 import {
   fetchModels,
   findServer,
+  NeedsKeyError,
   parseServerUrl,
   type ServerAccess,
   type ServerModel,
@@ -16,6 +18,8 @@ import {
 } from "../core/models.ts";
 import {
   assertModelId,
+  knownModels,
+  resolveKey,
   suggestName,
   suggestOutput,
 } from "../core/new-models.ts";
@@ -28,6 +32,7 @@ export interface AddModelOptions {
   provider?: string;
   url?: string;
   name?: string;
+  key?: true;
   contextWindow?: string;
   maxTokens?: string;
   images?: boolean;
@@ -41,6 +46,10 @@ export function addModelOptions(command: Command): Command {
     .option("--provider <name>", "the provider in the file that has the models")
     .option("--url <url>", "the server that has the models, if it is new")
     .option("--name <name>", "a name for the new server's provider")
+    .option(
+      "--key",
+      "the new server needs an API key, which you then store with sbx",
+    )
     .option(
       "--context-window <tokens>",
       "needed if the server doesn't report it, or can't be reached",
@@ -65,14 +74,32 @@ export async function modelsFromOptions(
   access: ServerAccess,
 ): Promise<NewModels> {
   assertIds(ids, options);
+  if (options.key && options.start) {
+    throw new UserError(
+      "--start is for projects that don't list their models, and those never get a model that needs an API key. Leave out --start or --key.",
+    );
+  }
   const target = findTarget(providers, options);
+  if (knownModels(target.baseUrl) && !isKeyless(target.existing)) {
+    return fromKnown(target, providers, ids, options);
+  }
+  if (ids.length === 0) {
+    throw new UserError(
+      'Say which models to add, by ID. "rho model list" shows what the servers in the file offer.',
+    );
+  }
   const known = ids.filter((id) => target.existing?.models.includes(id));
   if (target.existing && known.length > 0) {
     return startOnly(target.existing, known, ids, options);
   }
   const settings = parseSettings(options);
+  const expectsKey = resolveKey(target.existing, target.baseUrl, options.key);
   const server = await askServer(target, providers, ui, access).catch(
     (error) => {
+      if (error instanceof NeedsKeyError && expectsKey) {
+        const { baseUrl } = error;
+        return { ...findExisting(providers, baseUrl), offered: undefined };
+      }
       if (!(error instanceof UnreachableError)) throw error;
       if (settings.contextWindow === undefined) {
         throw new UserError(
@@ -91,6 +118,7 @@ export async function modelsFromOptions(
   if (existing && again.length > 0) {
     return startOnly(existing, again, ids, options);
   }
+  const needsKey = resolveKey(existing, baseUrl, options.key);
   const provider = existing?.name ?? newName(baseUrl, providers, options.name);
   if (existing && options.name && options.name !== provider) {
     throw new UserError(
@@ -100,19 +128,56 @@ export async function modelsFromOptions(
   const models = ids.map((id) => toModel(id, offered, baseUrl, settings));
   const [id = ""] = ids;
   const start = options.start && { provider, id };
-  return { provider, baseUrl, models, start };
+  return { provider, baseUrl, needsKey, models, start };
+}
+
+function isKeyless(existing: Provider | undefined): boolean {
+  return existing !== undefined && existing.placeholder === undefined;
+}
+
+/**
+ * Add models of a server that rho knows, without asking it. Without IDs, adds
+ * all that the file doesn't have.
+ */
+function fromKnown(
+  target: Target,
+  providers: Provider[],
+  ids: string[],
+  options: AddModelOptions,
+): NewModels {
+  const { existing } = target;
+  const baseUrl = existing?.baseUrl ?? OPENAI_URL;
+  const again = ids.filter((id) => existing?.models.includes(id));
+  if (existing && again.length > 0) {
+    return startOnly(existing, again, ids, options);
+  }
+  const provider = existing?.name ?? newName(baseUrl, providers, options.name);
+  const settings = parseSettings(options);
+  const known = knownModels(baseUrl, existing) ?? [];
+  if (ids.length === 0) {
+    if (Object.values(settings).some(Boolean) || options.images === false) {
+      throw new UserError("Settings are for models that you name, by ID.");
+    }
+    return { provider, baseUrl, needsKey: true, models: known };
+  }
+  const models = ids.map((id) => {
+    const found = known.find((item) => item.id === id);
+    if (found || settings.contextWindow !== undefined) {
+      return toModel(id, found && [found], baseUrl, settings);
+    }
+    throw new UserError(
+      `rho doesn't know "${id}". Check the ID, or give its --context-window if it is new.`,
+    );
+  });
+  const start = options.start && { provider, id: ids[0] ?? "" };
+  return { provider, baseUrl, needsKey: true, models, start };
 }
 
 function assertIds(ids: string[], options: AddModelOptions): void {
-  if (ids.length === 0) {
-    throw new UserError(
-      'Say which models to add, by ID. "rho model list" shows what the servers in the file offer.',
-    );
-  }
   ids.forEach(assertModelId);
   const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
   if (repeated) throw new UserError(`${repeated} is listed twice.`);
-  if (options.start && ids.length > 1) {
+  if (options.start && ids.length !== 1) {
     throw new UserError(
       "Pi starts with one model, so use --start with only one ID.",
     );
@@ -125,20 +190,25 @@ interface Target {
   existing: Provider | undefined;
 }
 
-function findTarget(
-  providers: Provider[],
-  { provider: name, url, name: newName }: AddModelOptions,
-): Target {
+/** The provider in the file with this URL, if there is one. */
+function findExisting(providers: Provider[], baseUrl: string): Target {
+  const existing = providers.find((item) => sameUrl(item.baseUrl, baseUrl));
+  return { baseUrl: existing?.baseUrl ?? baseUrl, existing };
+}
+
+function findTarget(providers: Provider[], options: AddModelOptions): Target {
+  const { provider: name, url, name: newName } = options;
   if (name !== undefined && url !== undefined) {
     throw new UserError("Use either --provider or --url, not both.");
+  }
+  if (options.key && url === undefined && name === undefined) {
+    throw new UserError("--key is for a new server, so it needs --url.");
   }
   if (newName !== undefined && url === undefined) {
     throw new UserError("--name is for a new server, so it needs --url.");
   }
   if (url !== undefined) {
-    const baseUrl = parseServerUrl(url);
-    const existing = providers.find((item) => sameUrl(item.baseUrl, baseUrl));
-    return { baseUrl: existing?.baseUrl ?? baseUrl, existing };
+    return findExisting(providers, parseServerUrl(url));
   }
   const names = providers.map(({ name }) => name).join(", ");
   if (name === undefined) {
@@ -170,12 +240,7 @@ async function askServer(
   const found = await busy("Asking the server for its models", () =>
     findServer(baseUrl, access),
   );
-  const same = providers.find((item) => sameUrl(item.baseUrl, found.baseUrl));
-  return {
-    baseUrl: same?.baseUrl ?? found.baseUrl,
-    existing: same,
-    offered: found.models,
-  };
+  return { ...findExisting(providers, found.baseUrl), offered: found.models };
 }
 
 /** Handle IDs that are in the file already. They can only become the start. */
@@ -238,10 +303,10 @@ function tokens(option: string, text: string | undefined): number | undefined {
   throw new UserError(`${option} needs a whole number, such as 131072.`);
 }
 
-/** `offered` is undefined if the server couldn't be reached. */
+/** `offered` is undefined if the server gave no list. */
 function toModel(
   id: string,
-  offered: ServerModel[] | undefined,
+  offered: (ServerModel & Partial<NewModel>)[] | undefined,
   baseUrl: string,
   settings: Settings,
 ): NewModel {
@@ -259,7 +324,8 @@ function toModel(
       `The server doesn't report the context window of ${id}. Give it with --context-window.`,
     );
   }
-  const { maxTokens = suggestOutput(contextWindow) } = settings;
+  const suggested = found?.maxTokens ?? suggestOutput(contextWindow);
+  const { maxTokens = Math.min(suggested, contextWindow) } = settings;
   if (maxTokens > contextWindow) {
     throw new UserError(
       `--max-tokens is more than the context window of ${id}, which is ${contextWindow}.`,
@@ -270,6 +336,6 @@ function toModel(
     contextWindow,
     maxTokens,
     images: settings.images ?? found?.images ?? false,
-    thinking: settings.thinking,
+    thinking: settings.thinking || (found?.thinking ?? false),
   };
 }

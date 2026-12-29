@@ -1,6 +1,10 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { UserError } from "../core/errors.ts";
+import { init } from "../core/init.ts";
+import { OPENAI_MODELS } from "../core/openai-models.ts";
+import { saveProject } from "../core/project.ts";
 import { fakeSandboxes, startServer, tempHome } from "../core/test-helpers.ts";
 import { type Answer, ENTER, fakeUi } from "./fake-prompts.ts";
 import { type Actions, createProgram } from "./program.ts";
@@ -10,6 +14,9 @@ let file: string;
 let server: Awaited<ReturnType<typeof startServer>>;
 let offered: object[];
 let onRequest: () => void;
+/** Whether the server refuses, as one that needs an API key does. */
+let locked: boolean;
+let fake: ReturnType<typeof fakeSandboxes>;
 /** What the user types, and what rho saves. */
 let url: string;
 let baseUrl: string;
@@ -23,9 +30,12 @@ beforeEach(async () => {
     { id: "unknown" },
   ];
   onRequest = () => {};
+  locked = false;
+  fake = fakeSandboxes();
   server = await startServer((request, response) => {
     onRequest();
-    if (request.url !== "/v1/models") response.writeHead(404).end();
+    if (locked) response.writeHead(401).end();
+    else if (request.url !== "/v1/models") response.writeHead(404).end();
     else response.end(JSON.stringify({ data: offered }));
   });
   url = `http://localhost:${server.port}/v1`;
@@ -38,12 +48,14 @@ afterEach(() => {
 
 /** Runs a command. Without any answers, there is no terminal. */
 async function rho(command: string, answers?: Answer[], input?: string) {
-  const fake = fakeUi(answers, input);
-  const { ui, asked, said, printed, notified, busy, left } = fake;
+  const { ui, asked, said, printed, notified, busy, left } = fakeUi(
+    answers,
+    input,
+  );
   const program = createProgram("1.2.3", [], {} as Actions, {
     cwd: home,
     home,
-    sandboxes: fakeSandboxes().sandboxes,
+    sandboxes: fake.sandboxes,
     ui,
   });
   const args = ["model", ...command.split(" ")];
@@ -84,6 +96,7 @@ const thinkingLevelMap = {
 test("sets up the first model", async () => {
   rmSync(file);
   const { asked, messages, said, out, error, left } = await rho("add", [
+    "a new server",
     url,
     ENTER,
     ["big"],
@@ -94,21 +107,26 @@ test("sets up the first model", async () => {
   expect(left).toEqual([]);
   expect(said).toBe(`Using ${baseUrl}`);
   expect(messages).toEqual([
+    "Where is the model?",
     "Server URL",
     "Name for this provider",
     "Which models do you want to add?",
     "Does big support thinking?",
     "Save these settings, or choose a model to change?",
   ]);
-  expect(asked[1]?.initial).toBe("local");
-  expect(asked[2]?.choices).toEqual([
+  expect(asked[0]?.choices).toEqual([
+    "a new server",
+    "OpenAI's API  needs an API key",
+  ]);
+  expect(asked[2]?.initial).toBe("local");
+  expect(asked[3]?.choices).toEqual([
     "big      context 1,048,576  images",
     "small    context 8,192",
     "unknown",
   ]);
-  expect(asked[3]?.initial).toBe(false);
-  expect(asked[4]?.initial).toBe("Save");
-  expect(asked[4]?.choices).toEqual([
+  expect(asked[4]?.initial).toBe(false);
+  expect(asked[5]?.initial).toBe("Save");
+  expect(asked[5]?.choices).toEqual([
     "Save",
     "big  context 1,048,576  output 32,000  images  thinking",
   ]);
@@ -187,13 +205,14 @@ test("explains every bad answer", async () => {
 test("adds /v1 to the URL if that is where the models are", async () => {
   rmSync(file);
   const typed = url.replace("/v1", "/");
-  await rho("add", [typed, ENTER, ["big"], false, "Save"]);
+  await rho("add", ["a new server", typed, ENTER, ["big"], false, "Save"]);
   expect(saved().providers.local.baseUrl).toBe(baseUrl);
 });
 
 test("changes a model's settings before saving", async () => {
   rmSync(file);
   const { asked, said, left } = await rho("add", [
+    "a new server",
     url,
     ENTER,
     ["big"],
@@ -219,7 +238,7 @@ test("changes a model's settings before saving", async () => {
     "Save",
   ]);
   expect(left).toEqual([]);
-  expect(asked[6]).toEqual({
+  expect(asked[7]).toEqual({
     message: "Maximum output tokens",
     initial: "1,024",
   });
@@ -238,7 +257,7 @@ test("changes a model's settings before saving", async () => {
 
 test("a second run adds to the same provider, and can change the start", async () => {
   rmSync(file);
-  await rho("add", [url, ENTER, ["big"], false, "Save"]);
+  await rho("add", ["a new server", url, ENTER, ["big"], false, "Save"]);
   const second = await rho("add", [
     "local",
     ["small"],
@@ -249,6 +268,7 @@ test("a second run adds to the same provider, and can change the start", async (
   expect(second.asked[0]?.choices).toEqual([
     `local         localhost:${server.port}`,
     "a new server",
+    "OpenAI's API  needs an API key",
   ]);
   expect(second.busy).toEqual(["Asking local for its models"]);
   expect(second.messages).not.toContain("Server URL");
@@ -355,6 +375,7 @@ test("saves nothing if cancelled at any question, or without a terminal", async 
 test("options save the same file as the questions do", async () => {
   rmSync(file);
   await rho("add", [
+    "a new server",
     url,
     "mine",
     ["big", "small"],
@@ -721,4 +742,303 @@ test("says what else changes when a model goes", async () => {
 test("says nothing about an address that another provider uses", async () => {
   save({ a: provider("a.example", "m1"), b: provider("a.example", "m2") });
   expect((await rho("remove m1 -y")).out).toBe("Removed m1 (a)");
+});
+
+/** Makes a folder a project with a sandbox. Resolves to the sandbox's name. */
+async function addProject(name: string, models?: string[]) {
+  const cwd = join(home, name);
+  mkdirSync(cwd);
+  const project = await init({
+    ...{ cwd, home, sandboxes: fake.sandboxes },
+    ...{ confirm: async () => false, notify: () => {} },
+  });
+  await saveProject({ ...project, models });
+  return fake.existing.at(-1)?.name ?? "";
+}
+/** Records which sandboxes are blocked, and whether the file was saved then. */
+function watchBlocks() {
+  const blocks: string[] = [];
+  const before = text();
+  fake.sandboxes.blockNetwork = async (name, host) => {
+    expect(text()).toBe(before);
+    blocks.push(`${name} ${host}`);
+  };
+  return blocks;
+}
+const KEYED = "add new --name office --key --context-window 8192";
+
+test("adds a model that needs a key, after blocking its server", async () => {
+  const plain = await addProject("plain");
+  await addProject("listed", ["office/new"]);
+  fake.existing.push({ name: "rho-wizard", mounts: ["/d"], running: true });
+  fake.existing.push({ name: "mine", mounts: ["/m"], running: true });
+  const blocks = watchBlocks();
+  locked = true;
+  const { out, error } = await rho(`${KEYED} --url ${url} --thinking`);
+  expect(error).toBeUndefined();
+  const host = `localhost:${server.port}`;
+  expect(blocks).toEqual([`${plain} ${host}`, `rho-wizard ${host}`]);
+  expect(saved().providers.office).toMatchObject({
+    ...{ baseUrl, apiKey: "sbx-office", api: "openai-completions" },
+    models: [{ id: "new", contextWindow: 8192, reasoning: true }],
+  });
+  expect(out).toContain("Pi starts with m (local)");
+  expect(out).toContain(
+    "sbx secret set-custom --host localhost --placeholder sbx-office",
+  );
+  // The test server has no certificate.
+  expect(out).toContain("secret.allowPlaintextHTTP");
+  expect(out).toContain("rho profile edit <name> --models office/new");
+});
+
+test("finds /v1 for a server that refuses every address", async () => {
+  locked = true;
+  await rho(`${KEYED} --url ${url.replace("/v1", "")}`);
+  expect(saved().providers.office.baseUrl).toBe(baseUrl);
+});
+
+test("saves nothing if a sandbox can't be blocked", async () => {
+  await addProject("plain");
+  fake.sandboxes.blockNetwork = async () => {
+    throw new UserError("can still reach it");
+  };
+  locked = true;
+  const before = text();
+  expect((await rho(`${KEYED} --url ${url}`)).error).toBe("can still reach it");
+  expect(text()).toBe(before);
+});
+
+test("a provider with a key passes it on to more models", async () => {
+  locked = true;
+  await rho(`${KEYED} --url ${url}`);
+  const { error } = await rho(
+    "add more --provider office --context-window 100",
+  );
+  expect(error).toBeUndefined();
+  expect(ids("office")).toEqual(["new", "more"]);
+  // A server can list its models without a key, and then rho uses the list.
+  locked = false;
+  await rho("add big --provider office --key");
+  expect(saved().providers.office.models[2].contextWindow).toBe(1_048_576);
+});
+
+test("warns about another provider with the same address", async () => {
+  save({ open: { baseUrl: `${baseUrl}/x`, models: [{ id: "o" }] } });
+  locked = true;
+  const { warned, out } = await rho(`${KEYED} --url ${url}`);
+  expect(warned).toContain("open has the same address");
+  expect(out).not.toContain("Pi starts with");
+});
+
+test.each([
+  [`${KEYED} --url URL --start`, "--start is for projects"],
+  ["add new --url URL --context-window 9", '"rho model add" with --key'],
+  ["add new --url URL --key", "Give it with --context-window"],
+  ["add new --key --context-window 9", "needs --url"],
+  [`${KEYED} --url http://office.example/v1`, "https:// address"],
+  ["add m2 --provider local --key", "in the file without an API key"],
+  ["add p --provider paid --start", "in projects that list it"],
+])("refuses a key that doesn't fit: %s", async (command, message) => {
+  save({
+    local: provider("models.example", "m"),
+    paid: { ...provider("paid.example", "p"), apiKey: "sbx-paid" },
+  });
+  locked = true;
+  const before = text();
+  const { error } = await rho(command.replace("URL", url));
+  expect(error).toContain(message);
+  expect(text()).toBe(before);
+});
+
+test("the questions save the same file as --key", async () => {
+  locked = true;
+  await rho(`${KEYED} --url ${url} --thinking`);
+  const withOptions = saved().providers;
+  save({ local: provider("models.example", "m") });
+  const { error, left, messages, asked } = await rho("add", [
+    "a new server",
+    url,
+    ENTER,
+    "office",
+    "new",
+    true,
+    "8192",
+    "Save",
+  ]);
+  expect({ error, left }).toEqual({ error: undefined, left: [] });
+  expect(messages[2]).toContain("Does it need one?");
+  expect(messages.join()).not.toContain("start with");
+  expect(asked[4]?.message).toContain("ID of the model");
+  expect(saved().providers.office).toEqual(withOptions.office);
+
+  // The next time, rho knows that it needs a key.
+  const again = await rho("add", ["office", "new", "more", false, "9", "Save"]);
+  expect(again.said).toContain("already has new");
+  expect(ids("office")).toEqual(["new", "more"]);
+});
+
+test("asks where the model is again if a server needs no key", async () => {
+  locked = true;
+  const before = text();
+  const { messages } = await rho("add", ["a new server", url, false]);
+  expect(messages.at(-1)).toBe("Where is the model?");
+  expect(text()).toBe(before);
+});
+
+const OPENAI = "add --url https://api.openai.com/v1";
+
+test("sets up OpenAI's API by asking only for the key", async () => {
+  const plain = await addProject("plain");
+  const blocks = watchBlocks();
+  fake.calls.length = 0;
+  const { messages, error, out } = await rho("add", ["OpenAI's API"]);
+  expect(error).toBeUndefined();
+  expect(messages).toEqual(["Where is the model?"]);
+  expect(blocks).toEqual([`${plain} api.openai.com:443`]);
+  expect(fake.calls).toEqual(["secret set openai"]);
+  const { models, ...rest } = saved().providers["openai-api"];
+  expect(rest).toEqual({
+    baseUrl: "https://api.openai.com/v1",
+    api: "openai-responses",
+    apiKey: "sbx-openai-api",
+  });
+  expect(models).toHaveLength(OPENAI_MODELS.length);
+  const [known] = OPENAI_MODELS.filter(({ thinking }) => thinking).slice(1);
+  expect(models).toContainEqual({
+    ...{ id: known?.id, contextWindow: known?.contextWindow },
+    ...{ maxTokens: known?.maxTokens, input: ["text", "image"] },
+    ...{ reasoning: true, ...known?.settings },
+  });
+  expect(out).toContain(`Added ${OPENAI_MODELS.length} models (openai-api)`);
+  expect(out).toContain("\n  rho profile edit <name>\n");
+
+  // The next time, only the key can be missing.
+  fake.sandboxes.blockNetwork = async () => {};
+  const { asked } = await rho("add", ["openai-api"]);
+  expect(asked[0]?.choices).not.toContain("OpenAI's API  needs an API key");
+  expect(fake.calls).toEqual(["secret set openai", "secret set openai"]);
+  fake.keys.push({ name: "openai", hosts: [] });
+  const again = await rho("add", ["openai-api"]);
+  expect(again.out).toContain("Nothing changed.");
+  expect(again.out).toContain("rho key set openai-api");
+  expect(fake.calls).toHaveLength(2);
+});
+
+test("adds OpenAI's models without a terminal", async () => {
+  const [first, second] = OPENAI_MODELS;
+  const one = await rho(`${OPENAI} --key`.replace("add", `add ${first?.id}`));
+  expect(one.error).toBeUndefined();
+  expect(one.out).toContain("\n  sbx secret set openai\n");
+  expect(fake.calls).toEqual([]);
+  expect(ids("openai-api")).toEqual([first?.id]);
+
+  // Everything else, without --key, because rho knows that OpenAI needs one.
+  await rho(OPENAI);
+  expect(ids("openai-api")).toHaveLength(OPENAI_MODELS.length);
+  expect(ids("openai-api")[1]).toBe(second?.id);
+
+  const unknown = await rho(OPENAI.replace("add", "add gpt-new"));
+  expect(unknown.error).toContain("give its --context-window");
+  await rho(`${OPENAI} --context-window 5000`.replace("add", "add gpt-new"));
+  expect(saved().providers["openai-api"].models.at(-1)).toEqual({
+    ...{ id: "gpt-new", contextWindow: 5000, maxTokens: 1250 },
+    input: ["text"],
+  });
+  expect((await rho(`${OPENAI} --thinking`)).error).toContain("by ID");
+});
+
+test("keeps the models if no key is entered", async () => {
+  fake.sandboxes.changeKey = async () => false;
+  const { warned } = await rho("add", ["OpenAI's API"]);
+  expect(warned).toContain("rho key set openai-api");
+  expect(ids("openai-api")).toHaveLength(OPENAI_MODELS.length);
+});
+
+test("removes a provider with all its models", async () => {
+  save({
+    local: provider("models.example", "m"),
+    office: { ...provider("office.example", "x", "y"), apiKey: "sbx-office" },
+  });
+  const plan = JSON.parse(
+    (await rho("remove --provider office --preview")).out,
+  );
+  expect(plan).toMatchObject({
+    ...{ kind: "removeProvider", provider: "office", models: ["x", "y"] },
+    ...{ start: { provider: "local", id: "m" } },
+    unusedHost: "office.example:443",
+    removeKeyCommand: "sbx secret rm --placeholder sbx-office",
+  });
+  const { messages } = await rho("remove --provider local", [true]);
+  expect(messages[0]).toContain("Every model that is left needs an API key");
+  expect(messages[0]).toContain("Remove local, with m?");
+  expect(Object.keys(saved().providers)).toEqual(["office"]);
+  const wrong = await rho("remove --provider nope -y");
+  expect(wrong.error).toContain('no provider "nope"');
+  expect((await rho("remove x --provider office -y")).error).toContain("both");
+});
+
+test("adds a server with a key from JSON", async () => {
+  const plain = await addProject("plain");
+  const blocks = watchBlocks();
+  const change = { needsKey: true, start: undefined };
+  const { error } = await rho("add --json-input", undefined, described(change));
+  expect(error).toBeUndefined();
+  expect(blocks).toEqual([`${plain} localhost:9`]);
+  expect(saved().providers.new.apiKey).toBe("sbx-new");
+  const wrong = await rho(
+    "add --json-input",
+    undefined,
+    described({ needsKey: "yes" }),
+  );
+  expect(wrong.error).toContain("true or false");
+  const start = await rho(
+    "add --json-input",
+    undefined,
+    described({ needsKey: true, provider: "new2", baseUrl: "https://x/v1" }),
+  );
+  expect(start.error).toBeDefined();
+});
+
+test("lists which providers need a key, without calling that an error", async () => {
+  locked = true;
+  save({ office: { baseUrl, apiKey: "sbx-office", models: [{ id: "x" }] } });
+  const { out } = await rho("list");
+  const command =
+    "sbx secret set-custom --host localhost --placeholder sbx-office";
+  expect(out.split("\n")).toEqual([
+    `office  ${baseUrl}`,
+    "  needs an API key, so a profile has to list its models",
+    "  sbx has no key yet. To store it: rho key set office",
+    "  x",
+  ]);
+  const [found] = JSON.parse((await rho("list --json")).out);
+  expect(found).toMatchObject({
+    ...{ needsKey: true, keyCommand: command, keyStored: false },
+  });
+  expect(found).not.toHaveProperty("error");
+  expect(found.models[0]).toMatchObject({ start: false, offered: null });
+});
+
+test("says how to delete a key that nothing needs", async () => {
+  save({
+    office: {
+      ...provider("office.example", "x", "y"),
+      apiKey: "sbx-office",
+    },
+  });
+  const first = await rho("remove x -y");
+  expect(first.out).not.toContain("secret rm");
+  const command = "sbx secret rm --placeholder sbx-office";
+  const plan = JSON.parse((await rho("remove y --preview")).out);
+  expect(plan.removeKeyCommand).toBe(command);
+  expect((await rho("remove y -y")).out).toContain(command);
+});
+
+test("says so if only models with a key are left", async () => {
+  save({
+    local: provider("models.example", "m"),
+    office: { ...provider("office.example", "x"), apiKey: "sbx-office" },
+  });
+  const { messages } = await rho("remove m", [false]);
+  expect(messages[0]).toContain("Every model that is left needs an API key");
 });

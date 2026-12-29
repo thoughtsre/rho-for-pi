@@ -95,3 +95,22 @@ test("every command is either available or explained", () => {
     }
   }
 });
+
+test("can list a model with a key in a profile, but not add one", async () => {
+  const add = "model add m2 --url https://new.invalid/v1 --context-window 9";
+  const { error } = await rho(`${add} --key`);
+  expect(error).toContain("after they exit Pi");
+  const file = join(draft, ".config", "rho", "models.json");
+  expect(readFileSync(file, "utf8")).not.toContain("m2");
+
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  data.providers.paid = {
+    baseUrl: "https://paid.invalid/v1",
+    apiKey: "sbx-paid",
+    models: [{ id: "p" }],
+  };
+  write(draft, ".config/rho/models.json", JSON.stringify(data));
+  await rho("profile create research --models paid/p");
+  const { out } = await rho("profile show research --json");
+  expect(JSON.parse(out).models).toEqual(["paid/p"]);
+});

@@ -559,6 +559,9 @@ function demoPlan(
         start: { provider: "workstation", id: "qwen3-coder-30b" },
       };
     }
+    // The app has no button for this yet.
+    case "removeProvider":
+      return { kind, provider: last, models: [], start: null };
   }
 }
 

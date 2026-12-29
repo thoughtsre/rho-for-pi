@@ -27,6 +27,9 @@ import { RESOURCE_TYPES } from "./resources.ts";
  */
 export type ApplyMode = "update" | "reset";
 
+/** What a plan calls the list of models. */
+const MODELS = "models";
+
 interface Item {
   /** Its folder and name, such as `skills/commit`. */
   key: string;
@@ -142,12 +145,19 @@ export async function planProfile(
     const same = JSON.stringify(settings[name]) === JSON.stringify(value);
     compare(`settings/${name}`, Object.hasOwn(settings, name), same);
   }
+  if (profile.models) {
+    // The order counts, because Pi starts with the first one.
+    const same = project?.models?.join("\n") === profile.models.join("\n");
+    compare(MODELS, project?.models !== undefined, same);
+  }
   const keep = new Set([
+    ...(profile.models ? [MODELS] : []),
     ...userLevel.map(({ key }) => key),
     ...profile.packages.map(({ name }) => `packages/${name}`),
     ...Object.keys(profile.settings).map((name) => `settings/${name}`),
   ]);
   const all = [
+    ...(project?.models ? [MODELS] : []),
     ...current,
     ...packages.map(({ name }) => `packages/${name}`),
     ...Object.keys(settings).map((name) => `settings/${name}`),
@@ -160,7 +170,10 @@ export async function planProfile(
     replaces,
     removes: mode === "reset" ? all.filter((key) => !keep.has(key)) : [],
     contents: hash(
-      JSON.stringify([hashTrees(trees), profile.packages, profile.settings]),
+      JSON.stringify([
+        ...[hashTrees(trees), profile.packages, profile.settings],
+        profile.models,
+      ]),
     ),
   };
 }
@@ -177,12 +190,14 @@ export async function applyProfile(
     ...project,
     profile: profile.name,
     packages: profile.packages,
+    models: profile.models,
     settings: profile.settings,
   };
   if (mode === "update") {
     const names = new Set(profile.packages.map(({ name }) => name));
     const others = project.packages.filter(({ name }) => !names.has(name));
     applied.packages = [...others, ...profile.packages];
+    applied.models = profile.models ?? project.models;
     applied.settings = { ...project.settings, ...profile.settings };
   }
   await withHistory(project.dir, `Apply profile ${profile.name}`, async () => {

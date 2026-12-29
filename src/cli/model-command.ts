@@ -1,7 +1,9 @@
 import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
+import { hasKey, keyCommand, removeKeyCommand } from "../core/model-keys.ts";
 import {
   fetchModels,
+  NeedsKeyError,
   type ServerAccess,
   type ServerModel,
 } from "../core/model-server.ts";
@@ -9,11 +11,16 @@ import {
   addModels,
   type ModelRef,
   type ModelSettings,
+  modelName,
+  modelRefs,
   type NewModels,
+  networkHost,
   type Provider,
   readModelSettings,
   readProviders,
   removeModel,
+  removeProvider,
+  startModel,
 } from "../core/models.ts";
 import { parseNewModels, probeServer } from "../core/new-models.ts";
 import type { ListedModel, ListedProvider } from "../core/output.ts";
@@ -25,6 +32,12 @@ import {
 } from "./approval.ts";
 import { chooseModel, modelTitle } from "./choose.ts";
 import {
+  blockBeforeKey,
+  findStoredKeys,
+  type ModelContext,
+  storeKey,
+} from "./key-command.ts";
+import {
   type AddModelOptions,
   addModelOptions,
   modelsFromOptions,
@@ -32,13 +45,17 @@ import {
 import { askModels } from "./model-questions.ts";
 import { table, type Ui } from "./ui.ts";
 
+/** With more models than this, don't name each one. */
+const MANY = 5;
+
 /** Add `rho model`, which manages models.json. */
 export function addModelCommand(
   program: Command,
   file: string,
-  ui: Ui,
-  access: ServerAccess = {},
+  context: ModelContext,
 ): void {
+  const { ui, inSandbox } = context;
+  const access: ServerAccess = { inSandbox };
   const model = program
     .command("model")
     .description("manage the models that Pi can use");
@@ -69,19 +86,40 @@ export function addModelCommand(
         );
       }
       const { provider, models, start } = answers;
-      const current = modelRefs(before)[0];
+      if (start) assertCanStart(start, before, answers);
+      const current = startModel(before);
       const moved = start && !isSame(start, current);
       if (models.length === 0 && !moved) {
         ui.print("Nothing changed.");
+        const existing = before.find(({ name }) => name === provider);
+        if (existing?.placeholder) {
+          await blockBeforeKey(before, existing, [], context);
+          await storeKey(existing, context);
+        }
         return;
       }
-      await addModels(file, { ...answers, start: moved ? start : undefined });
-      for (const { id } of models) {
-        ui.print(`Added ${modelTitle({ provider, id })}`);
+      if (answers.needsKey && models.length > 0) {
+        const added = models.map(({ id }) => modelName({ provider, id }));
+        const server = { name: provider, baseUrl: answers.baseUrl };
+        await blockBeforeKey(before, server, added, context);
       }
-      const first = modelRefs(await readProviders(file))[0];
+      await addModels(file, { ...answers, start: moved ? start : undefined });
+      if (models.length > MANY) {
+        ui.print(`Added ${models.length} models (${provider})`);
+      } else {
+        for (const { id } of models) {
+          ui.print(`Added ${modelTitle({ provider, id })}`);
+        }
+      }
+      const after = await readProviders(file);
+      const first = startModel(after);
       if (first) ui.print(`Pi starts with ${modelTitle(first)}`);
       ui.print(`Saved ${file}. This applies at the next launch.`);
+      const saved = after.find(({ name }) => name === provider);
+      if (saved?.needsKey && models.length > 0) {
+        if (saved.placeholder) await storeKey(saved, context);
+        explainList(saved, models, ui);
+      }
     },
   );
 
@@ -119,7 +157,7 @@ export function addModelCommand(
     .action(async ({ json, check }: { json?: true; check: boolean }) => {
       const providers = await readProviders(file);
       const settings = await readModelSettings(file);
-      const start = modelRefs(providers)[0];
+      const start = startModel(providers);
       const compareAll = () =>
         Promise.all(
           providers.map((provider) =>
@@ -129,6 +167,12 @@ export function addModelCommand(
       const compared = json
         ? await compareAll()
         : await ui.busy("Asking the servers for their models", compareAll);
+      const stored = await findStoredKeys(providers, context);
+      for (const [i, item] of compared.entries()) {
+        const provider = providers[i];
+        if (!stored || !provider?.placeholder) continue;
+        item.keyStored = hasKey(provider, stored);
+      }
       if (json) {
         ui.print(JSON.stringify(compared, null, 2));
         return;
@@ -136,8 +180,21 @@ export function addModelCommand(
       if (providers.length === 0) {
         ui.print('No models yet. Add one with "rho model add".');
       }
-      for (const { provider, baseUrl, error, models } of compared) {
+      for (const item of compared) {
+        const { provider, baseUrl, error, models } = item;
         ui.print(`${provider}  ${baseUrl}`);
+        if (item.needsKey) {
+          ui.print("  needs an API key, so a profile has to list its models");
+        }
+        if (item.keyStored) {
+          ui.print("  sbx has the key");
+        } else if (item.keyCommand) {
+          ui.print(
+            stored
+              ? `  sbx has no key yet. To store it: rho key set ${provider}`
+              : `  To store the key: ${item.keyCommand}`,
+          );
+        }
         if (error) ui.print(`  ${error}`);
         const added = models.filter((item) => item.added);
         const rows = added.map((item) => [item.id, notes(item)]);
@@ -155,20 +212,44 @@ export function addModelCommand(
     .argument(
       "[id]",
       "its ID, or <provider>/<id>. Without one, rho shows a list.",
-    );
+    )
+    .option("--provider <name>", "remove a provider, with all its models");
   addApprovalOptions(remove, "don't ask first").action(
-    async (id: string | undefined, options: ApprovalOptions) => {
+    async (
+      id: string | undefined,
+      options: ApprovalOptions & { provider?: string },
+    ) => {
       const providers = await readProviders(file);
-      const chosen = await selectModel(modelRefs(providers), id, ui);
-      const { question, plan } = describeRemoval(providers, chosen);
+      if (options.provider !== undefined && id !== undefined) {
+        throw new UserError("Give a model or --provider, not both.");
+      }
+      const removal =
+        options.provider === undefined
+          ? describeRemoval(
+              providers,
+              await selectModel(modelRefs(providers), id, ui),
+            )
+          : describeProviderRemoval(providers, options.provider);
+      const { question, plan } = removal;
       await withApproval(ui, options, async ({ confirm, approve }) => {
         if (!(await confirm(question))) return;
         await approve(plan);
-        await removeModel(file, chosen);
-        ui.print(`Removed ${modelTitle(chosen)}`);
+        if (plan.kind === "removeProvider") {
+          await removeProvider(file, plan.provider);
+          ui.print(`Removed ${plan.provider} and its models`);
+        } else {
+          const chosen = { provider: plan.provider, id: plan.model };
+          await removeModel(file, chosen);
+          ui.print(`Removed ${modelTitle(chosen)}`);
+        }
         if (plan.unusedHost) {
           ui.print(
             `Existing sandboxes can still reach ${plan.unusedHost}. Run "rho sandbox reset" in a workspace to stop that.`,
+          );
+        }
+        if (plan.removeKeyCommand) {
+          ui.print(
+            `rho no longer blocks this server, so delete its API key too: ${plan.removeKeyCommand}`,
           );
         }
       });
@@ -176,10 +257,40 @@ export function addModelCommand(
   );
 }
 
-function modelRefs(providers: Provider[]): ModelRef[] {
-  return providers.flatMap(({ name, models }) =>
-    models.map((id) => ({ provider: name, id })),
+/** Refuse to start with a model that needs a key. */
+function assertCanStart(
+  start: ModelRef,
+  before: Provider[],
+  { provider, baseUrl, needsKey }: NewModels,
+): void {
+  const host =
+    before.find(({ name }) => name === start.provider)?.host ??
+    networkHost(provider, baseUrl);
+  const isNew = start.provider === provider && needsKey;
+  if (!isNew && !before.some((item) => item.needsKey && item.host === host)) {
+    return;
+  }
+  throw new UserError(
+    `${modelTitle(start)} needs an API key, so Pi can start with it only in projects that list it. Put it first in a profile's list, with "rho profile edit <name> --models".`,
   );
+}
+
+/** Say how a project gets models that need a key. */
+function explainList(
+  { name: provider }: Provider,
+  models: { id: string }[],
+  { print, prompts }: Ui,
+): void {
+  const names =
+    models.length > MANY
+      ? [`${provider}/<id>`]
+      : models.map(({ id }) => modelName({ provider, id }));
+  // With a terminal, the profile's own questions show a list.
+  const list = prompts ? "" : ` --models ${names.join(" ")}`;
+  print("");
+  print("No project can use it until its profile lists it:");
+  print(`  rho profile edit <name>${list}`);
+  print("  rho init --profile <name> --update");
 }
 
 function isSame(a: ModelRef, b: ModelRef | undefined): boolean {
@@ -188,19 +299,23 @@ function isSame(a: ModelRef, b: ModelRef | undefined): boolean {
 
 /** A provider's models in the file, then the others that its server offers. */
 async function compare(
-  { name, baseUrl, host, models }: Provider,
+  provider: Provider,
   start: ModelRef | undefined,
   settings: Map<string, ModelSettings>,
   /** False to not ask the server. */
   access: ServerAccess | false,
 ): Promise<ListedProvider> {
+  const { name, baseUrl, host, models, needsKey } = provider;
+  const command = keyCommand(provider);
   let offered: ServerModel[] | undefined;
   let error: string | undefined;
   try {
     if (access) offered = await fetchModels(baseUrl, access);
   } catch (caught) {
     if (!(caught instanceof UserError)) throw caught;
-    error = caught.message;
+    // Without the key, this is what the server should do.
+    const expected = needsKey && caught instanceof NeedsKeyError;
+    if (!expected) error = caught.message;
   }
   const ids = offered?.map(({ id }) => id);
   const added = models.map((id) => ({
@@ -219,6 +334,8 @@ async function compare(
     baseUrl,
     host,
     ...(error !== undefined && { error }),
+    ...(needsKey && { needsKey }),
+    ...(command !== undefined && { keyCommand: command }),
     models: [...added, ...others],
   };
 }
@@ -268,32 +385,25 @@ function findModels(models: ModelRef[], text: string): ModelRef[] {
   return full ? [full] : models.filter(({ id }) => id === text);
 }
 
+type Removal = Extract<Plan, { kind: "removeModel" | "removeProvider" }>;
+
 /** What to ask before removing a model, and what the removal does. */
 function describeRemoval(
   providers: Provider[],
   model: ModelRef,
-): { question: string; plan: Extract<Plan, { kind: "removeModel" }> } {
-  const all = modelRefs(providers);
-  const left = all.filter((other) => !isSame(other, model));
-  const owner = providers.find(({ name }) => name === model.provider);
+): { question: string; plan: Removal } {
+  const left = modelRefs(providers).filter((other) => !isSame(other, model));
   const ownerGoes = !left.some(({ provider }) => provider === model.provider);
-  const next = left[0];
-  const effects: string[] = [];
+  const { effects, start, ...unused } = effectsOf(
+    providers,
+    left,
+    ownerGoes ? model.provider : undefined,
+  );
   if (ownerGoes) {
-    effects.push(
+    effects.unshift(
       `${model.provider} has no other models, so the provider and its settings will go too.`,
     );
   }
-  if (!next) {
-    effects.push(
-      "No models will be left, so Pi can't start until you add one.",
-    );
-  } else if (isSame(model, all[0])) {
-    effects.push(`Pi will start with ${modelTitle(next)} instead.`);
-  }
-  const hostInUse = providers.some(
-    ({ name, host }) => name !== model.provider && host === owner?.host,
-  );
   return {
     question: [...effects, `Remove ${modelTitle(model)}?`].join("\n"),
     plan: {
@@ -301,8 +411,71 @@ function describeRemoval(
       provider: model.provider,
       model: model.id,
       removesProvider: ownerGoes,
-      start: next ?? null,
-      unusedHost: ownerGoes && !hostInUse ? owner?.host : undefined,
+      start,
+      ...unused,
     },
+  };
+}
+
+function describeProviderRemoval(
+  providers: Provider[],
+  name: string,
+): { question: string; plan: Removal } {
+  const owner = providers.find((item) => item.name === name);
+  if (!owner) {
+    throw new UserError(
+      `There is no provider "${name}". Run "rho model list" to see them.`,
+    );
+  }
+  const left = modelRefs(providers).filter(({ provider }) => provider !== name);
+  const { effects, ...rest } = effectsOf(providers, left, name);
+  const { models } = owner;
+  const what =
+    models.length > MANY ? `${models.length} models` : models.join(", ");
+  return {
+    question: [...effects, `Remove ${name}, with ${what || "no models"}?`].join(
+      "\n",
+    ),
+    plan: { kind: "removeProvider", provider: name, models, ...rest },
+  };
+}
+
+/** What changes if only the models in `left` stay, and `gone` goes. */
+function effectsOf(
+  providers: Provider[],
+  left: ModelRef[],
+  gone: string | undefined,
+) {
+  const start = startModel(providers);
+  const next = startModel(
+    providers.map((item) => ({
+      ...item,
+      models: left
+        .filter(({ provider }) => provider === item.name)
+        .map(({ id }) => id),
+    })),
+  );
+  const effects: string[] = [];
+  if (left.length === 0) {
+    effects.push(
+      "No models will be left, so Pi can't start until you add one.",
+    );
+  } else if (start && !(next && isSame(next, start))) {
+    effects.push(
+      next
+        ? `Pi will start with ${modelTitle(next)} instead.`
+        : "Every model that is left needs an API key, so Pi will start only in projects that list one.",
+    );
+  }
+  const owner = providers.find(({ name }) => name === gone);
+  const others = providers.filter(({ name }) => name !== gone);
+  const hostInUse = others.some(({ host }) => host === owner?.host);
+  const command = owner && removeKeyCommand(owner);
+  const keyInUse = others.some((other) => removeKeyCommand(other) === command);
+  return {
+    effects,
+    start: next ?? null,
+    unusedHost: hostInUse ? undefined : owner?.host,
+    removeKeyCommand: keyInUse ? undefined : command,
   };
 }

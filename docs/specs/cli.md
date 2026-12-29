@@ -28,6 +28,9 @@ A tick means the command is built.
 | `rho model probe` | [Models](#models) | ✅ |
 | `rho model list` | [Models](#models) | ✅ |
 | `rho model remove` | [Models](#models) | ✅ |
+| `rho key list` | [API keys](#api-keys) | ✅ |
+| `rho key set` | [API keys](#api-keys) | ✅ |
+| `rho key remove` | [API keys](#api-keys) | ✅ |
 | `rho wizard` | [Wizard](#wizard) | ✅ |
 | `rho doctor` | [Machine](#machine) | ✅ |
 
@@ -63,6 +66,7 @@ With `--json`, `--preview`, `--approve` or `--json-input`, an error also goes to
 | `sandbox-not-ready` | The main change is done, but its new sandbox isn't ready |
 | `sbx-missing` | `sbx` isn't installed |
 | `no-model` | `models.json` doesn't exist |
+| `no-allowed-model` | `models.json` has no model that this project may use |
 | `unreachable`, `needs-key` | The model server gives no answer, or wants an API key |
 | `name-taken` | Another provider has this name |
 | `in-use` | A profile still uses the resource |
@@ -106,7 +110,8 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - It merges the project's packages and settings into Pi's own. Pi installs missing packages when it starts. If that fails, Pi warns and starts without the package.
 - Only `rho launch` accepts options after `--`.
 - `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied and allowed.
-- `--prepared` doesn't copy anything, so use it right after `--prepare`.
+- `--prepared` doesn't copy anything, so use it right after `--prepare`. It blocks servers that need a key again.
+- A launch copies only the [models that the project may use](file-formats.md#models-in-a-profile). It blocks every other server that needs an API key. If it can't, Pi doesn't start.
 
 `rho resume` and `rho sessions` work on the sessions in the current workspace's sandbox:
 
@@ -115,7 +120,7 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - An ID also works for a session that is too old for the list.
 - Listing starts a stopped sandbox, but never creates one. With `--no-start`, it stops instead.
 - `rho resume` prepares the sandbox as `rho launch` does, including replacing its resources.
-- `rho resume` keeps the model that the session used last. If `models.json` no longer has it, rho says so and uses the first model in the file.
+- `rho resume` keeps the model that the session used last. If the project can't use it any more, rho says so and uses the project's first model.
 - Sessions that Pi stores outside its default folder aren't listed. A `sessionDir` in the repo's `.pi/settings.json` can cause this.
 
 ## Projects
@@ -164,6 +169,8 @@ If the repo or folder is a project already, `rho init` applies a profile to it. 
 
 - **Update** adds the profile's resources, packages and settings, and replaces those that differ. It keeps everything else in the project.
 - **Reset** leaves only what is in the profile. It lists what it will remove, and asks first.
+
+The list of models is replaced as a whole. An update keeps the project's list if the profile has none, and a reset removes it. Plans call the list `models`.
 
 Both keep the sandbox and its sessions. `--update` or `--reset` without `--profile` applies the project's last profile again. See [ADR-007](../decisions/007-reapply-a-profile-on-request.md).
 
@@ -223,6 +230,8 @@ Without options, `create` and `edit` show the library as checkboxes. This needs 
 - Press Enter to save, or Esc to cancel.
 - If two picks have the same name, rho says so and asks again, with the picks kept.
 
+rho then asks which models the profile's projects may use, and which one Pi starts with. It asks only if a model in `models.json` needs an API key, or the profile has a list already. Pick none for every model that needs no key.
+
 `edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. A resource that left the library is dropped.
 
 ### Changing a profile with options
@@ -237,11 +246,14 @@ With any of these options, rho doesn't show the checkboxes, so no terminal is ne
 | `--user-level <name...>` | Make picked resources user-level |
 | `--set <setting=value...>` | Set Pi settings |
 | `--unset <setting...>` | Remove Pi settings from the profile. Only `edit` has this. |
+| `--models <provider/id...>` | Replace the whole list of models. Pi starts with the first one. |
+| `--default-models` | Remove the list, which allows every model that needs no API key. Only `edit` has this. |
 
 ```bash
 rho profile create research --add coding shared/skills/think --remove coding/skills/commit
 rho profile edit research --add coding/prompts/sprint.md --repo-level coding/skills/plan
 rho profile edit research --set defaultThinkingLevel=high --unset hideThinkingBlock
+rho profile edit research --models openai-api/MODEL_ID local/MODEL_ID
 ```
 
 Names:
@@ -254,7 +266,8 @@ Names:
 Changes:
 
 - Only what is named changes. Unlike the checkboxes, options don't update other packages or drop resources that left the library.
-- `create` needs `--add`, and a profile can't lose its last pick.
+- `create` needs `--add` or `--models`. A profile can have models and no resources, but not neither.
+- `--models` refuses a model that isn't in `models.json`. rho says when a new one sends prompts and code to a server that needs an API key.
 - rho saves nothing if any name matches nothing, or if two options contradict each other.
 - A scope can only be given to a picked resource, and not to a package.
 
@@ -275,12 +288,13 @@ These commands manage `models.json`, which every project shares. Changes apply a
 | `rho model probe <url>` | Show which models a server offers, and change nothing |
 | `rho model list` | List the models in `models.json`, and compare them with what each server offers |
 | `rho model remove [id]` | Remove a model from `models.json` |
+| `rho model remove --provider <name>` | Remove a provider, with all its models |
 
 ### Adding models
 
 Without an ID or options, `rho model add` needs a terminal. It asks for:
 
-1. Which server has the model: a provider in the file, or a new server. rho skips this if the file has no provider.
+1. Which server has the model: a provider in the file, a new server, or OpenAI's API. For OpenAI, the only other question is the [API key](#openais-api).
 2. For a new server, its URL and a name for the provider. rho suggests a name from the URL's host.
 3. The models to add, picked with checkboxes.
 4. Which of the chosen models support thinking.
@@ -305,7 +319,7 @@ It then shows the settings for each model. Choose "Save", or choose a model to c
 - A model with thinking gets `"reasoning": true` and a `thinkingLevelMap` with every level from `off` to `xhigh`. Without the map, Pi doesn't offer `xhigh`.
 - rho can't detect which levels a server accepts. If it rejects one, edit the map in `models.json`. For example, some servers may expect `none` instead of `off`.
 - Sampling and `compat` options aren't detected. Add them by hand if the server needs them.
-- rho doesn't ask for an API key, and stops if the server requires one. It writes a placeholder, because Pi hides models without a key.
+- If the server refuses, rho asks whether it needs an API key. See [servers that need an API key](#servers-that-need-an-api-key).
 - Nothing is saved until the end, so cancelling any question changes nothing.
 
 ### Adding models with options
@@ -323,6 +337,7 @@ rho model add MODEL_ID --provider local --start
 | `--provider <name>` | Use this provider in the file |
 | `--url <url>` | Use this server. rho adds a provider unless the file has one with this URL. |
 | `--name <name>` | Name the new provider. Without it, rho uses the name that it would suggest. |
+| `--key` | The new server needs an API key |
 | `--context-window <tokens>`, `--max-tokens <tokens>` | Set the sizes |
 | `--images`, `--no-images` | Set whether the models accept images |
 | `--thinking` | The models support thinking |
@@ -335,6 +350,46 @@ rho model add MODEL_ID --provider local --start
 - `--start` takes one model. That model can be in the file already, and then rho doesn't contact the server.
 - Any other use of an ID that is in the file already is an error.
 - If anything is refused, nothing is saved.
+
+### Servers that need an API key
+
+`sbx` holds the key, and rho never sees it. See [ADR-011](../decisions/011-profiles-choose-models.md).
+
+```bash
+rho model add MODEL_ID --url https://host/v1 --name office --key --context-window 131072
+rho profile edit coding --models office/MODEL_ID
+rho init --profile coding --update
+```
+
+1. `rho model add --key` blocks the server in the sandboxes that exist, then saves the model. If a block fails, it saves nothing.
+2. `sbx` asks for the key, unless it has it already. Without a terminal, rho prints the `sbx` command instead.
+3. A project can use the model once its profile lists it and is applied.
+4. `rho doctor`, in a project that lists the model, checks that the server accepts the key.
+
+Use a separate key with a low budget. Pi and its extensions can't read the key, but they can spend money with it. A stored key works in every sandbox that can reach the server, including sandboxes that rho didn't make.
+
+- `--key` is never guessed, because a VPN or proxy can refuse requests too. Without it, rho stops with `needs-key`.
+- Most of these servers don't list their models without a key. Then rho can't check the ID, and needs `--context-window`.
+- More models of a provider that has a key get it too, without `--key`.
+- `--start` is refused, because it is for projects without a list. Those never get a model that needs a key.
+- The address must use HTTPS, because `sbx` doesn't add keys to plain HTTP requests.
+- A server on this machine can use HTTP after a change to `sbx`'s settings. rho prints the command. This hasn't been tested.
+- In the wizard, `--key` is refused, because rho can't block the user's sandboxes from there.
+
+### OpenAI's API
+
+Choose "OpenAI's API" in `rho model add`, then enter the key. Without a terminal:
+
+```bash
+rho model add --url https://api.openai.com/v1
+sbx secret set openai
+```
+
+- rho adds every OpenAI chat model that its version of Pi knows, with the right settings and prices. Profiles choose which ones to use.
+- To add only some, name them by ID. For a model that Pi doesn't know yet, also give `--context-window`.
+- After an update of rho, run it again to add new models.
+- The list can have models that your OpenAI account can't use.
+- `--key` isn't needed, because rho knows that OpenAI requires one.
 
 ### Adding models from another program
 
@@ -352,12 +407,15 @@ rho model add MODEL_ID --provider local --start
 ```
 
 - `start` is optional, and says which model Pi starts with.
+- `"needsKey": true` is optional, and does what `--key` does.
 - rho refuses unknown fields, so it never saves an API key from here.
 - `rho model probe <url> --json` gives the URL that works, a name for the provider, and suggested settings.
 
 ### Listing models
 
 `rho model list` marks the model that Pi starts with. It also marks models that a server no longer offers. Models that aren't in the file yet are listed separately under each server. If a server can't be reached, rho says so and still lists its models from the file. With `--no-check`, it doesn't ask the servers.
+
+For a server that needs an API key, it shows whether `sbx` has the key. In `--json`, these fields are `needsKey`, `keyStored`, and `keyCommand` for the `sbx` command.
 
 ### Removing a model
 
@@ -368,6 +426,25 @@ rho model add MODEL_ID --provider local --start
 - Removing a provider's last model also removes the provider and its settings.
 - If Pi started with the removed model, it starts with the next one in the file.
 - Existing sandboxes can still reach a removed provider's address until `rho sandbox reset`.
+- rho blocks only servers in `models.json`. After a key server's last model is removed, rho prints the `sbx` command that deletes the key. A preview has it as `removeKeyCommand`.
+
+- `--provider` removes a provider with all its models. Its plan has the kind `removeProvider`.
+
+## API keys
+
+| Command | What it does |
+| --- | --- |
+| `rho key list` | List the keys, whether `sbx` has them, and the models that need them |
+| `rho key set [provider]` | Store or replace a key |
+| `rho key remove [provider]` | Delete a key |
+
+These manage the keys of the providers in `models.json`. `sbx` holds every key, and rho never sees one.
+
+- `rho key list` also names the other keys that `sbx` has for all sandboxes. No model in the file uses those.
+- `rho key set` first blocks the server in every sandbox whose project doesn't list its models. If a block fails, `sbx` doesn't ask for the key.
+- `sbx` asks for the key, and asks again before it replaces or deletes one. So these commands have no `--yes` or `--preview`.
+- Without a terminal, rho prints the `sbx` command to use.
+- `rho key remove` keeps the models. To remove those too, use `rho model remove --provider`.
 
 ## Wizard
 
@@ -384,7 +461,7 @@ rho model add MODEL_ID --provider local --start
 Pi works on a draft in its own sandbox, and nothing is saved until the user agrees. See [ADR-008](../decisions/008-wizard-works-on-a-draft.md).
 
 1. rho copies the settings to `~/.cache/rho/wizard`, and creates a sandbox that can see only that copy.
-2. The user tells Pi what they want, such as "make me a research profile". Pi uses the first model in `models.json`.
+2. The user tells Pi what they want, such as "make me a research profile". Pi uses the first model in `models.json` that needs no API key.
 3. When the user exits Pi, rho deletes the sandbox and lists the changes.
 4. The user saves the changes, shows the full diff, or discards them.
 
@@ -396,8 +473,9 @@ What Pi can do:
 
 The review:
 
-- New or changed server addresses come first, because Pi sends prompts and code there. Extensions, workflows, scripts and packages come next, because they run in later sandboxes.
+- New or changed server addresses come first, because Pi sends prompts and code there. So do a profile's new models that need an API key, and a placeholder that was removed or changed. Extensions, workflows, scripts and packages come next, because they run in later sandboxes.
 - Control and invisible characters are shown as codes, such as `<U+202E>`.
+- rho refuses a draft that adds a server with an API key, because nothing has blocked it yet.
 - rho refuses a draft with a symlink, a file that belongs to nothing, or a file that rho can't read.
 - If the user changed the same resource, profile or file meanwhile, rho saves nothing.
 - The library's Git history has the earlier version of each file. The previous `models.json` is kept as `models.json.bak`, which replaces any older one.
@@ -430,6 +508,14 @@ The sandbox check is skipped if:
 - It is stopped, and `--no-start` was given.
 - The folder isn't in a project, or its workspace has no sandbox.
 - The check of that server from this Mac got no valid answer.
+- The project lists its models, and none is on that server.
+
+For a server that needs an API key:
+
+- The check from this Mac is skipped if the server refuses it, because only a sandbox can use the key.
+- In a project that lists one of its models, the check from the sandbox uses the key. It fails with the `sbx` command if the server refuses.
+- In any other project, the check passes if the sandbox can't reach the server. Otherwise it warns, and the next launch blocks it.
+- If the server lists its models without a key, the check can't show whether the key works, and says so.
 
 Each check is marked `✓` for passed, `!` for a warning, `✗` for failed or `-` for skipped. In `--json`, its `status` is `pass`, `warn`, `fail` or `skip`, and its `group` is `machine`, `models` or `sandbox`.
 

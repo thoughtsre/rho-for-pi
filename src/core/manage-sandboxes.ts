@@ -8,7 +8,7 @@ import {
   type Target,
 } from "./launch.ts";
 import { bullets } from "./library.ts";
-import { sandboxName } from "./names.ts";
+import { sandboxName, WIZARD_SANDBOX } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import type { Approve, PlannedSandbox } from "./plan.ts";
 import { getProject, listProjects } from "./project.ts";
@@ -55,6 +55,30 @@ export async function listSandboxes({
     }
   }
   return found;
+}
+
+/**
+ * Block a server that needs an API key in every sandbox that rho made, because
+ * a key that `sbx` stores works in all of them at once. Leaves out projects that
+ * list one of its `models`. Throws if any block fails.
+ */
+export async function blockKeyServer(
+  options: Pick<Options, "home" | "sandboxes">,
+  host: string,
+  models: string[],
+): Promise<void> {
+  const { home, sandboxes } = options;
+  const projects = await listProjects(storagePaths(home).projectsDir);
+  const allowed = projects
+    .filter((project) => project.models?.some((name) => models.includes(name)))
+    .map(({ id }) => id);
+  const names = (await listSandboxes(options))
+    .filter(({ projectId }) => !allowed.includes(projectId))
+    .map(({ name }) => name);
+  if ((await sandboxes.list()).some(({ name }) => name === WIZARD_SANDBOX)) {
+    names.push(WIZARD_SANDBOX);
+  }
+  for (const name of names) await sandboxes.blockNetwork(name, host);
 }
 
 /** Find out which sandboxes have a terminal attached. */
@@ -119,7 +143,7 @@ export async function resetSandbox(options: Options): Promise<void> {
   if (!(await confirmDelete("resetSandbox", sandbox, target, options))) return;
   await sandboxes.remove(sandbox.name);
   try {
-    await prepareSandbox(target, models, { home, sandboxes, notify });
+    await prepareSandbox(target, models, { sandboxes, notify });
   } catch (error) {
     if (!(error instanceof UserError)) throw error;
     throw new UserError(

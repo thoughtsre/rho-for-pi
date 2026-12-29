@@ -75,6 +75,7 @@ const read = (root: string, path: string) =>
 const log = () => git(join(settings, "library"), "log", "--format=%s");
 interface Provider {
   baseUrl: string;
+  apiKey?: string;
   models: { id: string; baseUrl?: string; contextWindow?: number }[];
 }
 const models = (
@@ -344,4 +345,76 @@ test("finds a conflict before the user tries to save", async () => {
   expect(await conflict()).toBe("library/use-cases/coding/skills/commit");
   rmSync(join(settings, "models.json"));
   expect(await conflict()).toBe("models.json");
+});
+
+/** Starts the draft again, from settings that have a server with a key. */
+async function withKeyServer() {
+  const data = JSON.parse(read(settings, "models.json"));
+  data.providers.paid = {
+    baseUrl: "https://paid.example/v1",
+    apiKey: "sbx-paid",
+    models: [{ id: "p" }],
+  };
+  write(settings, "models.json", JSON.stringify(data));
+  before = await readSettings(home);
+  await writeSettings(draftHome, before);
+}
+const risky = async () =>
+  (await changes())
+    .filter(({ risk }) => risk === "server")
+    .map(({ action, name, details }) => [action, name, ...details].join(" | "));
+
+test("shows first that a profile gets a model with a key", async () => {
+  await withKeyServer();
+  write(
+    draft,
+    PROFILE,
+    profile("research", ["coding/skills/commit"], {
+      models: ["paid/p", "local/m"],
+    }),
+  );
+  expect(await risky()).toEqual([
+    "changed | profile research | sends prompts and code to paid.example:443, with your API key | may use only paid/p, local/m",
+  ]);
+
+  write(
+    draft,
+    PROFILE,
+    profile("research", ["coding/skills/commit"], { models: ["local/m"] }),
+  );
+  expect(await risky()).toEqual([]);
+  expect((await changes())[0]?.details).toEqual(["may use only local/m"]);
+});
+
+test("shows first that a server would no longer be blocked", async () => {
+  await withKeyServer();
+  models((providers) => {
+    if (providers.paid) providers.paid.apiKey = "not-needed";
+  });
+  expect(await risky()).toEqual([
+    "removed | API key of paid | was sbx-paid | rho would no longer block paid.example:443, so every project could use the key that sbx has for it. To delete the key: sbx secret rm --placeholder sbx-paid",
+  ]);
+  models((providers) => {
+    if (providers.paid) providers.paid.apiKey = "sbx-other";
+  });
+  expect(await risky()).toEqual([
+    "changed | API key of paid | was sbx-paid | now sbx-other",
+  ]);
+  models((providers) => {
+    delete providers.paid;
+  });
+  expect((await risky()).join()).toContain("removed | API key of paid");
+});
+
+test("refuses a draft with another server that needs a key", async () => {
+  await withKeyServer();
+  models((providers) => {
+    providers.local.apiKey = "sbx-local";
+  });
+  await expect(changes()).rejects.toThrow("rho model add --key");
+  models((providers) => {
+    delete providers.local.apiKey;
+    if (providers.paid) providers.paid.baseUrl = "https://elsewhere.example";
+  });
+  await expect(changes()).rejects.toThrow("elsewhere.example:443");
 });

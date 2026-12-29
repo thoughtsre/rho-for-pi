@@ -90,6 +90,16 @@ const cases: {
       !existsSync(join((await project())?.dir ?? "", "skills/mine")),
   },
   {
+    command: `${UPDATE} --keep-existing`,
+    before: async () => {
+      await newProject();
+      await rho("profile edit coding --models local/m");
+    },
+    plan: { mode: "update", adds: ["models"] },
+    change: () => rho("profile edit coding --default-models"),
+    done: async () => (await project())?.models?.join() === "local/m",
+  },
+  {
     command: "project remove",
     before: newProject,
     plan: { kind: "deleteProject", sandboxes: [{ inUse: false }] },
@@ -147,6 +157,24 @@ const cases: {
   {
     command: "model remove m",
     plan: { kind: "removeModel", model: "m", start: null },
+    change: () =>
+      write(
+        home,
+        ".config/rho/models.json",
+        JSON.stringify({
+          providers: {
+            local: {
+              baseUrl: "https://models.example/v1",
+              models: [{ id: "m" }, { id: "n" }],
+            },
+          },
+        }),
+      ),
+    done: async () => (await rho("model list --json --no-check")) === "[]",
+  },
+  {
+    command: "model remove --provider local",
+    plan: { kind: "removeProvider", models: ["m"], start: null },
     change: () =>
       write(
         home,

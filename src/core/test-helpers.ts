@@ -13,6 +13,7 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { StoredKey } from "./model-keys.ts";
 import type { Diagnosis, Sandboxes, SandboxInfo } from "./sandbox.ts";
 
 /** A temporary home folder with a model set up. */
@@ -74,12 +75,15 @@ export function fakeSandboxes() {
     problems: [],
   };
   /** What a sandbox can reach, and the status that it gets there. */
-  const network: { allowed: boolean; status: number | undefined } = {
+  const network = {
     allowed: true,
-    status: 200,
+    status: 200 as number | undefined,
+    /** What any sandbox was blocked from last. */
+    blocked: new Set<string>(),
   };
   /** What Pi does until it exits. Resolves to its exit code. */
   const pi = { run: async () => 7 };
+  const keys: StoredKey[] = [];
   const sandboxes: Sandboxes = {
     list: async () => existing,
     create: async (name, folder) => {
@@ -115,12 +119,23 @@ export function fakeSandboxes() {
     },
     allowNetwork: async (_name, host) => {
       calls.push(`allow ${host}`);
+      network.blocked.delete(host);
+    },
+    blockNetwork: async (_name, host) => {
+      calls.push(`block ${host}`);
+      network.blocked.add(host);
     },
     diagnose: async () => diagnosis,
-    allowsNetwork: async () => network.allowed,
-    httpStatus: async (_name, url) => {
-      calls.push(`request ${url}`);
+    allowsNetwork: async (_name, host) =>
+      network.allowed && !network.blocked.has(host),
+    httpStatus: async (_name, url, placeholder) => {
+      calls.push(`request ${url}${placeholder ? ` as ${placeholder}` : ""}`);
       return network.status;
+    },
+    storedKeys: async () => keys,
+    changeKey: async (args) => {
+      calls.push(args.join(" "));
+      return true;
     },
     runPi: async (_name, args) => {
       calls.push(`pi ${args.join(" ")}`);
@@ -129,6 +144,8 @@ export function fakeSandboxes() {
   };
   return {
     sandboxes,
+    /** What `sbx` has stored. */
+    keys,
     existing,
     calls,
     attached,

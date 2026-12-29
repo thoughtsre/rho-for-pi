@@ -20,7 +20,7 @@ export type ListedProject = Pick<
 
 /** From `rho project show`. */
 export type ShownProject = ListedProject &
-  Pick<Project, "dir" | "settings"> &
+  Pick<Project, "dir" | "models" | "settings"> &
   Pick<ProjectDetails, "git" | "resources" | "repoResources" | "workspaces"> & {
     /** Such as `npm:pi-subagents@0.27.0`. */
     packages: string[];
@@ -50,7 +50,10 @@ export type ListedResource = LibraryResource & {
 };
 
 /** From `rho profile list`. */
-export type ListedProfile = Pick<Profile, "name" | "resources" | "settings"> & {
+export type ListedProfile = Pick<
+  Profile,
+  "name" | "resources" | "models" | "settings"
+> & {
   file: string;
   packages: string[];
 };
@@ -77,7 +80,26 @@ export interface ListedProvider extends Pick<Provider, "baseUrl" | "host"> {
   provider: string;
   /** Why the server gave no list. */
   error?: string;
+  /** Whether only projects that list its models may use them. */
+  needsKey?: boolean;
+  /** The command that stores its API key. */
+  keyCommand?: string;
+  /** Whether `sbx` has the key. Left out if it didn't say. */
+  keyStored?: boolean;
   models: ListedModel[];
+}
+
+/** From `rho key list`. */
+export interface ListedKey {
+  /** What `sbx` calls it: a service, or a placeholder. */
+  name: string;
+  /** Null for a key that no provider in models.json uses. */
+  provider: string | null;
+  /** Where it works. Null for a service that rho doesn't know. */
+  host: string | null;
+  stored: boolean;
+  /** The IDs of the provider's models. */
+  models: string[];
 }
 
 /** From `--preview`. */

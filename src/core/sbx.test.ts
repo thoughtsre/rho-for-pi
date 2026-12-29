@@ -1,7 +1,8 @@
-import { chmodSync, rmSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { parseDiagnosis, parseList, sbx } from "./sbx.ts";
+import { PI_VERSION } from "./openai-models.ts";
+import { PI_IMAGE, parseDiagnosis, parseList, sbx } from "./sbx.ts";
 import { tempHome, write } from "./test-helpers.ts";
 
 let folder: string;
@@ -164,4 +165,84 @@ test("accepts only an HTTP status from the sandbox", async () => {
   await expect(sbx.httpStatus("a", "http://x")).rejects.toThrow("not found");
   fakeSbx("exec yes");
   await expect(sbx.httpStatus("a", "http://x")).rejects.toThrow("too much");
+});
+
+/** An sbx that keeps one rule, and refuses the opposite of it as sbx does. */
+function fakePolicy({ works = true } = {}) {
+  const rule = join(folder, "rule");
+  const calls = join(folder, "calls");
+  write(folder, "calls");
+  fakeSbx(`echo "$*" >> '${calls}'
+case "$2" in
+  check)
+    [ "$(cat '${rule}' 2>/dev/null)" = deny ] && ${works} && { echo '{"allowed": false}'; exit 1; }
+    echo '{"allowed": true}' ;;
+  rm) [ -e '${rule}' ] || { echo 'not found' >&2; exit 1; }; rm '${rule}' ;;
+  *)
+    old=$(cat '${rule}' 2>/dev/null || echo "$2")
+    [ "$old" = "$2" ] || { echo "conflicts with $old" >&2; exit 1; }
+    echo "$2" > '${rule}' ;;
+esac`);
+  return () => readFileSync(calls, "utf8").trim().split("\n");
+}
+
+test("replaces a rule that says the opposite", async () => {
+  const calls = fakePolicy();
+  await sbx.allowNetwork("a", "host:1");
+  await sbx.blockNetwork("a", "host:1");
+  expect(await sbx.allowsNetwork("a", "host:1")).toBe(false);
+  await sbx.blockNetwork("a", "host:1");
+  await sbx.allowNetwork("a", "host:1");
+  expect(await sbx.allowsNetwork("a", "host:1")).toBe(true);
+  expect(calls().slice(0, 5)).toEqual([
+    "policy allow network --sandbox a host:1",
+    "policy deny network --sandbox a host:1",
+    "policy rm network --force --sandbox a --resource host:1",
+    "policy deny network --sandbox a host:1",
+    "policy check network --json --sandbox a host:1",
+  ]);
+});
+
+test("doesn't trust a block that has no effect", async () => {
+  fakePolicy({ works: false });
+  await expect(sbx.blockNetwork("a", "host:1")).rejects.toThrow(
+    "can still reach host:1",
+  );
+});
+
+test("reports the first error if there is no rule to replace", async () => {
+  fakeSbx(`[ "$2" = rm ] && { echo 'not found' >&2; exit 1; }
+echo 'no such sandbox' >&2; exit 1`);
+  await expect(sbx.blockNetwork("a", "host:1")).rejects.toThrow(
+    "sbx policy failed: no such sandbox",
+  );
+});
+
+test("sends a placeholder for sbx to replace", async () => {
+  fakeSbx(
+    `case "$*" in *"Authorization: Bearer sbx-x"*) printf 200;; *) printf 401;; esac`,
+  );
+  expect(await sbx.httpStatus("a", "https://x", "sbx-x")).toBe(200);
+  expect(await sbx.httpStatus("a", "https://x")).toBe(401);
+});
+
+test("reads which keys are stored, without their values", async () => {
+  fakeSbx(`cat <<'JSON'
+{"secrets": [
+  {"scope": "global", "type": "service", "name": "openai", "secret": "(stored)"},
+  {"scope": "global", "type": "registry", "name": "ghcr.io", "secret": "x"}],
+ "custom_secrets": [
+  {"targets": ["a.example"], "placeholder": "sbx-a", "secret": "sk-a**"}]}
+JSON`);
+  expect(await sbx.storedKeys()).toEqual([
+    { name: "openai", hosts: [] },
+    { name: "sbx-a", hosts: ["a.example"] },
+  ]);
+  fakeSbx("echo '{}'");
+  expect(await sbx.storedKeys()).toEqual([]);
+});
+
+test("knows OpenAI's models from the Pi that it runs", () => {
+  // If this fails, run scripts/update-openai-models.sh.
+  expect(PI_IMAGE).toContain(`/pi:${PI_VERSION}@`);
 });

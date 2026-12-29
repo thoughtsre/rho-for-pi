@@ -338,3 +338,89 @@ test("doesn't blame the network if the server answered", async () => {
   expect(message).toContain("needs an API key");
   expect(message).not.toContain("Tailscale");
 });
+
+/** A server that refuses this machine, as one that needs a key does. */
+async function withKeyServer(models?: string[], status = 401) {
+  addSandbox();
+  const paid = await startServer((_request, response) =>
+    response.writeHead(status).end(JSON.stringify({ data: [{ id: "p" }] })),
+  );
+  writeModels({
+    local: provider(),
+    paid: {
+      ...{ baseUrl: `http://host.docker.internal:${paid.port}/v1` },
+      ...{ apiKey: "sbx-paid", models: [{ id: "p" }] },
+    },
+  });
+  const project = { schemaVersion: 1, id: "app", folder: work, models };
+  write(home, ".config/rho/projects/app/project.json", JSON.stringify(project));
+  return paid;
+}
+
+test("checks a server with a key only from a project that lists it", async () => {
+  const paid = await withKeyServer(["paid/p"]);
+  const checks = await run();
+  expect(summary(checks).slice(-4)).toEqual([
+    "pass local (localhost) from this Mac",
+    "skip paid (localhost) from this Mac",
+    "skip local (localhost) from the sandbox",
+    "pass paid (localhost) from the sandbox",
+  ]);
+  expect(fake.calls).toEqual([
+    `request http://host.docker.internal:${paid.port}/v1/models as sbx-paid`,
+  ]);
+
+  fake.network.status = 401;
+  const refused = (await run()).at(-1);
+  expect(refused).toMatchObject({ status: "fail", provider: "paid" });
+  expect(refused?.message).toContain(
+    "sbx secret set-custom --host localhost --placeholder sbx-paid",
+  );
+  expect(refused?.message).toContain("allowPlaintextHTTP");
+  paid.close();
+});
+
+test("checks that other projects can't reach a server with a key", async () => {
+  const paid = await withKeyServer();
+  const open = await run();
+  expect(summary(open).slice(-2)).toEqual([
+    "pass local (localhost) from the sandbox",
+    "warn paid (localhost) from the sandbox",
+  ]);
+  expect(open.at(-1)?.message).toContain('"rho launch" blocks it');
+  fake.network.blocked.add(`localhost:${paid.port}`);
+  expect((await run()).at(-1)).toMatchObject({
+    status: "pass",
+    message: expect.stringContaining("Blocked"),
+  });
+  expect(fake.calls.join()).not.toContain(String(paid.port));
+  paid.close();
+});
+
+test("doesn't claim that a key works if the server doesn't check it", async () => {
+  const paid = await withKeyServer(["paid/p"], 200);
+  expect((await run()).at(-1)).toMatchObject({
+    status: "pass",
+    message: expect.stringContaining("doesn't show whether the key works"),
+  });
+  paid.close();
+});
+
+test("reports a project's models that are gone", async () => {
+  const paid = await withKeyServer(["paid/p", "gone/x"]);
+  expect(find(await run(), "Project's models")).toMatchObject({
+    status: "warn",
+    message: expect.stringContaining("gone/x"),
+  });
+  addProject();
+  const project = { schemaVersion: 1, id: "app", folder: work };
+  write(
+    home,
+    ".config/rho/projects/app/project.json",
+    JSON.stringify({ ...project, models: ["gone/x"] }),
+  );
+  const checks = await run();
+  expect(find(checks, "Project's models")?.status).toBe("fail");
+  expect(checks.at(-1)?.status).toBe("warn");
+  paid.close();
+});

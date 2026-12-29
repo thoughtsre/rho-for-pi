@@ -15,12 +15,13 @@ These commands are built:
 - `rho resume [session]` continues an earlier session of the current workspace, and `rho sessions` lists them.
 - `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID. `rho project move` follows a moved folder.
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's, or on one given by name.
-- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. The user can also edit that file by hand. `rho model probe` shows what a server offers.
+- `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. With `--key`, a server can need an API key, which `sbx` holds. The user can also edit that file by hand. `rho model probe` shows what a server offers.
+- `rho key list|set|remove` manages the API keys that `sbx` holds, and shows which models need them.
 - `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them. With `--review-later`, `rho wizard status|review|save|discard|finish` do that afterwards.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
 
-The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It calls the CLI for everything, and opens Pi in iTerm or Terminal.
+The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It has no screens for API keys or for a profile's models yet. It calls the CLI for everything, and opens Pi in iTerm or Terminal.
 
 ## Documentation structure
 
@@ -79,7 +80,8 @@ These are settled. Don't change them without asking.
 - rho ships empty: no bundled resources or profiles.
 - A project works in a Git repo or a plain folder, such as one for research. Git is encouraged, but never require it or run `git init` for the user.
 - In a Git repo, one project covers all the worktrees. Each worktree keeps its own sandbox and reuses it, so identify a sandbox by project and workspace together.
-- The only model provider for now is an OpenAI-compatible endpoint that the user runs. Don't tie rho to a particular server, and don't require a hosted provider or an API key.
+- A model provider is an OpenAI-compatible endpoint, which the user runs or which is hosted. Don't tie rho to a particular server, and don't require a hosted provider or an API key.
+- A project gets a model that needs an API key only if its profile listed it. Without a list, it gets every model that needs no key.
 
 ## Safety rules
 
@@ -92,7 +94,8 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Never execute library or project-copy content on the host, including install scripts. Install packages inside the sandbox.
 - Don't follow symlinks when copying or committing files that the sandbox could have changed. Refuse to write to `.pi/` through one.
 - For model access, add a rule for only the model server's host and port, and only for that sandbox. Never widen the machine-wide `sbx` policy.
-- Never store API keys. Don't run `/login` inside a sandbox. Have Git ignore `auth.json`.
+- Never store or read API keys. `sbx` asks for them in its own prompt and holds them. rho may start that prompt, but nothing may pass a key through rho. Don't run `/login` inside a sandbox. Have Git ignore `auth.json`.
+- Block a server that needs a key in every sandbox whose project doesn't list it, before Pi starts and before the user stores the key. If a block fails, stop.
 - Never overwrite a user's file without asking, including existing files in `.pi/`.
 
 ## Working here
@@ -100,6 +103,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Pi and `sbx` change often. Check their current docs and the installed version before relying on a flag.
 - For a server on the host's `localhost`, Pi must use `host.docker.internal`, but the `sbx` network rule must name `localhost:<port>`.
 - Deleting a sandbox also deletes its network rules. Restore them when recreating it.
+- `sbx` adds a stored key only to HTTPS requests, unless its `secret.allowPlaintextHTTP` setting says otherwise. A custom secret for this machine needs the host `localhost`.
 - Create sandboxes with `--skills=off`, so that `sbx`'s shared skills don't mix with rho's.
 - Pi loads a repo's `.pi/` files only after project trust is granted. Docker's image grants it in `~/.pi/agent/settings.json` inside the sandbox, so don't replace that file or that folder.
 - Always pass `--model` to Pi. The image sets a placeholder Anthropic key, which can make hosted models look available.
@@ -124,6 +128,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 | `npm --prefix apps/desktop run dev` | Show the app in a browser, with a fake rho. `?demo=<name>` shows one screen from `src/demo.ts`. |
 | `npm --prefix apps/desktop run tauri dev` | Run the app with the CLI from this repo |
 | `scripts/build-app.sh [--debug] [--dmg]` | Build the app with its own Node and rho |
+| `scripts/update-openai-models.sh` | Update the list of OpenAI models from the Pi image. Run it after changing `PI_IMAGE`. |
 | `scripts/release.sh` | Release a new version on GitHub. Only the user runs this. |
 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
@@ -131,6 +136,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - `src/cli/wizard-program.ts` has the commands that Pi gets in the wizard. Add a new command there, or to its list of unavailable ones.
 - A command that deletes or overwrites goes through `withApproval`, and calls `approve` with a plan before its first change. Put everything that its question says in the plan, and add the command to `previews.test.ts`.
 - The app depends on the `--json` output, the plans and the error codes in [cli.md](docs/specs/cli.md#for-other-programs). Don't rename them.
+- To find the models that a project may use, call `selectModels` or `readSelection` in `src/core/models.ts`. Only `src/core/model-keys.ts` knows placeholders and the `sbx secret` commands.
 - The scripts in `src/core/settings.ts` and `src/core/sessions.ts` run inside the sandbox as text, so they can't use anything from outside their function.
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.
@@ -144,9 +150,9 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 ## Scope of the first version
 
-In scope: library, profiles, projects, one model server, launch or resume, and the macOS app.
+In scope: library, profiles, projects, OpenAI-compatible model servers, launch or resume, and the macOS app.
 
-Out of scope: hosted model providers, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
+Out of scope: subscription logins such as a ChatGPT plan, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
 
 ## Deferred decisions
 

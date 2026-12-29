@@ -10,6 +10,7 @@ import {
   isPackage,
   type Resource,
 } from "./library.ts";
+import { parseModelList } from "./models.ts";
 import {
   assertGroupName,
   isResourceName,
@@ -26,6 +27,11 @@ export interface Profile {
   /** The files it picks. */
   resources: { resource: string; scope: Scope }[];
   packages: PackageSource[];
+  /**
+   * The only models that its projects may use, as `provider/id`. Pi starts with
+   * the first. Without it, they get every model that needs no API key.
+   */
+  models?: string[] | undefined;
   settings: JsonObject;
 }
 
@@ -77,17 +83,20 @@ function parseProfile(name: string, data: unknown): Profile {
     throw new UserError(`name must be "${name}", like the file`);
   }
   // Editing a profile rewrites the file, which would lose any other field.
-  const known = ["schemaVersion", "name", "resources", "packages", "settings"];
+  const lists = ["resources", "packages", "models"];
+  const known = ["schemaVersion", "name", ...lists, "settings"];
   const unknown = Object.keys(data).find((key) => !known.includes(key));
   if (unknown) throw new UserError(`there is no field "${unknown}"`);
   const { resources = [] } = data;
   if (!Array.isArray(resources)) {
     throw new UserError("resources must be a list");
   }
+  const models = parseModelList(data.models);
   const profile = {
     name,
     resources: resources.map(parseEntry),
     packages: parsePackages(data.packages),
+    ...(models && { models }),
     settings: parseSettings(data.settings),
   };
   const clash = findClash(profile.resources.map(({ resource }) => resource));
@@ -215,6 +224,10 @@ export interface ProfileChanges {
   userLevel?: string[] | undefined;
   set?: JsonObject | undefined;
   unset?: string[] | undefined;
+  /** Replaces the whole list of models. */
+  models?: string[] | undefined;
+  /** Removes the list of models. */
+  defaultModels?: boolean | undefined;
 }
 
 /** Change a profile by name. Refuses names that match nothing. */
@@ -223,9 +236,20 @@ export function changeProfile(
   changes: ProfileChanges,
   library: Resource[],
 ): Profile {
+  const models = changes.defaultModels
+    ? undefined
+    : (changes.models ?? profile.models);
   const picked = changePicks(profile, changes, library);
+  const { resources, packages } = picked;
+  const removes = changes.remove?.length || changes.defaultModels;
+  if (removes && !models && resources.length + packages.length === 0) {
+    throw new UserError(
+      `That would leave nothing in profile "${profile.name}". It needs at least one resource or model.`,
+    );
+  }
   const changed = {
     ...picked,
+    models,
     resources: changeScopes(picked, changes, library),
     settings: changeSettings(profile, changes),
   };
@@ -277,11 +301,6 @@ function changePicks(
   );
   for (const { name, source, version } of added.filter(isPackage)) {
     packages.set(name, { name, source, version });
-  }
-  if (remove.length > 0 && resources.length + packages.size === 0) {
-    throw new UserError(
-      `That would leave nothing in profile "${profile.name}". It needs at least one resource.`,
-    );
   }
   return { ...profile, resources, packages: [...packages.values()] };
 }
@@ -421,12 +440,14 @@ export async function saveProfile(
 }
 
 /** What the profile's file holds. `parseProfile` reads it. */
-function toFile({ name, resources, packages, settings }: Profile): JsonObject {
+function toFile(profile: Profile): JsonObject {
+  const { name, resources, packages, models, settings } = profile;
   return {
     schemaVersion: 1,
     name,
     resources,
     packages: packages.map(({ source }) => source),
+    ...(models && { models }),
     settings,
   };
 }

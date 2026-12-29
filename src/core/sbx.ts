@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { UserError } from "./errors.ts";
 import { isObject } from "./json.ts";
+import type { StoredKey } from "./model-keys.ts";
 import {
   type Diagnosis,
   PI_FOLDER,
@@ -16,7 +17,7 @@ import {
 import { MERGE_SCRIPT } from "./settings.ts";
 
 // Pinned by digest, because a version tag can be rebuilt with other contents.
-const PI_IMAGE =
+export const PI_IMAGE =
   "docker.io/sbx/pi:1.12.0@sha256:80647ffa5b36b0b2a92e03441f965fd9f49e7631eb69926e6dfb00eee5a1463a";
 
 /** More than this from a script that reads sessions means that something is wrong. */
@@ -73,7 +74,14 @@ export const sbx: Sandboxes = {
     await capture(["exec", name, "node", "-e", MERGE_SCRIPT, ...args]);
   },
   async allowNetwork(name, host) {
-    await capture(["policy", "allow", "network", "--sandbox", name, host]);
+    await setRule("allow", name, host);
+  },
+  async blockNetwork(name, host) {
+    await setRule("deny", name, host);
+    if (!(await sbx.allowsNetwork(name, host))) return;
+    throw new UserError(
+      `Sandbox ${name} can still reach ${host}, although rho blocked it.`,
+    );
   },
   readSessions(name, workspace, limit) {
     const folder = `${PI_FOLDER}/sessions/${sessionFolder(workspace)}`;
@@ -119,10 +127,13 @@ export const sbx: Sandboxes = {
     if (result.code !== 0) throw failure(args, result);
     throw new UserError("sbx policy printed an answer that rho can't read.");
   },
-  async httpStatus(name, url) {
+  async httpStatus(name, url, placeholder) {
     const curl = ["curl", "--silent", "--max-time", STATUS_TIMEOUT];
     const output = ["--output", "/dev/null", "--write-out", "%{http_code}"];
-    const args = ["exec", name, ...curl, ...output, url];
+    const key = placeholder
+      ? ["--header", `Authorization: Bearer ${placeholder}`]
+      : [];
+    const args = ["exec", name, ...curl, ...key, ...output, url];
     const result = await run(args, MAX_STATUS_OUTPUT);
     // The sandbox is untrusted, so accept nothing but a status.
     const status = result.stdout.trim();
@@ -132,6 +143,12 @@ export const sbx: Sandboxes = {
     }
     if (result.code !== 0) throw failure(args, result);
     throw new UserError("The sandbox didn't report an HTTP status.");
+  },
+  async storedKeys() {
+    return parseKeys(await capture(["secret", "ls", "--global", "--json"]));
+  },
+  async changeKey(args) {
+    return (await start(args, "inherit")) === 0;
   },
   async runPi(name, args) {
     // Ctrl+C belongs to Pi while it is running, so it must not stop rho.
@@ -144,6 +161,39 @@ export const sbx: Sandboxes = {
     }
   },
 };
+
+/** Add a rule for one sandbox, and replace the opposite one if it has that. */
+async function setRule(
+  decision: "allow" | "deny",
+  name: string,
+  host: string,
+): Promise<void> {
+  const args = ["policy", decision, "network", "--sandbox", name, host];
+  const result = await run(args);
+  if (result.code === 0) return;
+  const old = ["--force", "--sandbox", name, "--resource", host];
+  const removed = await run(["policy", "rm", "network", ...old]);
+  // Without an old rule, the first error is the one that explains the problem.
+  if (removed.code !== 0) throw failure(args, result);
+  await capture(args);
+}
+
+/** Leaves out the values, which `sbx` shows with most of the key hidden. */
+export function parseKeys(json: string): StoredKey[] {
+  const { secrets = [], custom_secrets: custom = [] } = JSON.parse(json) as {
+    secrets?: { type?: string; name: string }[];
+    custom_secrets?: { placeholder: string; targets?: string[] }[];
+  };
+  return [
+    ...secrets
+      .filter(({ type }) => type === "service")
+      .map(({ name }) => ({ name, hosts: [] })),
+    ...custom.map(({ placeholder, targets = [] }) => ({
+      name: placeholder,
+      hosts: targets,
+    })),
+  ];
+}
 
 export function parseList(json: string): SandboxInfo[] {
   const items = JSON.parse(json) as {

@@ -11,6 +11,7 @@ export const UNAVAILABLE = [
   "sessions",
   "project",
   "sandbox",
+  "key",
   "wizard",
   "doctor",
 ];
