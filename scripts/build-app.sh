@@ -56,7 +56,12 @@ npm pack --silent --pack-destination "$tmp" >/dev/null
 tar -xzf "$tmp"/*.tgz -C "$tmp"
 rm -rf "$bundle/rho"
 mv "$tmp/package" "$bundle/rho"
+
+# Most of these licenses ask for their text to come with the app.
 mv "$tmp/$node_name/LICENSE" "$bundle/rho/LICENSE-node"
+rust=$(cd apps/desktop/src-tauri && rustc --print sysroot)
+cp "$rust/share/doc/rust/COPYRIGHT-library.html" "$bundle/rho/LICENSE-rust.html"
+node scripts/third-party-licenses.ts >"$bundle/rho/THIRD-PARTY-LICENSES.txt"
 
 # "-" signs without a certificate, for this Mac. macOS then has the same limits
 # for the app as in a release. CI stops Tauri from opening Finder for the .dmg.

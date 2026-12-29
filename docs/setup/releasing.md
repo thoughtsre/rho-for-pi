@@ -58,6 +58,10 @@ This is optional. With it, macOS opens an app from a browser without the extra s
 
 To build only the app, run `scripts/build-app.sh --dmg`. To sign it, set `APPLE_SIGNING_IDENTITY` to the name of the certificate.
 
+## Licenses in the app
+
+`scripts/build-app.sh` puts the licenses of Node.js, Rust, the crates, the npm packages and the fonts in the app. It stops if one is missing. Copy that license from the crate's repo to `scripts/licenses/<repo name>.txt`, and build again.
+
 ## Release
 
 Sign in with `gh auth login`, commit everything on `main`, then run:
