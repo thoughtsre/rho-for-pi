@@ -177,6 +177,10 @@ npm run check
 
 Start with [AGENTS.md](AGENTS.md), which links to the design docs and lists the project's rules.
 
+## Get help
+
+[Open an issue](https://github.com/thoughtsre/rho-for-pi/issues) for a bug or an idea. For a bug, add the output of `rho doctor`, but remove anything private from it first. I maintain rho in my spare time, so replies can take a while.
+
 ## License
 
 [MIT](LICENSE). The app also contains other open source software. Its licenses are in `rho.app/Contents/Resources/rho`, in `THIRD-PARTY-LICENSES.txt` and the files next to it.
