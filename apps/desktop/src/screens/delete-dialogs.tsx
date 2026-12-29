@@ -21,6 +21,7 @@ function DeleteDialog<Kind extends Plan["kind"]>({
   text,
   keep = "Keep it",
   remove,
+  meanwhile = "Deleting…",
   children,
   onClose,
   onDone = onClose,
@@ -30,6 +31,7 @@ function DeleteDialog<Kind extends Plan["kind"]>({
   text: string;
   keep?: string;
   remove: (plan: Extract<Plan, { kind: Kind }> | undefined) => string;
+  meanwhile?: string;
   children?: (plan: Extract<Plan, { kind: Kind }>) => ReactNode;
 }) {
   const { plan, error, changed, working, approve } = useApproval(operation);
@@ -45,7 +47,8 @@ function DeleteDialog<Kind extends Plan["kind"]>({
         <DeleteActions
           keep={keep}
           remove={remove(plan)}
-          ready={Boolean(plan) && !working}
+          ready={Boolean(plan)}
+          working={working && meanwhile}
           onClose={onClose}
           onDelete={go}
         />
@@ -140,6 +143,7 @@ export function ResetSandbox({
       title={() => `Reset the sandbox of ${folderName(folder)}?`}
       text="rho deletes this sandbox and makes a new one. Its sessions go, with anything installed in it. Your folder stays as it is."
       remove={() => "Reset sandbox"}
+      meanwhile="Making a new one…"
     >
       {(plan) => (
         <ul>
@@ -217,6 +221,7 @@ export function RemoveResource({ id, ...rest }: DialogProps & { id: string }) {
       title={() => `Remove ${resourceName(id)} from the library?`}
       text="Projects that already have it keep their copies. The library’s Git history has it too."
       remove={() => "Remove from library"}
+      meanwhile="Removing…"
     />
   );
 }
@@ -232,6 +237,7 @@ export function RemoveProfile({
       title={() => `Remove the ${name} profile?`}
       text="Projects that use it keep their copies. Its resources stay in the library."
       remove={() => "Remove profile"}
+      meanwhile="Removing…"
     />
   );
 }
@@ -247,6 +253,7 @@ export function RemoveModel({
       title={() => `Remove ${model.id}?`}
       text="Pi can’t use it from the next launch. The model stays on its server."
       remove={() => "Remove model"}
+      meanwhile="Removing…"
     >
       {(plan) => (
         <div className="lines">

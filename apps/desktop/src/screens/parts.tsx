@@ -170,20 +170,27 @@ export function DeleteActions({
   keep,
   remove,
   ready,
+  working,
   onClose,
   onDelete,
 }: {
   keep: string;
   remove: string;
   ready: boolean;
+  /** What the button says meanwhile, because a sandbox can take a while. */
+  working: string | false;
   onClose: () => void;
   onDelete: () => void;
 }) {
   return (
     <>
       <Button onClick={onClose}>{keep}</Button>
-      <Button kind="delete" disabled={!ready} onClick={onDelete}>
-        {remove}
+      <Button
+        kind="delete"
+        disabled={!ready || working !== false}
+        onClick={onDelete}
+      >
+        {working || remove}
       </Button>
     </>
   );

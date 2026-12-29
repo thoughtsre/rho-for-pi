@@ -98,6 +98,16 @@ describe("Ask Pi", () => {
     expect(screen.getByText(/12 more lines aren’t shown/)).toBeTruthy();
   });
 
+  test("starts afresh from the sidebar after saving", async () => {
+    const { user } = await showApp(ASK, waiting);
+    for (const box of await screen.findAllByRole("checkbox"))
+      await user.click(box);
+    await user.click(await button(/^Save \d/));
+    await heading("Saved");
+    await user.click(await button("Ask Pi"));
+    await button(/^Open Pi in/);
+  });
+
   test("a review that changed is not saved", async () => {
     const { rho, user } = await showApp(ASK, {
       ...waiting,

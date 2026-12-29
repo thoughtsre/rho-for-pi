@@ -144,7 +144,10 @@ function Present({ project }: { project: ShownProject }) {
               Apply a profile
             </Button>
             {own?.sandbox?.running && (
-              <Button onClick={() => launch(own, true)}>Resume latest</Button>
+              <ResumeLatest
+                folder={own.folder}
+                onClick={() => launch(own, true)}
+              />
             )}
             {own && (
               <Button kind="launch" icon="terminal" onClick={() => launch(own)}>
@@ -344,6 +347,32 @@ function Sessions({ project }: { project: ShownProject }) {
   );
 }
 
+/** The sessions of a folder, read without starting its sandbox. */
+function useSessions(folder: string, running: boolean) {
+  const rho = useRho();
+  return useLoaded<ListedSession[] | "stopped">(
+    `sessions ${folder} ${running}`,
+    () =>
+      rho.sessions(folder).catch((problem: RhoError) => {
+        if (problem.code === "sandbox-stopped") return "stopped";
+        throw problem;
+      }),
+  );
+}
+
+/** Not there if the running sandbox has no session yet. */
+function ResumeLatest({
+  folder,
+  onClick,
+}: {
+  folder: string;
+  onClick: () => void;
+}) {
+  const { data } = useSessions(folder, true);
+  if (data?.length === 0) return null;
+  return <Button onClick={onClick}>Resume latest</Button>;
+}
+
 function SessionList({
   folder,
   running,
@@ -353,14 +382,7 @@ function SessionList({
 }) {
   const rho = useRho();
   const task = useTask();
-  const key = `sessions ${folder} ${running}`;
-  // With no-start, rho reads a sandbox only if it is running already.
-  const { data, error } = useLoaded<ListedSession[] | "stopped">(key, () =>
-    rho.sessions(folder).catch((problem: RhoError) => {
-      if (problem.code === "sandbox-stopped") return "stopped";
-      throw problem;
-    }),
-  );
+  const { data, error } = useSessions(folder, running);
   const problem = task.error ?? error;
   if (data === "stopped") {
     return (

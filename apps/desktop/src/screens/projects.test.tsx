@@ -168,6 +168,12 @@ describe("Project", () => {
     expect(called("startSandbox")).toHaveLength(1);
   });
 
+  test("can't resume if there are no sessions", async () => {
+    await showApp(MY_APP, { sessions: [] });
+    await screen.findByText("Pi has no sessions here yet.");
+    expect(screen.queryByRole("button", { name: "Resume latest" })).toBeNull();
+  });
+
   test("shows text from a sandbox as text", async () => {
     const name = "<img src=x>\u202Etxt\u001B[31m";
     await showApp(MY_APP, {
@@ -224,6 +230,24 @@ describe("Project", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(called("approve")).toEqual([]);
+  });
+
+  test("says what it is doing while it makes a new sandbox", async () => {
+    let finish = () => {};
+    const { rho, user } = await showApp(DOCS);
+    rho.approve = () =>
+      new Promise((done) => {
+        finish = () => done({} as never);
+      });
+    await user.click(await button("More for this project"));
+    await user.click(screen.getByRole("menuitem", { name: "Reset sandbox…" }));
+    const open = await dialog(/Reset the sandbox/);
+    const reset = await open.findByRole("button", { name: "Reset sandbox" });
+    await waitFor(() => enabled(reset));
+    await user.click(reset);
+    disabled(await open.findByRole("button", { name: "Making a new one…" }));
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   test("follows a folder that moved", async () => {
