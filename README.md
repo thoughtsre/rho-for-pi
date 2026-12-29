@@ -18,7 +18,7 @@ There is a macOS app and a command line. Use either, or both together: they shar
 - [Docker Sandboxes (`sbx`)](https://docs.docker.com/sandboxes-cli/install/), signed in with `sbx login`. You don't need Docker Desktop.
 - Node.js 26.15 or later, for the command line. The app has its own.
 - Git
-- An OpenAI-compatible model server, on this Mac or another machine, or an OpenAI API key
+- An OpenAI-compatible model server, or an OpenAI API key
 
 ## Install
 
@@ -179,4 +179,6 @@ Start with [AGENTS.md](AGENTS.md), which links to the design docs and lists the 
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The app also contains other open source software. Its licenses are in `rho.app/Contents/Resources/rho`, in `THIRD-PARTY-LICENSES.txt` and the files next to it.
+
+rho is an independent project. It isn't affiliated with or endorsed by the makers of Pi, Docker or OpenAI, and their names belong to their owners.

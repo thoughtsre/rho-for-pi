@@ -128,6 +128,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 | `npm --prefix apps/desktop run dev` | Show the app in a browser, with a fake rho. `?demo=<name>` shows one screen from `src/demo.ts`. |
 | `npm --prefix apps/desktop run tauri dev` | Run the app with the CLI from this repo |
 | `scripts/build-app.sh [--debug] [--dmg]` | Build the app with its own Node and rho |
+| `node scripts/third-party-licenses.ts` | Print the licenses of what the app contains. `build-app.sh` runs it. |
 | `scripts/update-openai-models.sh` | Update the list of OpenAI models from the Pi image. Run it after changing `PI_IMAGE`. |
 | `scripts/release.sh` | Release a new version on GitHub. Only the user runs this. |
 
