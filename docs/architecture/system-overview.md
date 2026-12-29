@@ -31,7 +31,7 @@ rho is one npm package with two source folders:
 
 ```txt
 React ──► Rust ──► the app's own Node and rho ──► core
-            └────► iTerm or Terminal ──► rho launch, resume or wizard
+            └────► iTerm or Terminal ──► rho launch, resume, wizard or key
 ```
 
 - `src/rho` has one function for each rho command that the app uses, and a fake for tests.

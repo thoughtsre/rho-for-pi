@@ -4,7 +4,7 @@
 **Status history**:
 - 2026-12-29 — Proposed
 
-**Implementation**: the CLI. The app has no screens for it yet.
+**Implementation**: the CLI and the app.
 
 ## Context
 

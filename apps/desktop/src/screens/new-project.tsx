@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useState } from "react";
 import {
   Boundary,
   Button,
@@ -8,19 +8,28 @@ import {
   TextField,
 } from "../design/index.ts";
 import { useApproval } from "../rho/approval.tsx";
-import { operations } from "../rho/client.ts";
+import { type ListedProfile, operations } from "../rho/client.ts";
 import {
   useAbout,
-  useLoaded,
+  useModels,
+  useProfiles,
   useProjects,
   useRho,
   useShortPath,
 } from "../rho/context.tsx";
-import { folderName, resourceName } from "../rho/text.ts";
+import {
+  firstModel,
+  folderName,
+  hasModels,
+  modelLabel,
+  resourceName,
+  startModel,
+} from "../rho/text.ts";
 import { resourceCount } from "./apply-profile.tsx";
 import {
   Changed,
   mustAnswer,
+  Names,
   OverwriteQuestion,
   Problem,
   useOverwrites,
@@ -41,7 +50,8 @@ export function NewProject({
   const { home } = useAbout();
   const [text, setText] = useState(given ? short(given) : "");
   const [picked, setPicked] = useState<string | null | undefined>(before);
-  const { data: profiles } = useLoaded("profiles", rho.profiles);
+  const { data: profiles } = useProfiles();
+  const { data: providers } = useModels();
   const { data: projects } = useProjects();
   const overwrites = useOverwrites();
   const folder = useSettled(text.trim().replace(/^~(?=$|\/)/, home));
@@ -92,7 +102,7 @@ export function NewProject({
                 <ProfileChoice
                   key={item.name}
                   name={item.name}
-                  note={resourceCount(item)}
+                  note={<ProfileNote profile={item} />}
                   checked={profile === item.name}
                   onPick={() => {
                     setPicked(item.name);
@@ -102,7 +112,11 @@ export function NewProject({
               ))}
               <ProfileChoice
                 name="No profile"
-                note="Add resources yourself later"
+                note={
+                  startModel(providers) || !hasModels(providers)
+                    ? "Any model that needs no API key"
+                    : "No model, because all of yours need an API key"
+                }
                 checked={profiles !== undefined && profile === undefined}
                 onPick={() => {
                   setPicked(null);
@@ -161,6 +175,23 @@ export function NewProject({
   );
 }
 
+/** Such as `7 resources, starts with gpt-6.3-astra`. */
+function ProfileNote({ profile }: { profile: ListedProfile }) {
+  const { data: providers } = useModels();
+  const start = profile.models && firstModel(profile.models, providers);
+  return (
+    <>
+      {resourceCount(profile)}
+      {start && (
+        <>
+          , starts with{" "}
+          <span className="mono">{modelLabel(start, providers)}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 function ProfileChoice({
   name,
   note,
@@ -168,7 +199,7 @@ function ProfileChoice({
   onPick,
 }: {
   name: string;
-  note: string;
+  note: ReactNode;
   checked: boolean;
   onPick: () => void;
 }) {
@@ -219,15 +250,9 @@ function Create({
       {names.length > 0 && (
         <Notice icon="folder">
           <p>
-            {names.map((name, index) => (
-              <span key={name}>
-                {index > 0 && (index === names.length - 1 ? " and " : ", ")}
-                <strong className="inline">{name}</strong>
-              </span>
-            ))}{" "}
-            {names.length === 1 ? "is" : "are"} saved in this folder’s own{" "}
-            <span className="mono">.pi</span>. If a file is already there, rho
-            asks before replacing it.
+            <Names names={names} /> {names.length === 1 ? "is" : "are"} saved in
+            this folder’s own <span className="mono">.pi</span>. If a file is
+            already there, rho asks before replacing it.
           </p>
         </Notice>
       )}

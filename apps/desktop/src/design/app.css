@@ -662,3 +662,41 @@ body {
 .is-panel .rho-notice > .rho-btn {
   margin: 0;
 }
+
+/* Models and API keys */
+.message > .rho-icon {
+  width: 88px;
+  height: 88px;
+  stroke-width: 1;
+}
+.step-number.is-icon {
+  background: var(--chip);
+  box-shadow: none;
+}
+.is-top {
+  align-items: flex-start;
+}
+.find-model {
+  max-width: 320px;
+}
+.rho-row.is-model {
+  padding: 8px 0;
+}
+.model-list {
+  height: 226px;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--s5));
+  padding: 0 var(--s5);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.model-group {
+  padding: 10px 0 4px;
+}
+.model-group .rho-pick {
+  min-height: 32px;
+}
+.link.is-inline {
+  font-weight: inherit;
+  text-decoration: underline;
+}

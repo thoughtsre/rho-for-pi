@@ -4,7 +4,7 @@ rho runs the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-
 
 - **One folder:** the sandbox can see the folder you work in, and no other folder on your Mac.
 - **Resources for each project:** keep your skills, extensions, prompts and packages in one library. Group them into profiles, and apply a profile to a project.
-- **Your own model:** Pi uses an OpenAI-compatible server that you run. rho never asks for an API key.
+- **Your own model:** Pi uses an OpenAI-compatible server that you run, or OpenAI's API. If a server needs an API key, `sbx` keeps it, and rho never sees it.
 
 rho only starts the session. After that, you work in Pi's normal terminal interface.
 

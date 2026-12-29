@@ -1,6 +1,12 @@
 import type { Rho } from "./rho/client.ts";
 import { RhoError } from "./rho/client.ts";
-import { createFakeRho, demoData, type FakeData } from "./rho/fake.ts";
+import {
+  createFakeRho,
+  demoData,
+  type FakeData,
+  officeServer,
+  openAiServer,
+} from "./rho/fake.ts";
 import type { Route } from "./screens/route.tsx";
 
 /** One screen as in the designs, for looking at it in a browser. */
@@ -50,16 +56,63 @@ export const DEMOS: Record<string, Demo> = {
       ),
     }),
   },
+  LaunchNoModel: {
+    route: DOCS,
+    data: () => ({
+      models: [openAiServer(true)],
+      profiles: demoData().profiles.map(({ models: _, ...rest }) => rest),
+      launch: [{ type: "started", step: "folder" }],
+      launchError: new RhoError(
+        "Every model in models.json needs an API key, so a project can use one only if its profile lists it.",
+        "no-allowed-model",
+      ),
+    }),
+  },
   Library: { route: { screen: "library" } },
   AddResource: { route: { screen: "add-resource" } },
   Profiles: { route: { screen: "profiles" } },
   Profile: { route: { screen: "profile", name: "coding" } },
+  ProfileModels: {
+    route: { screen: "profile", name: "coding", choose: true },
+  },
   Models: { route: { screen: "models" } },
+  ModelsKeyMissing: {
+    route: { screen: "models" },
+    data: ({ models }) => ({
+      models: [
+        officeServer(false),
+        ...models.slice(-1).map((server) => ({
+          ...server,
+          models: server.models.map((model) => ({ ...model, start: true })),
+        })),
+      ],
+      otherKeys: ["anthropic", "github"],
+    }),
+  },
   AddServer: { route: { screen: "add-server", url: "http://gpu-box:8080/v1" } },
   AddServerOffline: {
     route: { screen: "add-server", url: "http://gpu-box:8080/v1" },
     data: () => ({ probed: null }),
   },
+  AddServerKey: {
+    route: { screen: "add-server", url: "https://office.example.com/v1" },
+    data: () => ({ probeError: new RhoError("It refused.", "needs-key") }),
+  },
+  AddOpenAI: {
+    route: { screen: "add-server", openai: true },
+    data: ({ models }) => ({
+      models: models.filter(({ provider }) => provider !== "openai-api"),
+    }),
+  },
+  KeyPrompt: {
+    route: { screen: "enter-key", provider: "openai-api" },
+    data: ({ models }) => ({
+      models: models.map((server) =>
+        server.provider === "openai-api" ? openAiServer(false) : server,
+      ),
+    }),
+  },
+  KeyStored: { route: { screen: "key-users", provider: "openai-api" } },
   Sandboxes: { route: { screen: "sandboxes" } },
   CheckSetup: { route: { screen: "check" } },
   AskPi: { route: { screen: "ask" } },

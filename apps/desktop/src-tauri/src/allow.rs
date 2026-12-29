@@ -37,6 +37,7 @@ const PROFILE_LISTS: &[&str] = &[
     "--user-level",
     "--set",
     "--unset",
+    "--models",
 ];
 const ANY: usize = usize::MAX;
 
@@ -131,7 +132,7 @@ const COMMANDS: &[Rule] = &[
     Rule {
         words: &["profile", "edit"],
         names: (1, 1),
-        flags: JSON,
+        flags: &["--json", "--default-models"],
         lists: PROFILE_LISTS,
         needs: JSON,
         ..RULE
@@ -164,7 +165,27 @@ const COMMANDS: &[Rule] = &[
         needs: &["--start"],
         ..RULE
     },
+    // Without an ID, rho adds only models that it knows, which are OpenAI's.
+    Rule {
+        words: &["model", "add"],
+        values: &["--url"],
+        needs: &["--url"],
+        ..RULE
+    },
     approved(&["model", "remove"], (1, 1)),
+    Rule {
+        words: &["model", "remove"],
+        flags: &["--preview"],
+        values: &["--provider", "--approve"],
+        needs: APPROVAL,
+        ..RULE
+    },
+    Rule {
+        words: &["key", "list"],
+        flags: JSON,
+        needs: JSON,
+        ..RULE
+    },
     Rule {
         words: &["wizard", "status"],
         flags: JSON,
@@ -205,7 +226,7 @@ const COMMANDS: &[Rule] = &[
     },
 ];
 
-/// Commands that run Pi, so they need a terminal.
+/// Commands that need a terminal, because they run Pi or `sbx` asks something.
 const IN_TERMINAL: &[Rule] = &[
     Rule {
         words: &["launch"],
@@ -223,6 +244,16 @@ const IN_TERMINAL: &[Rule] = &[
         words: &["wizard"],
         flags: &["--review-later"],
         needs: &["--review-later"],
+        ..RULE
+    },
+    Rule {
+        words: &["key", "set"],
+        names: (1, 1),
+        ..RULE
+    },
+    Rule {
+        words: &["key", "remove"],
+        names: (1, 1),
         ..RULE
     },
 ];
@@ -333,6 +364,11 @@ mod tests {
             "profile edit coding --add a b --repo-level a --set x=1 --unset y --json",
             "model add --json-input",
             "model add qwen --provider local --start",
+            "model add --url https://api.openai.com/v1",
+            "model remove --provider openai-api --preview",
+            "profile edit coding --models local/a paid/b --json",
+            "profile edit coding --default-models --json",
+            "key list --json",
             "wizard discard --yes",
             "doctor app-1a2b3c --json --no-start",
         ] {
@@ -372,6 +408,12 @@ mod tests {
             "init --profile=coding --preview",
             "resource add /a/b --yes",
             "model add qwen --url https://example.com",
+            "model add --url https://example.com --key",
+            "model remove --provider local",
+            "model remove --provider local --yes",
+            "profile create coding --default-models --json",
+            "key set openai-api",
+            "key remove openai-api",
             "profile edit coding --add",
             "project show a b --json",
             "project list",
@@ -381,12 +423,14 @@ mod tests {
     }
 
     #[test]
-    fn runs_only_pi_in_a_terminal() {
+    fn runs_only_pi_and_key_prompts_in_a_terminal() {
         for line in [
             "launch app-1a2b3c --prepared",
             "launch --prepared -- --continue",
             "resume a41f09",
             "wizard --review-later",
+            "key set openai-api",
+            "key remove openai-api",
         ] {
             assert_eq!(check_in_terminal(&args(line)), Ok(()), "{line}");
         }
@@ -399,6 +443,11 @@ mod tests {
             "wizard",
             "wizard discard --yes",
             "project list --json",
+            "key set",
+            "key set openai-api office",
+            "key remove",
+            "key remove openai-api --force",
+            "key list --json",
         ] {
             assert!(check_in_terminal(&args(line)).is_err(), "{line}");
         }

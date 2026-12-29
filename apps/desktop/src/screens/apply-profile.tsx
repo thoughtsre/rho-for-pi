@@ -7,7 +7,7 @@ import {
   type Preview,
   type ShownProject,
 } from "../rho/client.ts";
-import { useLoaded, useRho } from "../rho/context.tsx";
+import { useProfiles } from "../rho/context.tsx";
 import { count, folderName, resourceName } from "../rho/text.ts";
 import {
   Changed,
@@ -28,9 +28,8 @@ export function ApplyProfile({
   project: ShownProject;
   onClose: () => void;
 }) {
-  const rho = useRho();
   const open = useOpen();
-  const { data: profiles, error } = useLoaded("profiles", rho.profiles);
+  const { data: profiles, error } = useProfiles();
   const title = `Apply a profile to ${folderName(project.folder)}`;
   if (profiles && profiles.length > 0) {
     return (
@@ -179,6 +178,7 @@ function PlanFacts({ plan }: { plan: Preview<"applyProfile"> }) {
 
 /** A plan names things such as `skills/commit` and `settings/theme`. */
 function itemName(item: string): string {
+  if (item === "models") return "the list of models";
   const [kind, name = ""] = item.split("/", 2);
   if (kind === "settings") return `${name} setting`;
   if (kind === "packages") return item.slice("packages/".length);

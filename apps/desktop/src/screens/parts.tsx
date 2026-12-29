@@ -45,6 +45,16 @@ export function SameCommand({ command }: { command: string }) {
   );
 }
 
+/** Names in bold, such as `anthropic and github`. */
+export function Names({ names }: { names: string[] }) {
+  return names.map((name, index) => (
+    <span key={name}>
+      {index > 0 && (index === names.length - 1 ? " and " : ", ")}
+      <strong className="inline">{name}</strong>
+    </span>
+  ));
+}
+
 /** What the user wants to do with files in `.pi/` that rho would replace. */
 export function useOverwrites() {
   // Once they are kept, the plan doesn't name them any more.
@@ -128,7 +138,10 @@ export function OverwriteQuestion({
 }
 
 /** What to do when a terminal takes long to open. The first time, macOS asks. */
-export function useTerminalQuestion(opening: boolean): string | undefined {
+export function useTerminalQuestion(
+  opening: boolean,
+  then = "Pi opens there",
+): string | undefined {
   const { terminal } = useAbout();
   const [isLate, setLate] = useState(false);
   useEffect(() => {
@@ -140,7 +153,7 @@ export function useTerminalQuestion(opening: boolean): string | undefined {
     };
   }, [opening]);
   if (!isLate) return undefined;
-  return `Is macOS asking whether rho can control ${terminal}? Allow it, and Pi opens there.`;
+  return `Is macOS asking whether rho can control ${terminal}? Allow it, and ${then}.`;
 }
 
 /** Facts in two columns. Leaves out the empty ones. */

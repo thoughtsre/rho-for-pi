@@ -1,22 +1,28 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { OPENAI_URL } from "../../../../src/core/model-keys.ts";
 import {
   Button,
+  Checkbox,
   Notice,
+  Segmented,
   Select,
   Sheet,
   Table,
   TableCheck,
   TextField,
 } from "../design/index.ts";
-import type { NewModels, ProbedServer, RhoError } from "../rho/client.ts";
+import type { NewModels, ProbedServer, Rho, RhoError } from "../rho/client.ts";
 import {
   toRhoError,
+  useAbout,
   useModels,
   useProjects,
   useRho,
   useTask,
 } from "../rho/context.tsx";
-import { count, list, startModel } from "../rho/text.ts";
+import { count, hasModels, list, startModel } from "../rho/text.ts";
+import { AddOpenAi } from "./add-openai.tsx";
+import { useEnterKey } from "./enter-key.tsx";
 import { shownUrl } from "./models.tsx";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
@@ -55,28 +61,98 @@ type State =
   | { is: "asking" }
   | { is: "found"; server: ProbedServer }
   | { is: "offline" }
+  /** It wants an API key, or something in between refuses. */
+  | { is: "locked" }
   | { is: "refused"; error: RhoError };
 
+/** The same address, however the user wrote it. */
+const sameAddress = (a: string, b: string) => {
+  const normal = (url: string) =>
+    URL.canParse(url)
+      ? shownUrl(new URL(url).href).replace(/\/+$/, "")
+      : undefined;
+  return normal(a) !== undefined && normal(a) === normal(b);
+};
+const isOpenAiAddress = (address: string) =>
+  URL.canParse(address) && new URL(address).host === new URL(OPENAI_URL).host;
+
 export function AddServer({
-  url: given = "",
-  model,
+  openai,
+  ...given
 }: {
   url?: string | undefined;
   model?: string | undefined;
+  openai?: true | undefined;
 }) {
-  const rho = useRho();
   const open = useOpen();
-  const task = useTask();
   const { data: providers } = useModels();
   const { data: projects } = useProjects();
+  const [which, setWhich] = useState<"own" | "openai">(
+    openai ? "openai" : "own",
+  );
+  const known = hasModels(providers) || Boolean(projects?.length);
+  const back = () => open({ screen: known ? "models" : "welcome" });
+  return (
+    <Sheet
+      title="Add a model server"
+      gap={28}
+      parent={
+        hasModels(providers) ? { label: "Models", open: back } : undefined
+      }
+    >
+      <div>
+        <Segmented
+          label="Which server"
+          options={[
+            { value: "own", label: "Your own server" },
+            { value: "openai", label: "OpenAI’s API" },
+          ]}
+          value={which}
+          onChange={setWhich}
+        />
+      </div>
+      {which === "own" ? (
+        <OwnServer
+          {...given}
+          onBack={back}
+          onOpenAi={() => setWhich("openai")}
+        />
+      ) : (
+        <AddOpenAi onCancel={back} />
+      )}
+    </Sheet>
+  );
+}
+
+function OwnServer({
+  url: given = "",
+  model,
+  onBack: back,
+  onOpenAi,
+}: {
+  url?: string | undefined;
+  model?: string | undefined;
+  /** Go back to the models, or to the first steps. */
+  onBack: () => void;
+  /** The address is OpenAI's. */
+  onOpenAi: () => void;
+}) {
+  const rho = useRho();
+  const task = useTask();
+  const enterKey = useEnterKey();
+  const { terminal } = useAbout();
+  const { data: providers } = useModels();
   const [url, setUrl] = useState(given);
   const [state, setState] = useState<State>();
   const [name, setName] = useState("");
   const [rows, setRows] = useState<ModelRow[]>([]);
   const [start, setStart] = useState<string>();
+  // The usual reason why a server refuses.
+  const [key, setKey] = useState(true);
   const asked = useRef("");
 
   const connect = async (address: string) => {
+    if (isOpenAiAddress(address)) return onOpenAi();
     asked.current = address;
     setState({ is: "asking" });
     task.clear();
@@ -101,10 +177,15 @@ export function AddServer({
     } catch (caught) {
       if (asked.current !== address) return;
       const error = toRhoError(caught);
-      if (error.code !== "unreachable")
+      let found = address;
+      if (error.code === "needs-key") {
+        found = await lockedAddress(rho, address);
+        if (asked.current !== address) return;
+        setUrl(found);
+      } else if (error.code !== "unreachable")
         return setState({ is: "refused", error });
-      setState({ is: "offline" });
-      setName((before) => before || hostName(address));
+      setState({ is: error.code === "needs-key" ? "locked" : "offline" });
+      setName((before) => before || hostName(found));
       setRows([emptyRow()]);
     }
   };
@@ -116,10 +197,6 @@ export function AddServer({
   }, []);
 
   const first = startModel(providers);
-  const back = () =>
-    open(
-      first || projects?.length ? { screen: "models" } : { screen: "welcome" },
-    );
   const change = (key: string, update: Partial<ModelRow>) => {
     task.clear();
     setRows((before) =>
@@ -130,6 +207,19 @@ export function AddServer({
     event.preventDefault();
     if (url.trim()) connect(url.trim());
   };
+
+  const found = state?.is === "found" ? state.server : undefined;
+  const offline = state?.is === "offline";
+  const locked = state?.is === "locked";
+  // The user has to type what the server doesn't say.
+  const manual = offline || locked;
+  const existing = providers?.find((item) =>
+    found
+      ? item.provider === found.provider
+      : manual && sameAddress(item.baseUrl, url),
+  );
+  const saveName = existing?.provider ?? name.trim();
+  const needsKey = existing?.needsKey ?? (locked && key);
 
   const on = rows.filter(
     (row) => row.on && (state?.is === "found" || row.id.trim()),
@@ -142,13 +232,14 @@ export function AddServer({
   const ready =
     on.length > 0 &&
     unsized.length + noOutput.length === 0 &&
-    name.trim() !== "" &&
+    saveName !== "" &&
     !task.running;
   const save = async () => {
-    const chosen = on.find(({ id }) => id === startId);
+    const chosen = needsKey ? undefined : on.find(({ id }) => id === startId);
     const models: NewModels = {
-      provider: name.trim(),
-      baseUrl: state?.is === "found" ? state.server.baseUrl : url.trim(),
+      provider: saveName,
+      baseUrl: found?.baseUrl ?? url.trim(),
+      ...(locked && { needsKey: true }),
       models: on.map(({ id, context, output, images, thinking }) => ({
         id: id.trim(),
         contextWindow: read(context),
@@ -156,25 +247,17 @@ export function AddServer({
         images,
         thinking,
       })),
-      ...(chosen && { start: { provider: name.trim(), id: chosen.id.trim() } }),
+      ...(chosen && { start: { provider: saveName, id: chosen.id.trim() } }),
     };
-    if (await task.run(() => rho.addModels(models))) {
-      open(
-        projects?.length || first
-          ? { screen: "models" }
-          : { screen: "welcome" },
-      );
-    }
+    const saved = await task.run(async () => {
+      await rho.addModels(models);
+      if (locked) await enterKey(({ provider }) => provider === saveName);
+    });
+    if (saved && !locked) back();
   };
 
-  const found = state?.is === "found" ? state.server : undefined;
-  const offline = state?.is === "offline";
   return (
-    <Sheet
-      title="Add a model server"
-      gap={28}
-      parent={first && { label: "Models", open: back }}
-    >
+    <>
       <form className="columns server-form" onSubmit={submit}>
         <TextField
           className="server-address"
@@ -185,12 +268,12 @@ export function AddServer({
           onChange={(event) => {
             asked.current = "";
             setUrl(event.target.value);
-            if (state?.is !== "offline") setState(undefined);
+            if (!manual) setState(undefined);
           }}
           hint={
             found
               ? `This server offers ${count(found.models.length, "model")}.`
-              : "An OpenAI-compatible server that you run. rho never asks for an API key."
+              : "Any OpenAI-compatible server, on this Mac or another one."
           }
           action={
             <Button
@@ -201,21 +284,21 @@ export function AddServer({
                 ? "Connecting…"
                 : found
                   ? "Connected"
-                  : offline
+                  : manual
                     ? "Try again"
                     : "Connect"}
             </Button>
           }
         />
-        {(found || offline) && (
+        {(found || manual) && (
           <TextField
             className="server-name"
             label="Name"
-            value={name}
-            disabled={Boolean(found?.provider)}
+            value={existing?.provider ?? name}
+            disabled={Boolean(existing)}
             onChange={(event) => setName(event.target.value)}
             hint={
-              found?.provider
+              existing
                 ? "You have this server already."
                 : "Taken from the address. Change it if you like."
             }
@@ -231,25 +314,48 @@ export function AddServer({
           You can also add its models now and check later.
         </Notice>
       )}
-      {(found || offline) && (
+      {locked && (
+        <>
+          <Notice tone="warn" title="This server refused to answer">
+            Servers do that when they need an API key. A VPN or a proxy can do
+            it too.
+          </Notice>
+          {!existing?.needsKey && (
+            <Checkbox
+              className="is-top"
+              checked={key}
+              onChange={(event) => setKey(event.target.checked)}
+              note={`You enter it in ${terminal} in the next step. sbx keeps it, and rho never sees it.`}
+            >
+              <span className="step-title">This server needs an API key</span>
+            </Checkbox>
+          )}
+          {!needsKey && (
+            <p className="mid">Check your VPN or network, then try again.</p>
+          )}
+        </>
+      )}
+      {(found || offline || (locked && needsKey)) && (
         <>
           <section className="section">
             <div>
               <h2 className="t-head">Models to add</h2>
               <p className="mid">
-                {offline
-                  ? "rho can’t look these up, so copy them from your server."
-                  : rows.length > 0
-                    ? "rho filled in what the server says. Check the rest."
-                    : "You have every model that this server offers."}
+                {locked
+                  ? "rho can’t look these up without the key, so copy them from the server’s documentation."
+                  : offline
+                    ? "rho can’t look these up, so copy them from your server."
+                    : rows.length > 0
+                      ? "rho filled in what the server says. Check the rest."
+                      : "You have every model that this server offers."}
               </p>
             </div>
             {rows.length > 0 && (
-              <ModelTable rows={rows} offline={offline} onChange={change} />
+              <ModelTable rows={rows} manual={manual} onChange={change} />
             )}
             {unsized.length > 0 && (
               <p className="t-cap danger-text">
-                {offline
+                {manual
                   ? "Type in how much context each model has, such as 131,072."
                   : `The server doesn’t say how much context ${list(unsized.map(({ id }) => id))} ${unsized.length === 1 ? "has" : "have"}. Type it in, such as 131,072.`}
               </p>
@@ -259,7 +365,7 @@ export function AddServer({
                 Type in a number for each max output.
               </p>
             )}
-            {offline && (
+            {manual && (
               <div>
                 <Button
                   size="sm"
@@ -271,7 +377,7 @@ export function AddServer({
               </div>
             )}
           </section>
-          {on.length > 0 && (
+          {on.length > 0 && !needsKey && (
             <Select
               className="start-with"
               label="Pi starts with"
@@ -286,7 +392,15 @@ export function AddServer({
           <Problem error={task.error} />
           <div className="line">
             <Button kind="main" disabled={!ready} onClick={save}>
-              {offline ? "Add without checking" : "Save models"}
+              {locked
+                ? task.running
+                  ? "Adding…"
+                  : existing?.keyStored
+                    ? "Add models"
+                    : "Add and enter key…"
+                : offline
+                  ? "Add without checking"
+                  : "Save models"}
             </Button>
             <Button kind="quiet" onClick={back}>
               Cancel
@@ -299,17 +413,32 @@ export function AddServer({
           </div>
         </>
       )}
-    </Sheet>
+    </>
+  );
+}
+
+/**
+ * Where a server that refuses has its models. Without a key, some refuse every
+ * address, and then `/v1` is the usual one.
+ */
+async function lockedAddress(rho: Rho, address: string): Promise<string> {
+  const base = address.replace(/\/+$/, "");
+  if (base.endsWith("/v1")) return base;
+  const longer = `${base}/v1`;
+  return rho.probeServer(longer).then(
+    () => base,
+    (error) => (toRhoError(error).code === "needs-key" ? longer : base),
   );
 }
 
 function ModelTable({
   rows,
-  offline,
+  manual,
   onChange,
 }: {
   rows: ModelRow[];
-  offline: boolean;
+  /** The user types the IDs, because the server doesn't say them. */
+  manual: boolean;
   onChange: (key: string, update: Partial<ModelRow>) => void;
 }) {
   return (
@@ -318,7 +447,7 @@ function ModelTable({
       snug
       minWidth={660}
       columns={[
-        { key: "model", title: offline ? "Model ID" : "Model", width: "32%" },
+        { key: "model", title: manual ? "Model ID" : "Model", width: "32%" },
         { key: "context", title: "Context, in tokens", width: "20%" },
         { key: "output", title: "Max output", width: "20%" },
         { key: "images", title: "Images", width: "14%" },
@@ -329,7 +458,7 @@ function ModelTable({
         const set = (update: Partial<ModelRow>) => onChange(row.key, update);
         return {
           id: row.key,
-          model: offline ? (
+          model: manual ? (
             <input
               className="rho-input is-mono is-low"
               aria-label="Model ID"
@@ -354,7 +483,7 @@ function ModelTable({
               inputMode="numeric"
               aria-label={`Context of ${name}`}
               aria-invalid={
-                row.on && !offline && read(row.context) === 0 ? true : undefined
+                row.on && !manual && read(row.context) === 0 ? true : undefined
               }
               placeholder="131,072"
               disabled={!row.on}

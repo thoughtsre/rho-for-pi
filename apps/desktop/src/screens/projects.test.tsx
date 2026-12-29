@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { RhoError } from "../rho/client.ts";
-import { demoData } from "../rho/fake.ts";
+import { demoData, openAiServer } from "../rho/fake.ts";
 import {
   button,
   dialog,
@@ -384,6 +384,28 @@ describe("Launching", () => {
     expect(called("openPi")).toEqual([]);
     await user.click(await button("Reset sandbox"));
     await dialog("Reset the sandbox of docs-site?");
+  });
+
+  test("says how a project gets a model that needs a key", async () => {
+    const { profiles } = demoData();
+    const { user, called } = await showApp(DOCS, {
+      models: [openAiServer(true)],
+      profiles: profiles.map(({ models: _, ...profile }) => profile),
+      launch: [{ type: "started", step: "folder" }],
+      launchError: new RhoError("No model.", "no-allowed-model"),
+    });
+    await user.click(await button("Launch in Terminal"));
+    await screen.findByText("This project has no model to use");
+    expect(called("openPi")).toEqual([]);
+    await user.click(await button("Choose models…"));
+    const shown = await dialog("Models for coding");
+    await user.click(shown.getByRole("checkbox", { name: "gpt-6.3-astra" }));
+    await user.click(shown.getByRole("button", { name: "Use this model" }));
+    await user.click(await button("Save profile"));
+    // Back at the same launch, for the second step.
+    await screen.findByText("Apply coding to docs-site again");
+    await user.click(await button("Apply a profile"));
+    await dialog("Apply a profile to docs-site");
   });
 
   test("shows any other problem in rho's words", async () => {

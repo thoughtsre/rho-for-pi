@@ -14,7 +14,8 @@ export type Route =
   | { screen: "home" }
   | { screen: "welcome" }
   | ({ screen: "new-project" } & NewProjectForm)
-  | { screen: "project"; id: string }
+  /** `apply` opens the dialog that applies a profile. */
+  | { screen: "project"; id: string; apply?: true }
   | { screen: "launch"; id: string; folder: string }
   | { screen: "ask" }
   | { screen: "library" }
@@ -24,11 +25,34 @@ export type Route =
    */
   | { screen: "add-resource"; path?: string; forProject?: NewProjectForm }
   | { screen: "profiles" }
-  /** Without a name, a new profile. */
-  | { screen: "profile"; name?: string; forProject?: NewProjectForm }
+  /**
+   * Without a name, a new profile. `choose` opens the dialog that chooses its
+   * models. The app goes to `back` afterwards.
+   */
+  | {
+      screen: "profile";
+      name?: string;
+      forProject?: NewProjectForm;
+      choose?: true;
+      back?: Route;
+    }
   | { screen: "models" }
-  /** `model` is the only one to tick, if there is one. */
-  | { screen: "add-server"; url?: string; model?: string }
+  /**
+   * `model` is the only one to tick, if there is one. `openai` starts with
+   * OpenAI's API instead of the user's own server.
+   */
+  | { screen: "add-server"; url?: string; model?: string; openai?: true }
+  /** Waits for `sbx` in the terminal. Open it with `useEnterKey`. */
+  | {
+      screen: "enter-key";
+      provider: string;
+      /** The server has a key already. */
+      replaces?: true;
+      /** Settles when the terminal is open, or didn't open. */
+      terminal?: Promise<void>;
+    }
+  /** Which profiles can use a server that needs an API key. */
+  | { screen: "key-users"; provider: string }
   | { screen: "sandboxes" }
   | { screen: "check" };
 

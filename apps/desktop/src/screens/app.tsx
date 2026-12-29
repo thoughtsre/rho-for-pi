@@ -8,6 +8,7 @@ import {
   Window,
 } from "../design/index.ts";
 import { onPanel } from "../events.ts";
+import type { ListedProvider } from "../rho/client.ts";
 import {
   useModels,
   useProjects,
@@ -19,6 +20,7 @@ import type { TrayState } from "../rho/host.ts";
 import { useLaunches } from "../rho/launches.tsx";
 import {
   folderName,
+  hasModels,
   projectStatus,
   serverAnswers,
   startModel,
@@ -27,6 +29,8 @@ import { AddResource } from "./add-resource.tsx";
 import { AddServer } from "./add-server.tsx";
 import { AskPi } from "./ask-pi.tsx";
 import { CheckSetup } from "./check-setup.tsx";
+import { EnterKey } from "./enter-key.tsx";
+import { KeyUsers } from "./key-users.tsx";
 import { LaunchScreen } from "./launch.tsx";
 import { Library } from "./library.tsx";
 import { Models } from "./models.tsx";
@@ -54,6 +58,8 @@ const BELONGS: Partial<Record<ScreenName, string>> = {
   "add-resource": "library",
   profile: "profiles",
   "add-server": "models",
+  "enter-key": "models",
+  "key-users": "models",
 };
 
 /** The main window. */
@@ -66,7 +72,7 @@ export function App({ start = { screen: "home" } }: { start?: Route }) {
   );
   const { data: projects, error } = useProjects();
   const { data: providers, error: modelsError } = useModels();
-  const model = startModel(providers);
+  const connected = hasModels(providers);
   useTray();
   usePanelEvents(setRoute);
 
@@ -83,16 +89,16 @@ export function App({ start = { screen: "home" } }: { start?: Route }) {
   const first = projects[0];
   const home: Route = first
     ? { screen: "project", id: first.id }
-    : { screen: model ? "home" : "welcome" };
+    : { screen: connected ? "home" : "welcome" };
   const route = asked.screen === "home" ? home : asked;
   const alone =
-    route.screen === "welcome" || (route.screen === "add-server" && !model);
+    route.screen === "welcome" || (route.screen === "add-server" && !connected);
   return (
     <RouteProvider value={setRoute}>
       <Window
         sidebar={
           !alone && (
-            <Navigation route={route} onOpen={setRoute} model={model?.id} />
+            <Navigation route={route} onOpen={setRoute} providers={providers} />
           )
         }
       >
@@ -106,12 +112,13 @@ export function App({ start = { screen: "home" } }: { start?: Route }) {
 function Navigation({
   route,
   onOpen,
-  model,
+  providers,
 }: {
   route: Route;
   onOpen: (route: Route) => void;
-  model: string | undefined;
+  providers: ListedProvider[] | undefined;
 }) {
+  const model = startModel(providers);
   const { data: projects } = useProjects();
   const { data: sandboxes } = useSandboxes();
   const { all } = useLaunches();
@@ -152,10 +159,14 @@ function Navigation({
         { title: "Setup", items: SETUP },
       ]}
       footer={
-        model && (
+        hasModels(providers) && (
           <div className="lines">
-            <span className="t-cap">Pi starts with</span>
-            <span className="mono reads">{model}</span>
+            <span className="t-cap">Pi usually starts with</span>
+            {model ? (
+              <span className="mono reads">{model.id}</span>
+            ) : (
+              <span>What a profile lists</span>
+            )}
           </div>
         )
       }
@@ -179,7 +190,7 @@ function Screen({ route }: { route: Route }): ReactNode {
         />
       );
     case "project":
-      return <Project key={route.id} id={route.id} />;
+      return <Project key={route.id} id={route.id} apply={route.apply} />;
     case "launch":
       return (
         <LaunchScreen key={route.folder} id={route.id} folder={route.folder} />
@@ -204,6 +215,8 @@ function Screen({ route }: { route: Route }): ReactNode {
           key={route.name}
           name={route.name}
           forProject={route.forProject}
+          choose={route.choose}
+          back={route.back}
         />
       );
     case "models":
@@ -214,8 +227,19 @@ function Screen({ route }: { route: Route }): ReactNode {
           key={`${route.url} ${route.model}`}
           url={route.url}
           model={route.model}
+          openai={route.openai}
         />
       );
+    case "enter-key":
+      return (
+        <EnterKey
+          provider={route.provider}
+          replaces={route.replaces}
+          terminal={route.terminal}
+        />
+      );
+    case "key-users":
+      return <KeyUsers provider={route.provider} />;
     case "sandboxes":
       return <Sandboxes />;
     case "check":

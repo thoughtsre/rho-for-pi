@@ -17,7 +17,7 @@ import {
   useShortPath,
   useTask,
 } from "../rho/context.tsx";
-import { startModel } from "../rho/text.ts";
+import { hasModels, startModel } from "../rho/text.ts";
 import { Problem, SameCommand, useTerminalQuestion } from "./parts.tsx";
 import { Ended, ReviewChanges } from "./review.tsx";
 import { useOpen } from "./route.tsx";
@@ -111,14 +111,17 @@ function Ask({
             </Button>
           }
         >
-          Pi needs a model first.
+          {hasModels(models)
+            ? "Pi needs a model here that needs no API key."
+            : "Pi needs a model first."}
         </Notice>
       )}
       <div className="columns is-far">
         <section className="stack-6 ask-main">
           <ol>
             <AskStep number={1} title="Pi gets a copy of your settings">
-              It works in a sandbox of its own, and can only open that copy.
+              It works in a sandbox of its own, with a model that needs no API
+              key.
             </AskStep>
             <AskStep number={2} title="Tell Pi what you want">
               Ask questions too. It can read everything in your library.
@@ -152,6 +155,7 @@ function Ask({
             items={[
               "See your projects or other files",
               "Apply a profile to a project",
+              "Add a server that needs an API key",
               "Save anything without you",
             ]}
           />

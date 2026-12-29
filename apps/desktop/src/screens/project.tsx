@@ -16,6 +16,7 @@ import type { ListedSession, RhoError, ShownProject } from "../rho/client.ts";
 import {
   useAbout,
   useLoaded,
+  useModels,
   useRho,
   useShortPath,
   useTask,
@@ -25,8 +26,10 @@ import {
   byType,
   count,
   folderName,
+  modelLabel,
   packageParts,
   sandboxStatus,
+  serverOf,
   thinkingLabel,
   when,
 } from "../rho/text.ts";
@@ -50,7 +53,14 @@ type Open =
   | { remove: Workspace }
   | undefined;
 
-export function Project({ id }: { id: string }) {
+export function Project({
+  id,
+  apply,
+}: {
+  id: string;
+  /** Open the dialog that applies a profile. */
+  apply?: true | undefined;
+}) {
   const rho = useRho();
   const { data: project, error } = useLoaded(
     `project ${id}`,
@@ -65,7 +75,7 @@ export function Project({ id }: { id: string }) {
     );
   }
   return project.folderExists ? (
-    <Present key={id} project={project} />
+    <Present key={id} project={project} apply={apply} />
   ) : (
     <Missing key={id} project={project} />
   );
@@ -81,11 +91,17 @@ function About({ project }: { project: ShownProject }) {
   );
 }
 
-function Present({ project }: { project: ShownProject }) {
+function Present({
+  project,
+  apply,
+}: {
+  project: ShownProject;
+  apply: true | undefined;
+}) {
   const open = useOpen();
   const launches = useLaunches();
   const { terminal } = useAbout();
-  const [dialog, setDialog] = useState<Open>();
+  const [dialog, setDialog] = useState<Open>(apply && "apply");
   const name = folderName(project.folder);
   const own = project.workspaces.find(
     ({ folder }) => folder === project.folder,
@@ -452,6 +468,20 @@ function SessionList({
   );
 }
 
+/** Such as `gpt-6.3-astra first, gpt-6.2-sol`. */
+function ProjectModels({ models }: { models: string[] | undefined }) {
+  const { data: servers } = useModels();
+  if (!models) return "Any that needs no API key";
+  return models.map((name, index) => (
+    <span key={name}>
+      {index > 0 && ", "}
+      <span className="mono">{modelLabel(name, servers)}</span>
+      {servers && !serverOf(name, servers) && " (no longer in Models)"}
+      {index === 0 && models.length > 1 && " first"}
+    </span>
+  ));
+}
+
 function Contents({ project }: { project: ShownProject }) {
   const rho = useRho();
   const { defaultThinkingLevel: thinking, ...settings } = project.settings;
@@ -479,6 +509,7 @@ function Contents({ project }: { project: ShownProject }) {
                 </div>
               )),
           ],
+          ["Models", <ProjectModels key="models" models={project.models} />],
           ["Thinking", thinking !== undefined && thinkingLabel(thinking)],
           ["Settings", Object.keys(settings).join(", ")],
         ]}

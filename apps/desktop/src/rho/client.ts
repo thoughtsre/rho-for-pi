@@ -1,8 +1,10 @@
 import type { Check } from "../../../../src/core/doctor.ts";
 import type { LaunchEvent } from "../../../../src/core/launch.ts";
+import { OPENAI_URL } from "../../../../src/core/model-keys.ts";
 import type { ModelRef, NewModels } from "../../../../src/core/models.ts";
 import type { ProbedServer } from "../../../../src/core/new-models.ts";
 import type {
+  ListedKey,
   ListedProfile,
   ListedProject,
   ListedProvider,
@@ -24,6 +26,7 @@ import type { Host, Output, RunOptions } from "./host.ts";
 export type {
   Check,
   LaunchEvent,
+  ListedKey,
   ListedProfile,
   ListedProject,
   ListedProvider,
@@ -122,8 +125,19 @@ export function createRho(host: Host) {
       read<ProbedServer>(["model", "probe", url, "--json"]),
     addModels: (models: NewModels) =>
       run(["model", "add", "--json-input"], { input: JSON.stringify(models) }),
+    /** Add every OpenAI model that isn't in the file. Blocks OpenAI first. */
+    addOpenAi: () => run(["model", "add", "--url", OPENAI_URL]),
     startWith: ({ provider, id }: ModelRef) =>
       run(["model", "add", id, "--provider", provider, "--start"]),
+
+    /** The keys that `sbx` has, or that a server needs. Never the keys themselves. */
+    keys: () => read<ListedKey[]>(["key", "list", "--json"]),
+    /** Let `sbx` ask for a server's API key in the terminal. */
+    setKey: (provider: string) =>
+      host.openTerminal(["key", "set", provider]).catch(asRhoError),
+    /** Let `sbx` delete a server's API key. It asks in the terminal. */
+    removeKey: (provider: string) =>
+      host.openTerminal(["key", "remove", provider]).catch(asRhoError),
 
     /** Failed checks are a result, and not an error. */
     async doctor({
@@ -274,6 +288,11 @@ export const operations = {
     kind: "removeModel",
     args: ["model", "remove", `${provider}/${id}`],
   }),
+  /** Remove a server with all its models. */
+  removeServer: (provider: string): Operation<"removeProvider"> => ({
+    kind: "removeProvider",
+    args: ["model", "remove", "--provider", provider],
+  }),
 };
 
 function profileArgs({
@@ -283,6 +302,8 @@ function profileArgs({
   userLevel,
   set,
   unset,
+  models,
+  defaultModels,
 }: ProfileChanges): string[] {
   const settings = Object.entries(set ?? {}).map(
     ([name, value]) => `${name}=${JSON.stringify(value)}`,
@@ -294,10 +315,14 @@ function profileArgs({
     ["--user-level", userLevel],
     ["--set", settings],
     ["--unset", unset],
+    ["--models", models],
   ];
-  return lists.flatMap(([option, values]) =>
-    values?.length ? [option, ...values] : [],
-  );
+  return [
+    ...lists.flatMap(([option, values]) =>
+      values?.length ? [option, ...values] : [],
+    ),
+    ...(defaultModels ? ["--default-models"] : []),
+  ];
 }
 
 /** Throw the error that a command printed, if it failed. */

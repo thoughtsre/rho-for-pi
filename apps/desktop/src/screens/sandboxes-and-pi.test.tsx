@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { RhoError } from "../rho/client.ts";
-import { demoData } from "../rho/fake.ts";
+import { demoData, openAiServer } from "../rho/fake.ts";
 import {
   button,
   dialog,
@@ -43,7 +43,7 @@ describe("Sandboxes", () => {
 describe("Check setup", () => {
   test("starts a sandbox only when asked", async () => {
     const { user, called } = await showApp({ screen: "check" });
-    await screen.findByText("2 of 9 checks failed.");
+    await screen.findByText("3 of 11 checks failed.");
     expect(called("doctor")).toEqual([
       ["doctor", { project: "my-app-7f3c2a", start: false }],
     ]);
@@ -56,7 +56,30 @@ describe("Check setup", () => {
   });
 });
 
+describe("A key that a server refused", () => {
+  test("can be replaced from the checks", async () => {
+    const { user, called } = await showApp({ screen: "check" });
+    expect(
+      await screen.findByText(
+        "Pi starts with gpt-6.3-astra in this project, and OpenAI refused the key.",
+      ),
+    ).toBeTruthy();
+    await user.click(await button("Replace key…"));
+    await heading("Enter the key in Terminal");
+    expect(called("setKey")).toEqual([["setKey", "openai-api"]]);
+    // sbx doesn't say when a key changed, so the user does.
+    await user.click(await button("Done"));
+    await heading("Models");
+  });
+});
+
 describe("Ask Pi", () => {
+  test("needs a model without a key", async () => {
+    await showApp(ASK, { models: [openAiServer(true)] });
+    await screen.findByText("Pi needs a model here that needs no API key.");
+    disabled(await button("Open Pi in Terminal"));
+  });
+
   test("opens Pi, and waits for it", async () => {
     const { user, called } = await showApp(ASK);
     await user.click(await button("Open Pi in Terminal"));
@@ -66,7 +89,10 @@ describe("Ask Pi", () => {
 
   test("saves once every risky change is checked", async () => {
     const { user, called } = await showApp(ASK, waiting);
-    disabled(await button("Save, 2 left to check"));
+    disabled(await button("Save, 3 left to check"));
+    await user.click(
+      screen.getByRole("checkbox", { name: "I’ve checked Profile research" }),
+    );
     await user.click(
       screen.getByRole("checkbox", {
         name: "I’ve checked Server address of gpu-box",
@@ -111,7 +137,10 @@ describe("Ask Pi", () => {
   test("a review that changed is not saved", async () => {
     const { rho, user } = await showApp(ASK, {
       ...waiting,
-      review: { ...review, changes: review.changes.slice(3) },
+      review: {
+        ...review,
+        changes: review.changes.filter(({ risk }) => !risk),
+      },
     });
     rho.saveWizard = async () => {
       throw new RhoError(

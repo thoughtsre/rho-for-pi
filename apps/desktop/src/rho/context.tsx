@@ -278,10 +278,15 @@ export function useSandboxes() {
   return useLoaded("sandboxes", rho.sandboxes, { every: 30_000 });
 }
 
-/** The models in the file. Doesn't ask the servers. */
-export function useModels() {
+/** The models in the file, and which keys are stored. Doesn't ask the servers. */
+export function useModels({ every }: Pick<LoadOptions, "every"> = {}) {
   const rho = useRho();
-  return useLoaded("models", () => rho.models(false));
+  return useLoaded("models", () => rho.models(false), { every });
+}
+
+export function useProfiles() {
+  const rho = useRho();
+  return useLoaded("profiles", rho.profiles);
 }
 
 /** What each server offers. Read once, and again only when asked. */

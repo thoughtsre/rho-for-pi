@@ -1,8 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Button, Icon, Notice, Sheet, Status, Tag } from "../design/index.ts";
+import type { ListedProvider } from "../rho/client.ts";
 import {
   useAbout,
+  useLoaded,
+  useModels,
+  useProfiles,
   useProjects,
+  useRho,
   useSandboxes,
   useShortPath,
 } from "../rho/context.tsx";
@@ -12,7 +17,7 @@ import {
   type Step,
   useLaunches,
 } from "../rho/launches.tsx";
-import { capital, count, folderName, list } from "../rho/text.ts";
+import { capital, count, firstModel, folderName, list } from "../rho/text.ts";
 import { ResetSandbox } from "./delete-dialogs.tsx";
 import { SameCommand, useTerminalQuestion } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
@@ -39,6 +44,7 @@ export function LaunchScreen({ id, folder }: { id: string; folder: string }) {
 
   if (!launch) return <Sheet />;
   const failed = phase === "failed";
+  const noModel = failed && launch.error?.code === "no-allowed-model";
   return (
     <Sheet
       title={folderName(folder)}
@@ -56,24 +62,28 @@ export function LaunchScreen({ id, folder }: { id: string; folder: string }) {
         )
       }
     >
-      <section className="section narrow">
-        {failed ? (
-          <Reason launch={launch} />
-        ) : (
-          <h2 className="t-head">Launching Pi</h2>
-        )}
-        <ol aria-live="polite">
-          {STEPS.map((step, index) => (
-            <LaunchStep
-              key={step}
-              number={index + 1}
-              step={step}
-              launch={launch}
-            />
-          ))}
-        </ol>
-        {failed && <WhatNow launch={launch} />}
-      </section>
+      {noModel ? (
+        <NoModel launch={launch} />
+      ) : (
+        <section className="section narrow">
+          {failed ? (
+            <Reason launch={launch} />
+          ) : (
+            <h2 className="t-head">Launching Pi</h2>
+          )}
+          <ol aria-live="polite">
+            {STEPS.map((step, index) => (
+              <LaunchStep
+                key={step}
+                number={index + 1}
+                step={step}
+                launch={launch}
+              />
+            ))}
+          </ol>
+          {failed && <WhatNow launch={launch} />}
+        </section>
+      )}
       {!failed && launch.target.worktree === undefined && (
         <SameCommand command={`rho launch ${id}`} />
       )}
@@ -92,6 +102,7 @@ function LaunchStep({
 }) {
   const { terminal } = useAbout();
   const short = useShortPath();
+  const { data: servers } = useModels();
   const at = STEPS.indexOf(launch.step);
   const mine = STEPS.indexOf(step);
   const state =
@@ -114,7 +125,7 @@ function LaunchStep({
       (launch.plan?.hosts.length ?? 1) === 1
         ? "Allow the model server"
         : "Allow the model servers",
-      launch.plan?.hosts.join(", "),
+      launch.plan && networkNote(launch.plan, servers),
     ],
     open: [
       `Open Pi in ${terminal}`,
@@ -141,6 +152,19 @@ function LaunchStep({
       </span>
     </li>
   );
+}
+
+/** Such as `workstation:8000. Servers with an API key stay blocked.` */
+function networkNote(
+  { hosts, blocked }: NonNullable<Launch["plan"]>,
+  servers: ListedProvider[] | undefined,
+): string {
+  const allowed = hosts.join(", ");
+  if (blocked.length === 0) return allowed;
+  const some = servers?.some(
+    ({ needsKey, host }) => needsKey && hosts.includes(host),
+  );
+  return `${allowed}. ${some ? "Other servers" : "Servers"} with an API key stay blocked.`;
 }
 
 function sandboxNote(
@@ -188,6 +212,125 @@ function Reason({ launch }: { launch: Launch }) {
     <Notice tone="error" title={`Can’t launch ${name}`}>
       <p className="reads selectable">{capital(error?.message ?? "")}</p>
     </Notice>
+  );
+}
+
+/** What to do if a project may use none of the user's models. */
+function NoModel({ launch: { folder, target, error } }: { launch: Launch }) {
+  const rho = useRho();
+  const open = useOpen();
+  const launches = useLaunches();
+  const id = target.project;
+  const { data: project } = useLoaded(`project ${id}`, () => rho.project(id));
+  const { data: profiles } = useProfiles();
+  const { data: servers } = useModels();
+  const name = folderName(folder);
+  const profile = profiles?.find((item) => item.name === project?.profile);
+  // The profile can have a list by now that the project doesn't have yet.
+  const isReady =
+    profile?.models !== undefined &&
+    firstModel(profile.models, servers) !== undefined;
+  const chooses = profile && (
+    <Button
+      kind={isReady ? "standard" : "main"}
+      onClick={() =>
+        open({
+          screen: "profile",
+          name: profile.name,
+          choose: true,
+          back: { screen: "launch", id, folder },
+        })
+      }
+    >
+      Choose models…
+    </Button>
+  );
+  return (
+    <section className="stack-5 narrow">
+      <Notice tone="error" title="This project has no model to use">
+        {project?.models ? (
+          <p className="reads selectable">{capital(error?.message ?? "")}</p>
+        ) : (
+          `All of your models need an API key, and ${name} doesn’t list any of them.`
+        )}
+      </Notice>
+      <ol>
+        {profile && (
+          <NextStep
+            number={1}
+            done={isReady}
+            title={`Choose models for the ${profile.name} profile`}
+            note="Pi starts with the first one."
+            action={chooses}
+          />
+        )}
+        <NextStep
+          number={profile ? 2 : 1}
+          title={
+            profile
+              ? `Apply ${profile.name} to ${name} again`
+              : `Apply a profile that lists models to ${name}`
+          }
+          note={
+            profile
+              ? "The project has its own copy of the list."
+              : "Only a profile can give a project models that need an API key."
+          }
+          action={
+            <Button
+              kind={!profile || isReady ? "main" : "standard"}
+              onClick={() => open({ screen: "project", id, apply: true })}
+            >
+              Apply a profile
+            </Button>
+          }
+        />
+      </ol>
+      <p className="mid">
+        Or{" "}
+        <button
+          type="button"
+          className="link is-inline"
+          onClick={() => open({ screen: "add-server" })}
+        >
+          add a server that needs no key
+        </button>
+        . Every project {project?.models ? "without a list " : ""}can use its
+        models.
+      </p>
+      <div>
+        <Button kind="quiet" onClick={() => launches.dismiss(folder)}>
+          Not now
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function NextStep({
+  number,
+  done = false,
+  title,
+  note,
+  action,
+}: {
+  number: number;
+  done?: boolean;
+  title: string;
+  note: string;
+  action: ReactNode;
+}) {
+  return (
+    <li className="step">
+      <span className={done ? "step-number is-done" : "step-number"}>
+        {done ? <Icon name="check" label="Done" /> : number}
+      </span>
+      <div className="rho-grow">
+        <div className="step-title">{title}</div>
+        <div className="mid">{note}</div>
+      </div>
+      {action}
+    </li>
   );
 }
 

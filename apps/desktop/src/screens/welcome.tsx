@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Button, Icon, Mark, Sheet, TextField } from "../design/index.ts";
 import type { Check } from "../rho/client.ts";
 import { useLoaded, useModels, useRho } from "../rho/context.tsx";
-import { list, startModel } from "../rho/text.ts";
+import { hasModels, list, startModel } from "../rho/text.ts";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
@@ -16,7 +16,9 @@ export function Welcome() {
     error,
     reload,
   } = useLoaded("machine", () => rho.doctor({ start: false }));
-  const model = startModel(useModels().data);
+  const { data: providers } = useModels();
+  const connected = hasModels(providers);
+  const model = startModel(providers);
   const machine = checks?.filter(({ group }) => group === "machine");
   const failed = machine?.filter(({ status }) => status === "fail");
   const ready = failed?.length === 0;
@@ -71,28 +73,33 @@ export function Welcome() {
           </WelcomeStep>
           <WelcomeStep
             number={2}
-            state={model ? "done" : ready ? "now" : "later"}
+            state={connected ? "done" : ready ? "now" : "later"}
             title="Connect a model server"
           >
-            {model ? (
+            {connected ? (
               <p className="mid">
-                Pi starts with <span className="mono">{model.id}</span>.
+                {model ? (
+                  <>
+                    Pi starts with <span className="mono">{model.id}</span>.
+                  </>
+                ) : (
+                  "A profile chooses which of your models Pi starts with."
+                )}
               </p>
             ) : (
               <>
                 <p className="mid">
-                  Any OpenAI-compatible server that you run, on this Mac or
-                  another one.
+                  Any OpenAI-compatible server, on this Mac or another one. Or
+                  OpenAI itself.
                 </p>
                 {ready && (
-                  <form className="welcome-actions" onSubmit={connect}>
+                  <form className="welcome-actions stack" onSubmit={connect}>
                     <TextField
                       label="Server address"
                       mono
                       placeholder="http://localhost:1234/v1"
                       value={url}
                       onChange={(event) => setUrl(event.target.value)}
-                      hint="rho never asks for an API key."
                       action={
                         <Button
                           kind="main"
@@ -103,6 +110,15 @@ export function Welcome() {
                         </Button>
                       }
                     />
+                    <div>
+                      <Button
+                        onClick={() =>
+                          open({ screen: "add-server", openai: true })
+                        }
+                      >
+                        Use OpenAI’s API…
+                      </Button>
+                    </div>
                   </form>
                 )}
               </>
@@ -110,14 +126,14 @@ export function Welcome() {
           </WelcomeStep>
           <WelcomeStep
             number={3}
-            state={ready && model ? "now" : "later"}
+            state={ready && connected ? "now" : "later"}
             title="Choose your first folder"
           >
             <p className="mid">
               Pi will be able to open this folder, and no other folder on your
               Mac.
             </p>
-            {ready && model && (
+            {ready && connected && (
               <div className="line welcome-actions">
                 <Button kind="main" onClick={choose}>
                   Choose a folder…

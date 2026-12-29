@@ -18,6 +18,8 @@ export interface Draft {
   /** Where picked files go. Without one, a file goes where the library says. */
   scopes: Map<string, Scope>;
   settings: JsonObject;
+  /** With the one that Pi starts with first. Undefined for all that need no key. */
+  models: string[] | undefined;
 }
 
 const packageName = (source: string) => packageParts(source).name;
@@ -58,6 +60,7 @@ export function draftOf(
     picked: new Set(items.filter(isPicked).map(({ id }) => id)),
     scopes: files,
     settings: profile?.settings ?? {},
+    models: profile?.models,
   };
 }
 
@@ -94,7 +97,9 @@ export function changesOf(
   const unset = Object.keys(before.settings).filter(
     (key) => !(key in after.settings),
   );
+  const others = JSON.stringify(after.models) !== JSON.stringify(before.models);
   const count =
+    Number(others) +
     add.length +
     remove.length +
     moved.length +
@@ -108,5 +113,7 @@ export function changesOf(
     userLevel: goesTo("user"),
     set,
     unset,
+    ...(others &&
+      (after.models ? { models: after.models } : { defaultModels: true })),
   };
 }

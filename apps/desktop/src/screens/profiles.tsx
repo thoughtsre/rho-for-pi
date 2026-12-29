@@ -7,17 +7,17 @@ import {
   Sheet,
   Table,
 } from "../design/index.ts";
-import type { ListedProfile } from "../rho/client.ts";
-import { useLoaded, useProjects, useRho } from "../rho/context.tsx";
-import { byType, count } from "../rho/text.ts";
+import type { ListedProfile, ListedProvider } from "../rho/client.ts";
+import { useModels, useProfiles, useProjects } from "../rho/context.tsx";
+import { byType, count, firstModel, modelLabel } from "../rho/text.ts";
 import { RemoveProfile } from "./delete-dialogs.tsx";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
 export function Profiles() {
-  const rho = useRho();
   const open = useOpen();
-  const { data: profiles, error } = useLoaded("profiles", rho.profiles);
+  const { data: profiles, error } = useProfiles();
+  const { data: servers } = useModels();
   const { data: projects } = useProjects();
   const [removing, setRemoving] = useState<string>();
   const create = () => open({ screen: "profile" });
@@ -29,7 +29,7 @@ export function Profiles() {
   return (
     <Sheet
       title="Profiles"
-      about="Sets of resources and settings that a project can start from."
+      about="Sets of resources, models and settings that a project can start from."
       actions={
         <>
           <Button kind="quiet" onClick={() => open({ screen: "ask" })}>
@@ -52,13 +52,14 @@ export function Profiles() {
         <>
           <Table
             label="Profiles"
-            minWidth={640}
+            minWidth={720}
             columns={[
-              { key: "name", title: "Name", width: "20%" },
-              { key: "resources", title: "Resources", width: "28%" },
-              { key: "settings", title: "Settings", width: "18%" },
-              { key: "applied", title: "Last applied to", width: "18%" },
-              { key: "actions", width: "16%", end: true },
+              { key: "name", title: "Name", width: "13%" },
+              { key: "resources", title: "Resources", width: "25%" },
+              { key: "models", title: "Models", width: "22%" },
+              { key: "settings", title: "Settings", width: "14%" },
+              { key: "applied", title: "Last applied to", width: "13%" },
+              { key: "actions", width: "13%", end: true },
             ]}
             rows={profiles.map((profile) => {
               const { name } = profile;
@@ -70,7 +71,10 @@ export function Profiles() {
                     {name}
                   </button>
                 ),
-                resources: contents(profile),
+                resources: contents(profile) || "None",
+                models: (
+                  <ModelsCell models={profile.models} servers={servers} />
+                ),
                 settings: settingNames(profile.settings),
                 applied: appliedTo(name),
                 actions: (
@@ -103,6 +107,26 @@ export function Profiles() {
         <RemoveProfile name={removing} onClose={() => setRemoving(undefined)} />
       )}
     </Sheet>
+  );
+}
+
+/** Such as `3, starting with gpt-6.3-astra`. */
+function ModelsCell({
+  models,
+  servers,
+}: {
+  models: string[] | undefined;
+  servers: ListedProvider[] | undefined;
+}) {
+  if (!models) return "Any without an API key";
+  const start = firstModel(models, servers);
+  if (!start) return `${models.length}, none still in Models`;
+  const name = <span className="mono">{modelLabel(start, servers)}</span>;
+  if (models.length === 1) return name;
+  return (
+    <>
+      {models.length}, starting with {name}
+    </>
   );
 }
 

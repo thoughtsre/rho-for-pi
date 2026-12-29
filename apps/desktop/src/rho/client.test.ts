@@ -77,6 +77,7 @@ test("the app's allow-list has every command", async () => {
     operations.removeResource("coding/skills/commit"),
     operations.removeProfile("coding"),
     operations.removeModel({ provider: "local", id: "org/model:8b" }),
+    operations.removeServer("openai-api"),
   ];
   for (const operation of every) {
     await rho.preview(operation);
@@ -90,7 +91,10 @@ test("the app's allow-list has every command", async () => {
   await rho.sessions(folder, true);
   await rho.resources();
   await rho.profiles();
-  await rho.saveProfile("create", "coding", changes);
+  const models = ["openai-api/gpt-6.3-astra", "local/org/model:8b"];
+  await rho.saveProfile("create", "coding", { ...changes, models });
+  await rho.saveProfile("edit", "coding", { models });
+  await rho.saveProfile("edit", "coding", { defaultModels: true });
   await rho.saveProfile("edit", "coding", changes);
   await rho.models(true);
   await rho.models(false);
@@ -100,7 +104,9 @@ test("the app's allow-list has every command", async () => {
     baseUrl: "http://localhost:1234/v1",
     models: [],
   });
+  await rho.addOpenAi();
   await rho.startWith({ provider: "local", id: "org/model:8b" });
+  await rho.keys();
   await rho.doctor({ start: false });
   await rho.doctor({ project: "my-app-7f3c2a", start: true });
   await rho.wizardStatus();
@@ -118,6 +124,8 @@ test("the app's allow-list has every command", async () => {
   await rho.openPi({ project: "my-app-7f3c2a", worktree: folder }, true);
   await rho.openSession(folder, "a41f09c2-1111");
   await rho.openWizard();
+  await rho.setKey("openai-api");
+  await rho.removeKey("openai-api");
 
   // The Rust tests check this file against the allow-list.
   const commands = {

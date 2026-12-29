@@ -1,11 +1,43 @@
-import type { ReactNode } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Plan, PlannedSandbox } from "../../../../src/core/plan.ts";
 import { oneLine } from "../../../../src/core/text.ts";
-import { Dialog, Notice, Row, Status } from "../design/index.ts";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Notice,
+  Row,
+  Status,
+} from "../design/index.ts";
 import { useApproval } from "../rho/approval.tsx";
-import { type ModelRef, type Operation, operations } from "../rho/client.ts";
-import { useShortPath } from "../rho/context.tsx";
-import { count, folderName, resourceName, sandboxStatus } from "../rho/text.ts";
+import {
+  type ListedProvider,
+  type Operation,
+  operations,
+  type Preview,
+  type RhoError,
+} from "../rho/client.ts";
+import {
+  toRhoError,
+  useAbout,
+  useModels,
+  useRho,
+  useShortPath,
+} from "../rho/context.tsx";
+import {
+  count,
+  folderName,
+  resourceName,
+  sandboxStatus,
+  serverName,
+} from "../rho/text.ts";
+import { KEY_CHECK } from "./enter-key.tsx";
 import { Changed, DeleteActions, Problem } from "./parts.tsx";
 
 interface DialogProps {
@@ -242,45 +274,276 @@ export function RemoveProfile({
   );
 }
 
-export function RemoveModel({
-  model,
-  ...rest
-}: DialogProps & { model: ModelRef }) {
+/** Let `sbx` delete a server's key in the terminal, and wait until it is gone. */
+function useKeyRemoval(provider: string) {
+  const rho = useRho();
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<RhoError>();
+  const { data: servers, loading } = useModels({
+    every: asking ? KEY_CHECK : undefined,
+  });
+  const server = servers?.find((item) => item.provider === provider);
+  const ask = async () => {
+    setError(undefined);
+    setAsking(true);
+    try {
+      await rho.removeKey(provider);
+    } catch (caught) {
+      setError(toRhoError(caught));
+      setAsking(false);
+    }
+  };
+  return {
+    asking,
+    error,
+    ask,
+    stop: useCallback(() => setAsking(false), []),
+    /** False as well if `sbx` doesn't say. */
+    gone: !loading && server?.keyStored === false,
+  };
+}
+
+/** rho can't see a no in the terminal, so the user has to say it here too. */
+function KeyQuestion({ asking }: { asking: boolean }) {
+  const rho = useRho();
+  const { terminal } = useAbout();
+  if (!asking) return null;
   return (
-    <DeleteDialog
-      {...rest}
-      operation={operations.removeModel(model)}
-      title={() => `Remove ${model.id}?`}
-      text="Pi can’t use it from the next launch. The model stays on its server."
-      remove={() => "Remove model"}
-      meanwhile="Removing…"
+    <Notice
+      icon="key"
+      action={
+        <Button
+          size="sm"
+          onClick={() => rho.host.showTerminal().catch(console.error)}
+        >
+          Show {terminal}
+        </Button>
+      }
     >
-      {(plan) => (
+      sbx is asking in {terminal} whether to delete the key. If you say no
+      there, choose Keep it here.
+    </Notice>
+  );
+}
+
+export function DeleteKey({
+  server,
+  onClose,
+  onDone = onClose,
+}: DialogProps & { server: ListedProvider }) {
+  const { terminal } = useAbout();
+  const { asking, error, ask, gone } = useKeyRemoval(server.provider);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    if (asking && gone) done.current();
+  }, [asking, gone]);
+  return (
+    <Dialog
+      title={`Delete the API key of ${server.provider}?`}
+      text={`Pi can’t use its models until you enter one again. sbx asks you to confirm in ${terminal}.`}
+      onClose={onClose}
+      actions={
+        <DeleteActions
+          keep="Keep it"
+          remove="Delete key"
+          ready
+          working={asking && `Waiting for ${terminal}…`}
+          onClose={onClose}
+          onDelete={ask}
+        />
+      }
+    >
+      <Problem error={error} title={`rho couldn’t open ${terminal}`} />
+      <KeyQuestion asking={asking} />
+    </Dialog>
+  );
+}
+
+type Removal = "removeModel" | "removeProvider";
+
+/**
+ * Remove a model, or a server with all its models. If the server goes, its API
+ * key can go too, and has to go first: rho finds the key through the server, and
+ * stops blocking the server once it is gone.
+ */
+function RemoveModels({
+  operation,
+  server,
+  title,
+  text,
+  remove,
+  onClose,
+  onDone = onClose,
+}: DialogProps & {
+  operation: Operation<Removal>;
+  server: ListedProvider;
+  title: string;
+  text: string;
+  remove: string;
+}) {
+  const { terminal } = useAbout();
+  const { plan, error, changed, working, approve } = useApproval(operation);
+  const key = useKeyRemoval(server.provider);
+  const [withKey, setWithKey] = useState(true);
+  const seen = useRef<string>(undefined);
+  const { needsKey, keyStored } = server;
+  // The plan names a key only if no other server uses it.
+  const mayHaveKey = Boolean(plan?.removeKeyCommand) && !key.gone;
+  // rho can wait only for a key that sbx says it has.
+  const canDeleteKey = mayHaveKey && keyStored === true;
+
+  const finish = async () => {
+    if (await approve()) onDone();
+  };
+  const go = () => {
+    if (!canDeleteKey || !withKey) return finish();
+    seen.current = plan?.id;
+    return key.ask();
+  };
+  const latest = useRef(finish);
+  latest.current = finish;
+  const { asking, gone, stop } = key;
+  const id = plan?.id;
+  useEffect(() => {
+    if (!asking || !gone || !id) return;
+    stop();
+    // With another plan, the user has to look again.
+    if (id === seen.current) latest.current();
+  }, [asking, gone, id, stop]);
+
+  return (
+    <Dialog
+      title={title}
+      text={text}
+      onClose={onClose}
+      actions={
+        <DeleteActions
+          keep="Keep it"
+          remove={remove}
+          ready={Boolean(plan)}
+          working={asking ? `Waiting for ${terminal}…` : working && "Removing…"}
+          onClose={onClose}
+          onDelete={go}
+        />
+      }
+    >
+      <Changed show={changed} />
+      <Problem error={error} />
+      <Problem error={key.error} title={`rho couldn’t open ${terminal}`} />
+      {plan && (
         <div className="lines">
-          {plan.removesProvider && (
-            <p>
-              {plan.provider} has no other models, so rho forgets this server
-              too.
-            </p>
-          )}
-          {plan.start ? (
-            <p>
-              Pi then starts with <span className="mono">{plan.start.id}</span>.
-            </p>
-          ) : (
-            <p>
-              This is the last model, so Pi can’t start until you add another.
-            </p>
-          )}
-          {plan.unusedHost && (
-            <p className="mid">
-              Existing sandboxes can still reach{" "}
-              <span className="mono">{plan.unusedHost}</span> until you reset
-              them.
-            </p>
-          )}
+          <Effects plan={plan} needsKey={needsKey ?? false} />
         </div>
       )}
-    </DeleteDialog>
+      {canDeleteKey && (
+        <Checkbox
+          className="is-top"
+          checked={withKey}
+          disabled={asking}
+          onChange={(event) => setWithKey(event.target.checked)}
+          note={`sbx asks you to confirm in ${terminal}.`}
+        >
+          <span className="step-title">Delete its API key too</span>
+        </Checkbox>
+      )}
+      {mayHaveKey && keyStored !== false && !(canDeleteKey && withKey) && (
+        <Notice tone="warn">
+          {`rho stops blocking ${serverName(server)} once it’s gone from Models. If sbx keeps the key, any sandbox could use it.`}
+        </Notice>
+      )}
+      <KeyQuestion asking={asking} />
+    </Dialog>
+  );
+}
+
+/** What Pi does without the models that go. */
+function Effects({
+  plan,
+  needsKey,
+}: {
+  plan: Preview<Removal>;
+  needsKey: boolean;
+}) {
+  const { modelsLeft, start, profiles, unusedHost } = plan;
+  const isOne = plan.kind === "removeModel";
+  return (
+    <>
+      {isOne && plan.removesProvider && (
+        <p>
+          {plan.provider} has no other models, so rho forgets this server too.
+        </p>
+      )}
+      {modelsLeft === 0 ? (
+        <p>This is the last model, so Pi can’t start until you add another.</p>
+      ) : !start ? (
+        <p>
+          Every model that is left needs an API key, so Pi will start only in
+          projects that list one.
+        </p>
+      ) : (
+        // Pi never starts with these by itself, so that stays as it is.
+        !needsKey && (
+          <p>
+            Pi then starts with <span className="mono">{start.id}</span>.
+          </p>
+        )
+      )}
+      {profiles.map((profile) => (
+        <p key={profile.name}>
+          The {profile.name} profile lists{" "}
+          {isOne ? "it" : `${profile.lists} of them`}. Projects with its list{" "}
+          {profile.start ? (
+            <>
+              will start with <span className="mono">{profile.start.id}</span>.
+            </>
+          ) : (
+            "will have no model left, so Pi can’t start in them."
+          )}
+        </p>
+      ))}
+      {unusedHost && !needsKey && (
+        <p className="mid">
+          Existing sandboxes can still reach{" "}
+          <span className="mono">{unusedHost}</span> until you reset them.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function RemoveModel({
+  server,
+  id,
+  ...rest
+}: DialogProps & { server: ListedProvider; id: string }) {
+  const { provider } = server;
+  return (
+    <RemoveModels
+      {...rest}
+      server={server}
+      operation={operations.removeModel({ provider, id })}
+      title={`Remove ${id}?`}
+      text="Pi can’t use it from the next launch. The model stays on its server."
+      remove="Remove model"
+    />
+  );
+}
+
+export function RemoveServer({
+  server,
+  ...rest
+}: DialogProps & { server: ListedProvider }) {
+  const { provider, models } = server;
+  const total = models.filter(({ added }) => added).length;
+  return (
+    <RemoveModels
+      {...rest}
+      server={server}
+      operation={operations.removeServer(provider)}
+      title={`Remove ${provider} and its ${total === 1 ? "model" : count(total, "model")}?`}
+      text="Pi can’t use it from the next launch. You can add it again later."
+      remove="Remove server"
+    />
   );
 }

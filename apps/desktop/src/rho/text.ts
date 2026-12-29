@@ -1,3 +1,4 @@
+import { isOpenAi } from "../../../../src/core/model-keys.ts";
 import { oneLine } from "../../../../src/core/text.ts";
 import type { SandboxStatus } from "../design/index.ts";
 import type { ListedProject, ListedProvider, ListedSandbox } from "./client.ts";
@@ -107,7 +108,10 @@ export function thinkingLabel(value: unknown): string {
   return LEVELS[String(value)] ?? oneLine(String(value));
 }
 
-/** The model that Pi starts with. */
+/**
+ * What Pi starts with in a project that doesn't list its models. Undefined if
+ * every model needs an API key.
+ */
 export function startModel(
   providers: ListedProvider[] | undefined,
 ): { provider: string; id: string } | undefined {
@@ -116,6 +120,68 @@ export function startModel(
     if (model) return { provider, id: model.id };
   }
   return undefined;
+}
+
+/** Whether there is any model, even if all of them need an API key. */
+export function hasModels(providers: ListedProvider[] | undefined): boolean {
+  return (
+    providers?.some(({ models }) => models.some(({ added }) => added)) ?? false
+  );
+}
+
+/** A server as people call it. */
+export function serverName(server: Pick<ListedProvider, "provider" | "host">) {
+  return isOpenAi(server) ? "OpenAI" : server.provider;
+}
+
+/** Split `provider/id`. An ID can have slashes too. */
+export function modelParts(name: string): { provider: string; id: string } {
+  const at = name.indexOf("/");
+  return { provider: name.slice(0, at), id: name.slice(at + 1) };
+}
+
+/** The server of a model such as `local/qwen`, if models.json has the model. */
+export function serverOf(
+  name: string,
+  providers: ListedProvider[] | undefined,
+): ListedProvider | undefined {
+  const { provider, id } = modelParts(name);
+  return providers?.find(
+    (server) =>
+      server.provider === provider &&
+      server.models.some((model) => model.added && model.id === id),
+  );
+}
+
+/** A model's ID, with its provider only if another one has the same ID. */
+export function modelLabel(
+  name: string,
+  providers: ListedProvider[] | undefined,
+): string {
+  const { provider, id } = modelParts(name);
+  const shared = providers?.some(
+    (server) =>
+      server.provider !== provider &&
+      server.models.some((model) => model.added && model.id === id),
+  );
+  return oneLine(shared ? name : id);
+}
+
+/**
+ * What Pi starts with, given the models that a profile or project lists. rho
+ * skips those that models.json no longer has.
+ */
+export function firstModel(
+  models: string[] | undefined,
+  providers: ListedProvider[] | undefined,
+): string | undefined {
+  if (!models) {
+    const start = startModel(providers);
+    return start && `${start.provider}/${start.id}`;
+  }
+  return providers
+    ? models.find((name) => serverOf(name, providers))
+    : models[0];
 }
 
 /** Whether the server of the model that Pi starts with answers. */

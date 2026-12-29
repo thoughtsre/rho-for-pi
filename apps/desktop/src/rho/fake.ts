@@ -1,7 +1,10 @@
+import { OPENAI_URL } from "../../../../src/core/model-keys.ts";
+import { OPENAI_MODELS } from "../../../../src/core/openai-models.ts";
 import type { Plan, PlannedSandbox } from "../../../../src/core/plan.ts";
 import {
   type Check,
   type LaunchEvent,
+  type ListedKey,
   type ListedProfile,
   type ListedProvider,
   type ListedResource,
@@ -27,8 +30,12 @@ export interface FakeData {
   resources: ListedResource[];
   profiles: ListedProfile[];
   models: ListedProvider[];
+  /** What `sbx` has besides the keys of `models`. */
+  otherKeys: string[];
   /** Null if the server doesn't answer. */
   probed: ProbedServer | null;
+  /** Fails a probe with this instead. */
+  probeError?: RhoError;
   checks: Check[];
   wizard: WizardStatus;
   review: WizardReview;
@@ -89,6 +96,55 @@ const planned = ({
   lastUsed: __,
   ...rest
 }: ListedSandbox): PlannedSandbox => rest;
+
+/** OpenAI's API as `rho model add` saves it. */
+export function openAiServer(keyStored: boolean): ListedProvider {
+  return {
+    provider: "openai-api",
+    baseUrl: OPENAI_URL,
+    host: "api.openai.com:443",
+    needsKey: true,
+    keyCommand: "sbx secret set openai",
+    keyStored,
+    models: OPENAI_MODELS.map(({ settings: _, ...model }) => ({
+      ...model,
+      start: false,
+      added: true,
+      offered: null,
+    })),
+  };
+}
+
+/** The user's own server that needs an API key. */
+export function officeServer(keyStored: boolean): ListedProvider {
+  return {
+    provider: "office",
+    baseUrl: "https://office.example.com/v1",
+    host: "office.example.com:443",
+    needsKey: true,
+    keyCommand:
+      "sbx secret set-custom --host office.example.com --placeholder sbx-office",
+    keyStored,
+    models: [
+      {
+        id: "qwen3-235b",
+        start: false,
+        added: true,
+        offered: null,
+        contextWindow: 131_072,
+        maxTokens: 32_000,
+        images: false,
+        thinking: true,
+      },
+    ],
+  };
+}
+
+const CODING_MODELS = [
+  "openai-api/gpt-6.3-astra",
+  "openai-api/gpt-6.2-sol",
+  "workstation/qwen3-coder-30b",
+];
 
 /** The same data as in the designs. */
 export function demoData(): FakeData {
@@ -155,20 +211,15 @@ export function demoData(): FakeData {
       reduceTransparency: false,
     },
     projects: [
-      project(
-        "my-app-7f3c2a",
-        `${code}/my-app`,
-        "coding",
-        coding,
-        codingExtras,
-      ),
-      project(
-        "agent-evals-91be04",
-        `${code}/agent-evals`,
-        "coding",
-        coding,
-        codingExtras,
-      ),
+      project("my-app-7f3c2a", `${code}/my-app`, "coding", coding, {
+        ...codingExtras,
+        models: CODING_MODELS,
+      }),
+      project("agent-evals-91be04", `${code}/agent-evals`, "coding", coding, {
+        ...codingExtras,
+        models: CODING_MODELS,
+      }),
+      // This one got the profile before it listed any models.
       project(
         "docs-site-4b19e0",
         `${code}/docs-site`,
@@ -263,6 +314,7 @@ export function demoData(): FakeData {
           { resource: "coding/workflows/sprint.js", scope: "repo" },
         ],
         packages: ["npm:pi-subagents@0.27.0"],
+        models: CODING_MODELS,
         settings: {
           defaultThinkingLevel: "high",
           compaction: { enabled: false },
@@ -334,6 +386,7 @@ export function demoData(): FakeData {
           },
         ],
       },
+      openAiServer(true),
       {
         provider: "this-mac",
         baseUrl: "http://host.docker.internal:1234/v1",
@@ -353,6 +406,7 @@ export function demoData(): FakeData {
         ],
       },
     ],
+    otherKeys: [],
     probed: {
       baseUrl: "http://gpu-box:8080/v1",
       provider: null,
@@ -408,7 +462,7 @@ export function demoData(): FakeData {
         group: "models",
         status: "pass",
         message:
-          "4 in models.json. Pi starts with workstation/qwen3-coder-30b.",
+          "43 in models.json. Pi starts with workstation/qwen3-coder-30b, unless a project lists its models.",
       },
       {
         name: "workstation (workstation:8000) from this Mac",
@@ -418,11 +472,28 @@ export function demoData(): FakeData {
         message: "It no longer offers qwen2.5-coder-7b.",
       },
       {
+        name: "openai-api (api.openai.com:443) from this Mac",
+        group: "models",
+        provider: "openai-api",
+        status: "skip",
+        message:
+          "It answers, but needs an API key. Only a sandbox can use the key.",
+      },
+      {
         name: "this-mac (localhost:1234) from this Mac",
         group: "models",
         provider: "this-mac",
         status: "fail",
         message: "No answer. Check that the server is running.",
+      },
+      {
+        name: "openai-api (api.openai.com:443) from the sandbox",
+        group: "sandbox",
+        provider: "openai-api",
+        status: "fail",
+        problem: "key",
+        message:
+          "The server refused with status 401, so its API key is probably missing or wrong. Store it with: sbx secret set openai",
       },
       {
         name: "workstation (workstation:8000) from the sandbox",
@@ -436,7 +507,7 @@ export function demoData(): FakeData {
         group: "sandbox",
         provider: "this-mac",
         status: "skip",
-        message: "Not checked, because this Mac can’t reach it.",
+        message: "Not checked, because this project doesn't list it.",
       },
     ],
     wizard: { state: "none", draft: null },
@@ -451,7 +522,7 @@ export function demoData(): FakeData {
         packages: 1,
         settings: 2,
         hosts: ["workstation:8000"],
-        blocked: [],
+        blocked: ["api.openai.com:443"],
         model: "workstation/qwen3-coder-30b",
       },
       { type: "done", step: "folder" },
@@ -562,15 +633,22 @@ function demoPlan(
         profiles: [],
       };
     }
-    // The app has no button for this yet.
     case "removeProvider":
       return {
         kind,
         provider: last,
-        models: [],
-        modelsLeft: 0,
-        start: null,
-        profiles: [],
+        models: OPENAI_MODELS.map(({ id }) => id),
+        modelsLeft: 4,
+        start: { provider: "workstation", id: "qwen3-coder-30b" },
+        profiles: [
+          {
+            name: "coding",
+            lists: 2,
+            start: { provider: "workstation", id: "qwen3-coder-30b" },
+          },
+        ],
+        unusedHost: "api.openai.com:443",
+        removeKeyCommand: "sbx secret rm openai",
       };
   }
 }
@@ -621,9 +699,12 @@ function demoReview(): WizardReview {
         name: "profile research",
         path: "library/profiles/research.json",
         details: [
+          "sends prompts and code to api.openai.com:443, with your API key",
           "no longer picks research/prompts/summarise.md",
           "picks writing/skills/edit-draft (user-level)",
+          "may use only openai-api/gpt-6.2-sol, workstation/qwen3-coder-30b",
         ],
+        risk: "server",
       },
       {
         action: "added",
@@ -665,7 +746,11 @@ function demoReview(): WizardReview {
           '   "resources": [',
           '-    { "resource": "research/prompts/summarise.md", "scope": "user" }',
           '+    { "resource": "writing/skills/edit-draft", "scope": "user" }',
-          "   ]",
+          "   ],",
+          '+  "models": [',
+          '+    "openai-api/gpt-6.2-sol",',
+          '+    "workstation/qwen3-coder-30b"',
+          "+  ],",
         ],
       },
     ],
@@ -680,6 +765,8 @@ export interface FakeRho extends Rho {
   calls: Call[];
   /** Send an event, as the other window would. */
   emit: (event: string, payload?: unknown) => void;
+  /** Store or delete a key, as the user would in the terminal. */
+  answerKey: (provider: string, stored: boolean) => void;
 }
 
 /** A rho that runs nothing. */
@@ -694,6 +781,12 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
   const nothing = { code: 0, stdout: "", stderr: "" };
   const emit = (event: string, payload?: unknown) => {
     for (const handle of listeners.get(event) ?? []) handle(payload);
+  };
+
+  const answerKey = (provider: string, stored: boolean) => {
+    data.models = data.models.map((server) =>
+      server.provider === provider ? { ...server, keyStored: stored } : server,
+    );
   };
 
   const host: Host = {
@@ -729,6 +822,7 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
     data,
     calls,
     emit,
+    answerKey,
     host,
     projects: async () =>
       data.projects.map(({ id, folder, folderExists, profile }) => ({
@@ -773,11 +867,69 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
     },
     probeServer: async (url) => {
       calls.push(["probeServer", url]);
+      if (data.probeError) throw data.probeError;
       if (!data.probed)
         throw new RhoError("The server gives no answer.", "unreachable");
       return structuredClone(data.probed);
     },
-    addModels: (models) => note(["addModels", models], nothing),
+    addModels: (models) => {
+      const { provider, baseUrl, needsKey } = models;
+      if (!data.models.some((server) => server.provider === provider))
+        data.models = [
+          ...data.models,
+          {
+            provider,
+            baseUrl,
+            host: new URL(baseUrl).host,
+            ...(needsKey && {
+              needsKey,
+              keyCommand: "sbx secret set-custom",
+              keyStored: false,
+            }),
+            models: models.models.map((model) => ({
+              ...model,
+              start: false,
+              added: true,
+              offered: null,
+            })),
+          },
+        ];
+      return note(["addModels", models], nothing);
+    },
+    addOpenAi: () => {
+      const { keyStored } = data.models.find(
+        ({ provider }) => provider === "openai-api",
+      ) ?? { keyStored: false };
+      data.models = [
+        ...data.models.filter(({ provider }) => provider !== "openai-api"),
+        openAiServer(keyStored ?? false),
+      ];
+      return note(["addOpenAi"], nothing);
+    },
+    keys: async () => [
+      ...data.models
+        .filter(({ keyCommand }) => keyCommand)
+        .map(
+          ({ provider, host, keyStored, models }): ListedKey => ({
+            name: provider,
+            provider,
+            host,
+            stored: keyStored ?? false,
+            models: models.map(({ id }) => id),
+          }),
+        ),
+      ...data.otherKeys.map(
+        (name): ListedKey => ({
+          name,
+          provider: null,
+          host: null,
+          stored: true,
+          models: [],
+        }),
+      ),
+    ],
+    setKey: (provider) => note(["setKey", provider], undefined),
+    removeKey: (provider) => note(["removeKey", provider], undefined),
     startWith: (model) => note(["startWith", model], nothing),
     doctor: (options) => note(["doctor", options], data.checks),
     wizardStatus: async () => structuredClone(data.wizard),

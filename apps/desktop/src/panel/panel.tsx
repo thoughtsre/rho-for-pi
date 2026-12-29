@@ -15,7 +15,12 @@ import {
   useSandboxes,
   useServers,
 } from "../rho/context.tsx";
-import { folderName, serverAnswers, startModel } from "../rho/text.ts";
+import {
+  folderName,
+  hasModels,
+  serverAnswers,
+  startModel,
+} from "../rho/text.ts";
 
 /** Longer lists don't fit under the menu bar. The window has the rest. */
 const MOST = 5;
@@ -163,11 +168,15 @@ export function Panel() {
             ))}
           </PanelSection>
         )}
-        {model && !down && (
+        {hasModels(servers) && !down && (
           <PanelSection pad>
             <div className="lines">
-              <span className="t-cap">Pi starts with</span>
-              <span className="mono reads">{model.id}</span>
+              <span className="t-cap">Pi usually starts with</span>
+              {model ? (
+                <span className="mono reads">{model.id}</span>
+              ) : (
+                <span>What a profile lists</span>
+              )}
             </div>
           </PanelSection>
         )}

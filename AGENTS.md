@@ -21,7 +21,7 @@ These commands are built:
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
 
-The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It has no screens for API keys or for a profile's models yet. It calls the CLI for everything, and opens Pi in iTerm or Terminal.
+The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It calls the CLI for everything. It opens Pi in iTerm or Terminal, and `rho key set` and `rho key remove` too, because `sbx` asks for the key there.
 
 ## Documentation structure
 

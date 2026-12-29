@@ -12,7 +12,13 @@ import {
   TextField,
 } from "../design/index.ts";
 import type { ListedProfile, ListedResource } from "../rho/client.ts";
-import { useLoaded, useRho, useTask } from "../rho/context.tsx";
+import {
+  useLoaded,
+  useModels,
+  useProfiles,
+  useRho,
+  useTask,
+} from "../rho/context.tsx";
 import { capital, packageParts, resourceName, THINKING } from "../rho/text.ts";
 import { matches, ResourceName, useCases } from "./library.tsx";
 import { Problem } from "./parts.tsx";
@@ -23,21 +29,25 @@ import {
   type Item,
   itemsOf,
 } from "./profile-draft.ts";
-import { type NewProjectForm, useOpen } from "./route.tsx";
+import { ModelsOf, ProfileModels } from "./profile-models.tsx";
+import { type NewProjectForm, type Route, useOpen } from "./route.tsx";
 
 export function ProfileScreen({
   name,
   forProject,
+  choose = false,
+  back,
 }: {
   name?: string | undefined;
   forProject?: NewProjectForm | undefined;
+  /** Open the dialog that chooses its models. */
+  choose?: boolean | undefined;
+  /** Where to go afterwards, instead of the list of profiles. */
+  back?: Route | undefined;
 }) {
   const rho = useRho();
   const open = useOpen();
-  const { data: profiles, error: profilesError } = useLoaded(
-    "profiles",
-    rho.profiles,
-  );
+  const { data: profiles, error: profilesError } = useProfiles();
   const { data: resources, error: resourcesError } = useLoaded(
     "resources",
     rho.resources,
@@ -48,7 +58,9 @@ export function ProfileScreen({
         label: "New project",
         open: () => open({ screen: "new-project", ...forProject }),
       }
-    : { label: "Profiles", open: () => open({ screen: "profiles" }) };
+    : back
+      ? { label: "Back", open: () => open(back) }
+      : { label: "Profiles", open: () => open({ screen: "profiles" }) };
   const saved = (profile: string) =>
     forProject
       ? open({ screen: "new-project", ...forProject, profile })
@@ -64,36 +76,16 @@ export function ProfileScreen({
       </Sheet>
     );
   }
-  if (resources.length === 0) {
-    return (
-      <Sheet title="New profile" parent={parent}>
-        <EmptyState
-          title="Your library is empty"
-          action={
-            <Button
-              kind="main"
-              onClick={() =>
-                open({
-                  screen: "add-resource",
-                  ...(forProject && { forProject }),
-                })
-              }
-            >
-              Add to library
-            </Button>
-          }
-        >
-          A profile picks from the library, so add something there first.
-        </EmptyState>
-      </Sheet>
-    );
-  }
   return (
     <Editor
       key={name}
       profile={profile}
       resources={resources}
       parent={parent}
+      choose={choose}
+      onAddResource={() =>
+        open({ screen: "add-resource", ...(forProject && { forProject }) })
+      }
       onSaved={saved}
     />
   );
@@ -103,15 +95,21 @@ function Editor({
   profile,
   resources,
   parent,
+  choose,
+  onAddResource,
   onSaved,
 }: {
   profile: ListedProfile | undefined;
   resources: ListedResource[];
   parent: { label: string; open: () => void };
+  choose: boolean;
+  onAddResource: () => void;
   onSaved: (name: string) => void;
 }) {
   const rho = useRho();
   const task = useTask();
+  const { data: servers } = useModels();
+  const [choosing, setChoosing] = useState(choose);
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const items = useMemo(
@@ -150,7 +148,7 @@ function Editor({
   const total = draft.picked.size;
   const canSave =
     changes !== undefined &&
-    total > 0 &&
+    (total > 0 || draft.models) &&
     (profile || name.trim()) &&
     !task.running;
   const save = async () => {
@@ -210,11 +208,30 @@ function Editor({
               hint="Lowercase letters, digits and dashes, starting with a letter."
             />
           )}
-          <SearchField
-            label="Find a resource"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          {items.length === 0 ? (
+            <EmptyState
+              outlined
+              title="Your library is empty"
+              action={<Button onClick={onAddResource}>Add to library</Button>}
+            >
+              Add skills and other resources there to pick them here. A profile
+              can also have only models.
+            </EmptyState>
+          ) : (
+            <>
+              <SearchField
+                label="Find a resource"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <p className="t-cap">
+                <strong>Sandbox</strong> copies are only for Pi.{" "}
+                <strong>Folder</strong> copies go in the project’s own{" "}
+                <span className="mono">.pi</span> folder, so your repo can track
+                them.
+              </p>
+            </>
+          )}
           {useCases(shown.flatMap(({ resource }) => resource ?? [])).map(
             ({ useCase }) => (
               <UseCase
@@ -243,7 +260,7 @@ function Editor({
               onPick={pick}
             />
           )}
-          {shown.length === 0 && (
+          {items.length > 0 && shown.length === 0 && (
             <p className="mid">
               Nothing in the library matches. Try a shorter name.
             </p>
@@ -256,25 +273,27 @@ function Editor({
               {total === 1 ? "resource" : "resources"} in this profile
             </p>
           </div>
-          <div className="section">
-            <h2 className="t-head">Where copies go</h2>
-            <p>
-              <strong>Sandbox</strong>
-              <span className="mid is-block">
-                Only Pi sees it. Copied in at every launch.
-              </span>
-            </p>
-            <p>
-              <strong>Folder</strong>
-              <span className="mid is-block">
-                Saved in the project’s own <span className="mono">.pi</span>{" "}
-                folder, so your repo can track it.
-              </span>
-            </p>
-          </div>
+          <ModelsOf
+            models={draft.models}
+            servers={servers}
+            onChoose={() => setChoosing(true)}
+          />
           <Settings settings={draft.settings} onSet={setSetting} />
         </section>
       </div>
+      {choosing && servers && (
+        <ProfileModels
+          profile={profile?.name ?? (name.trim() || "the new profile")}
+          models={draft.models}
+          servers={servers}
+          choosing={choose}
+          onUse={(models) => {
+            change({ models });
+            setChoosing(false);
+          }}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </Sheet>
   );
 }

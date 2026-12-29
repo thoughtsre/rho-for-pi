@@ -8,7 +8,16 @@ import {
   useRho,
   useTask,
 } from "../rho/context.tsx";
-import { capital, count, folderName, startModel } from "../rho/text.ts";
+import {
+  capital,
+  count,
+  firstModel,
+  folderName,
+  modelLabel,
+  serverName,
+  serverOf,
+} from "../rho/text.ts";
+import { useEnterKey } from "./enter-key.tsx";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
@@ -90,7 +99,7 @@ export function CheckSetup() {
       }
     >
       <Problem error={task.error ?? first.error} />
-      {checks && <Summary checks={checks} />}
+      {checks && <Summary checks={checks} project={project?.id} />}
       {checks &&
         groups.map(({ group, title }) => (
           <Group
@@ -103,8 +112,31 @@ export function CheckSetup() {
   );
 }
 
-function Summary({ checks }: { checks: Check[] }) {
-  const start = startModel(useModels().data)?.id;
+function Summary({
+  checks,
+  project: id,
+}: {
+  checks: Check[];
+  project: string | undefined;
+}) {
+  const rho = useRho();
+  const { data: servers } = useModels();
+  const { data: project } = useLoaded(`project ${id}`, async () =>
+    id === undefined ? undefined : rho.project(id),
+  );
+  // Without the project, rho can't say what Pi starts with in it.
+  const first =
+    id === undefined || project
+      ? firstModel(project?.models, servers)
+      : undefined;
+  const start = first && modelLabel(first, servers);
+  const server = first && serverOf(first, servers);
+  const refused =
+    server &&
+    checks.some(
+      ({ problem, provider }) =>
+        problem === "key" && provider === server.provider,
+    );
   const failed = checks.filter(({ status }) => status === "fail").length;
   const warned = checks.filter(({ status }) => status === "warn").length;
   if (failed > 0) {
@@ -113,8 +145,9 @@ function Summary({ checks }: { checks: Check[] }) {
         tone="error"
         title={`${failed} of ${count(checks.length, "check")} failed.`}
       >
-        Look at the failed ones below. Pi may not start, or some models may not
-        work.
+        {refused
+          ? `Pi starts with ${start} in this project, and ${serverName(server)} refused the key.`
+          : "Look at the failed ones below. Pi may not start, or some models may not work."}
       </Notice>
     );
   }
@@ -134,10 +167,21 @@ function Summary({ checks }: { checks: Check[] }) {
 
 function Group({ title, checks }: { title: string; checks: Check[] }) {
   const open = useOpen();
+  const task = useTask();
+  const enterKey = useEnterKey();
+  const { data: servers } = useModels();
   if (checks.length === 0) return null;
+  const askKey = (provider: string) =>
+    task.run(() =>
+      enterKey((server) => server.provider === provider, { replaces: true }),
+    );
+  const isMissing = (provider: string) =>
+    servers?.find((server) => server.provider === provider)?.keyStored ===
+    false;
   return (
     <section className="section is-tight">
       <h2 className="t-head">{title}</h2>
+      <Problem error={task.error} />
       <Table
         label={title}
         snug
@@ -150,6 +194,7 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
         ]}
         rows={checks.map((check) => {
           const { icon, word } = RESULTS[check.status];
+          const { provider } = check;
           return {
             id: check.name,
             check: checkName(check),
@@ -162,11 +207,23 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
             found: (
               <span className="reads selectable">{capital(check.message)}</span>
             ),
-            action: check.group !== "machine" && check.status === "fail" && (
-              <Button size="sm" onClick={() => open({ screen: "models" })}>
-                Open models
-              </Button>
-            ),
+            action:
+              check.problem === "key" && provider ? (
+                <Button
+                  size="sm"
+                  disabled={task.running}
+                  onClick={() => askKey(provider)}
+                >
+                  {isMissing(provider) ? "Enter key…" : "Replace key…"}
+                </Button>
+              ) : (
+                check.group !== "machine" &&
+                check.status === "fail" && (
+                  <Button size="sm" onClick={() => open({ screen: "models" })}>
+                    Open models
+                  </Button>
+                )
+              ),
           };
         })}
       />

@@ -167,6 +167,21 @@
       "0f0f"
     ],
     [
+      "model",
+      "remove",
+      "--provider",
+      "openai-api",
+      "--preview"
+    ],
+    [
+      "model",
+      "remove",
+      "--provider",
+      "openai-api",
+      "--approve",
+      "0f0f"
+    ],
+    [
       "project",
       "list",
       "--json"
@@ -226,6 +241,25 @@
       "limit=-1",
       "--unset",
       "defaultThinkingLevel",
+      "--models",
+      "openai-api/gpt-6.3-astra",
+      "local/org/model:8b",
+      "--json"
+    ],
+    [
+      "profile",
+      "edit",
+      "coding",
+      "--models",
+      "openai-api/gpt-6.3-astra",
+      "local/org/model:8b",
+      "--json"
+    ],
+    [
+      "profile",
+      "edit",
+      "coding",
+      "--default-models",
       "--json"
     ],
     [
@@ -273,10 +307,21 @@
     [
       "model",
       "add",
+      "--url",
+      "https://api.openai.com/v1"
+    ],
+    [
+      "model",
+      "add",
       "org/model:8b",
       "--provider",
       "local",
       "--start"
+    ],
+    [
+      "key",
+      "list",
+      "--json"
     ],
     [
       "doctor",
@@ -346,6 +391,16 @@
     [
       "wizard",
       "--review-later"
+    ],
+    [
+      "key",
+      "set",
+      "openai-api"
+    ],
+    [
+      "key",
+      "remove",
+      "openai-api"
     ]
   ]
 }
