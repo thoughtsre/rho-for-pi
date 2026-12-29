@@ -1,9 +1,10 @@
 # ADR-011: Profiles choose models, and sbx holds the API keys
 
-**Status**: Proposed
+**Status**: Accepted
 **Status history**:
 - 2026-12-29 — Proposed
 - 2026-12-29 — Subscription logins tested after this was written. [Issue #1](https://github.com/thoughtsre/rho-for-pi/issues/1) has the results, and a later ADR will cover them.
+- 2026-12-29 — Accepted. Pi answered with a real OpenAI key, which settles the open question.
 
 **Implementation**: the CLI and the app.
 

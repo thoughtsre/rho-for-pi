@@ -45,7 +45,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [008](docs/decisions/008-wizard-works-on-a-draft.md) — [Accepted] Pi changes rho's settings on a draft, which the user reviews
   - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
   - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
-  - [011](docs/decisions/011-profiles-choose-models.md) — [Proposed] profiles choose models, and `sbx` holds the API keys
+  - [011](docs/decisions/011-profiles-choose-models.md) — [Accepted] profiles choose models, and `sbx` holds the API keys
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
