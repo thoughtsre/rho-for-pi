@@ -8,7 +8,7 @@ rho runs the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-
 
 rho only starts the session. After that, you work in Pi's normal terminal interface.
 
-There is a macOS app and a command line. Use either, or both together.
+There is a macOS app and a command line. Use either, or both together: they share the same projects, library and models.
 
 ## Requirements
 
@@ -36,9 +36,33 @@ curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.
 
 To update either one, run its command again. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
 
-## Get started
+## Use the app
 
-The app takes you through these steps when you first open it. On the command line, connect to your model server, then check that everything works:
+Open rho from Applications. The first time, it helps you through three steps:
+
+1. **Check this Mac.** rho says what to fix if `sbx` or Git isn't ready.
+2. **Connect a model server.** Enter its address, then pick the models that Pi can use.
+3. **Choose your first folder.** It can be a Git repo or a plain folder.
+
+Then choose **Launch in iTerm** or **Launch in Terminal** on the project's page. The first time, macOS may ask whether rho can control iTerm. Allow it, or Pi can't open there directly.
+
+To continue an earlier session, choose **Resume** next to it. If the sandbox is stopped, choose **Start and show sessions** first.
+
+| In the sidebar | What it's for |
+| --- | --- |
+| **Projects** | Launch Pi, resume sessions, apply a profile, or delete a project |
+| **Ask Pi** | Tell Pi what to change in your library, profiles or models. You check the changes before rho saves them. |
+| **Library** | Add skills, extensions and other resources. You can drag them in from Finder. |
+| **Profiles** | Pick the resources and Pi settings for a kind of work |
+| **Models** | Add servers, and see the models that Pi can use |
+| **Sandboxes** | Reset, delete or clean up sandboxes |
+| **Check setup** | Find out why Pi can't start or can't reach its model |
+
+rho stays in the menu bar when you close its window. Click its icon to launch a project or see what is running. To end it, choose **Quit rho** there. Pi keeps running in its terminal.
+
+## Use the command line
+
+Connect to your model server, then check that everything works:
 
 ```bash
 rho model add
@@ -75,7 +99,7 @@ Pi works on a draft in its own sandbox. You review the changes before rho saves 
 
 If the folder is a project already, `rho init` asks how to apply the profile. A project gets its own copies, so later changes to the library or the profile don't affect it until you run `rho init` there again.
 
-## Commands
+### Commands
 
 Run `rho` on its own for a menu, or add `--help` to any command.
 
@@ -109,9 +133,17 @@ git clone https://github.com/thoughtsre/rho-for-pi.git
 cd rho-for-pi
 nvm install
 npm ci
+npm ci --prefix apps/desktop
 npm run check
-node src/cli/main.ts
 ```
+
+`npm run check` also needs Rust. See [what to install](docs/setup/requirements.md#to-develop-the-desktop-app).
+
+| Command | What it does |
+| --- | --- |
+| `node src/cli/main.ts` | Run the command line |
+| `npm --prefix apps/desktop run tauri dev` | Run the app |
+| `npm --prefix apps/desktop run dev` | Show the app in a browser with example data |
 
 Start with [AGENTS.md](AGENTS.md), which links to the design docs and lists the project's rules.
 
