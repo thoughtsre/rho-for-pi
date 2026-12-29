@@ -39,11 +39,10 @@ export type Route =
   | { screen: "models" }
   /** All of one server's models. */
   | { screen: "server-models"; provider: string }
-  /**
-   * `model` is the only one to tick, if there is one. `openai` starts with
-   * OpenAI's API instead of the user's own server.
-   */
-  | { screen: "add-server"; url?: string; model?: string; openai?: true }
+  /** The models that a server offers. `model` is the only one to tick. */
+  | { screen: "add-models"; provider: string; model?: string }
+  /** `openai` starts with OpenAI's API instead of the user's own server. */
+  | { screen: "add-server"; url?: string; openai?: true }
   /** Waits for `sbx` in the terminal. Open it with `useEnterKey`. */
   | {
       screen: "enter-key";

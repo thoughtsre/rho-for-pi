@@ -121,6 +121,9 @@ body {
   align-items: center;
   gap: var(--s2);
 }
+.line.is-far {
+  gap: 6px var(--s5);
+}
 .line.is-wide {
   gap: 6px var(--s3);
 }
@@ -276,6 +279,31 @@ body {
   margin: 0 -40px -40px;
   padding: 0 40px 24px;
   scroll-padding-top: 36px;
+}
+.rho-sheet > .rho-tablebox.is-scrolling:not(:last-child) {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+}
+/* What stays in view below a table that scrolls. */
+.sheet-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin: -20px -40px -40px;
+  padding: 16px 40px 24px;
+  border-top: 1px solid var(--line);
+}
+.sheet-foot-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+.sheet-foot-line .start-with {
+  flex: 0 1 300px;
+}
+.sheet-foot-line .rho-acts {
+  margin-left: auto;
 }
 .rho-tablebox.is-scrolling:focus-visible {
   outline-offset: -2px;
@@ -710,6 +738,14 @@ body {
 }
 .find-model {
   flex: 0 1 320px;
+}
+.model-sizes {
+  display: flex;
+  gap: var(--s4);
+}
+.model-sizes > * {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .notice-buttons {
   flex: none;

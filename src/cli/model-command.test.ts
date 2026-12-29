@@ -1037,6 +1037,22 @@ test("adds a server with a key from JSON", async () => {
     described({ needsKey: true, provider: "new2", baseUrl: "https://x/v1" }),
   );
   expect(start.error).toBeDefined();
+
+  // Another model for the same provider. It keeps its key, without saying so.
+  const sizes = { contextWindow: 1000, maxTokens: 100 };
+  const blocksAgain = watchBlocks();
+  const more = await rho(
+    "add --json-input",
+    undefined,
+    described({
+      models: [{ id: "later", ...sizes, images: false, thinking: false }],
+      start: undefined,
+    }),
+  );
+  expect(more.error).toBeUndefined();
+  expect(blocksAgain).toEqual([`${plain} localhost:9`]);
+  expect(saved().providers.new.apiKey).toBe("sbx-new");
+  expect(ids("new")).toContain("later");
 });
 
 test("lists which providers need a key, without calling that an error", async () => {

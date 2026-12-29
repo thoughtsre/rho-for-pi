@@ -406,7 +406,8 @@ export function demoData(): FakeData {
             start: false,
             added: false,
             offered: true,
-            contextWindow: 131_072,
+            // This one's size is for the user to type.
+            ...(id !== "phi-4-mini" && { contextWindow: 131_072 }),
             images: false,
           })),
         ],
@@ -899,6 +900,19 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
     },
     addModels: (models) => {
       const { provider, baseUrl, needsKey } = models;
+      const added = models.models.map((model) => ({
+        ...model,
+        start: false,
+        added: true,
+        offered: null,
+      }));
+      data.models = data.models.map((server) => {
+        if (server.provider !== provider) return server;
+        const others = server.models.filter(
+          ({ id }) => !added.some((model) => model.id === id),
+        );
+        return { ...server, models: [...others, ...added] };
+      });
       if (!data.models.some((server) => server.provider === provider))
         data.models = [
           ...data.models,
@@ -911,12 +925,7 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
               keyCommand: "sbx secret set-custom",
               keyStored: false,
             }),
-            models: models.models.map((model) => ({
-              ...model,
-              start: false,
-              added: true,
-              offered: null,
-            })),
+            models: added,
           },
         ];
       return note(["addModels", models], nothing);

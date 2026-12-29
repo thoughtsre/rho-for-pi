@@ -1,11 +1,20 @@
 import { type ReactNode, useState } from "react";
-import { Button, Menu, Notice, Table, Tag } from "../design/index.ts";
+import {
+  Button,
+  Menu,
+  type MenuItem,
+  Notice,
+  Table,
+  Tag,
+} from "../design/index.ts";
 import type { ListedProvider, ModelRef } from "../rho/client.ts";
 import { useProfiles, useRho, useTask } from "../rho/context.tsx";
 import { list } from "../rho/text.ts";
+import { AddModel } from "./add-model.tsx";
 import { DeleteKey, RemoveModel, RemoveServer } from "./delete-dialogs.tsx";
 import { useEnterKey } from "./enter-key.tsx";
 import { KeyNote } from "./key-users.tsx";
+import { useOpen } from "./route.tsx";
 
 type Model = ListedProvider["models"][number];
 
@@ -16,13 +25,14 @@ export function shownUrl(baseUrl: string): string {
 
 type Asked =
   | { is: "model"; server: ListedProvider; id: string }
-  | { is: "server" | "key"; server: ListedProvider };
+  | { is: "server" | "key" | "add"; server: ListedProvider };
 
 /** What the user can do with a server and its models. Show `dialogs` as well. */
 export function useServerActions(reload: () => void) {
   const rho = useRho();
   const task = useTask();
   const enterKey = useEnterKey();
+  const open = useOpen();
   const [asked, setAsked] = useState<Asked>();
   const close = () => setAsked(undefined);
   const done = () => {
@@ -37,6 +47,8 @@ export function useServerActions(reload: () => void) {
         <RemoveModel {...props} id={asked.id} />
       ) : asked.is === "server" ? (
         <RemoveServer {...props} />
+      ) : asked.is === "add" ? (
+        <AddModel {...props} />
       ) : (
         <DeleteKey {...props} />
       );
@@ -45,6 +57,20 @@ export function useServerActions(reload: () => void) {
     busy: task.running,
     error: task.error,
     dialogs,
+    /** How to add models. Undefined if the user has all that the server offers. */
+    adding: (server: ListedProvider): MenuItem | undefined => {
+      const { provider, models } = server;
+      if (models.some(({ added }) => !added))
+        return {
+          label: "Add models…",
+          onSelect: () => open({ screen: "add-models", provider }),
+        };
+      if (models.some(({ offered }) => offered !== null)) return undefined;
+      return {
+        label: "Add a model…",
+        onSelect: () => setAsked({ is: "add", server }),
+      };
+    },
     startWith: (model: ModelRef) =>
       task.run(() => rho.startWith(model)).then(reload),
     /** Enter the server's key, or another one if it has one. */

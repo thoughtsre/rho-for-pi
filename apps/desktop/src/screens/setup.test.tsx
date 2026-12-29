@@ -404,17 +404,38 @@ describe("Models", () => {
     expect(screen.getAllByRole("button", { name: /^Add (?!a )/ })).toHaveLength(
       3,
     );
+    const asked = () => called("models").filter(([, check]) => check).length;
+    const before = asked();
     await user.click(await button("12 more…"));
-    await heading("Add a model provider");
-    await screen.findByRole("checkbox", { name: "phi-4-mini" });
+    await heading("Add models from workstation");
+    expect(screen.getByText(/^15 models that you haven’t added/)).toBeTruthy();
     for (const name of ["glm-4.5-air", "gemma-3-27b", "phi-4-mini"])
       expect(screen.getByRole("checkbox", { name })).toHaveProperty(
         "checked",
         false,
       );
-    expect(called("probeServer")).toEqual([
-      ["probeServer", "https://workstation:8000/v1"],
-    ]);
+    disabled(await button("Add models"));
+    expect(called("probeServer")).toEqual([]);
+    expect(asked()).toBe(before);
+  });
+
+  test("offers to add models in the way that the provider allows", async () => {
+    const { user } = await showApp(
+      { screen: "models" },
+      { models: [...demoData().models, { ...ownServer(2), provider: "all" }] },
+    );
+    const first = async (provider: string) => {
+      await user.click(await button(`More for ${provider}`));
+      const [item] = await screen.findAllByRole("menuitem");
+      await user.keyboard("{Escape}");
+      return item?.textContent;
+    };
+    expect(await first("workstation")).toBe("Add models…");
+    // One needs a key, and the other doesn't answer.
+    expect(await first("openai-api")).toBe("Add a model…");
+    expect(await first("this-mac")).toBe("Add a model…");
+    // The user has all that this one offers.
+    expect(await first("all")).toBe("Remove provider…");
   });
 
   test("says if a key is missing, and which other keys sbx has", async () => {
@@ -663,6 +684,139 @@ describe("One provider's models", () => {
   });
 });
 
+describe("Add models from a provider", () => {
+  test("adds the ones that the user ticked, also if the search hides them", async () => {
+    const { user, called } = await showApp({ screen: "models" });
+    await user.click(await button("Add glm-4.5-air"));
+    await heading("Add models from workstation");
+    expect(
+      screen.getByRole("checkbox", { name: "glm-4.5-air" }),
+    ).toHaveProperty("checked", true);
+    await user.type(screen.getByRole("searchbox"), "GEMMA");
+    expect(screen.queryByRole("checkbox", { name: "glm-4.5-air" })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "gemma-3-27b" }));
+    await user.selectOptions(
+      screen.getByLabelText("Pi usually starts with"),
+      "gemma-3-27b",
+    );
+    await user.click(await button("Add 2 models"));
+    await heading("Models");
+    const sizes = { contextWindow: 131_072, maxTokens: 32_000 };
+    expect(called("addModels")).toEqual([
+      [
+        "addModels",
+        {
+          provider: "workstation",
+          baseUrl: "https://workstation:8000/v1",
+          models: [
+            { id: "glm-4.5-air", ...sizes, images: false, thinking: false },
+            { id: "gemma-3-27b", ...sizes, images: true, thinking: false },
+          ],
+          start: { provider: "workstation", id: "gemma-3-27b" },
+        },
+      ],
+    ]);
+  });
+
+  test("asks for a size that the server doesn't say", async () => {
+    const own = ownServer(2);
+    const { user, called } = await showApp(
+      { screen: "add-models", provider: "workstation" },
+      {
+        models: [
+          {
+            ...own,
+            models: [
+              ...own.models,
+              {
+                id: "new",
+                start: false,
+                added: false,
+                offered: true,
+                images: false,
+              },
+            ],
+          },
+        ],
+      },
+    );
+    // It is the only one, so it is ticked.
+    await screen.findByText(/doesn’t say how much context new has/);
+    disabled(await button("Add 1 model"));
+    await user.type(screen.getByLabelText("Context of new"), "16,384");
+    await user.click(await button("Add 1 model"));
+    await waitFor(() => expect(called("addModels")).toHaveLength(1));
+    const given = called("addModels")[0]?.[1];
+    expect(given).toMatchObject({
+      models: [{ id: "new", contextWindow: 16_384, maxTokens: 4096 }],
+    });
+    // Pi keeps the model that it starts with.
+    expect(given).not.toHaveProperty("start");
+  });
+
+  test("adds one by its ID if rho has no list", async () => {
+    const { user, called } = await showApp({
+      screen: "server-models",
+      provider: "openai-api",
+    });
+    await user.click(await button("Add a model…"));
+    const shown = await dialog("Add a model to openai-api");
+    expect(shown.getByText(/newer than rho’s list/)).toBeTruthy();
+    const add = shown.getByRole("button", { name: "Add model" });
+    await user.type(shown.getByLabelText("Model ID"), "gpt-4o");
+    await user.type(shown.getByLabelText("Context, in tokens"), "272,000");
+    expect(shown.getByText("You have this model already.")).toBeTruthy();
+    disabled(add);
+    await user.type(shown.getByLabelText("Model ID"), "-new");
+    await user.click(shown.getByRole("checkbox", { name: "Accepts images" }));
+    await user.click(add);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(called("addModels")).toEqual([
+      [
+        "addModels",
+        {
+          provider: "openai-api",
+          baseUrl: "https://api.openai.com/v1",
+          models: [
+            {
+              id: "gpt-4o-new",
+              contextWindow: 272_000,
+              maxTokens: 32_000,
+              images: true,
+              thinking: false,
+            },
+          ],
+        },
+      ],
+    ]);
+    // The page shows it at once.
+    await button("All 40");
+  });
+
+  test("keeps the dialog open if rho refuses the model", async () => {
+    const { user } = await showApp(
+      { screen: "models" },
+      { models: [officeServer(true)] },
+      (rho) => {
+        rho.addModels = async () => {
+          throw new RhoError("It has more maxTokens than its context window.");
+        };
+      },
+    );
+    await user.click(await button("More for office"));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Add a model…" }),
+    );
+    const shown = await dialog("Add a model to office");
+    expect(shown.queryByText(/OpenAI/)).toBeNull();
+    await user.type(shown.getByLabelText("Model ID"), "big");
+    await user.type(shown.getByLabelText("Context, in tokens"), "1000");
+    await user.click(shown.getByRole("button", { name: "Add model" }));
+    await shown.findByText(/more maxTokens than its context window/);
+    expect(shown.getByLabelText("Model ID")).toHaveProperty("value", "big");
+  });
+});
+
 describe("Add a provider", () => {
   const route = {
     screen: "add-server",
@@ -732,7 +886,7 @@ describe("Add a provider", () => {
     await screen.findByText("This server refused to answer");
     // A VPN could be the reason too, and then there is nothing to fill in.
     const needsKey = screen.getByRole("checkbox", {
-      name: /This server needs an API key/,
+      name: /This provider needs an API key/,
     });
     await user.click(needsKey);
     expect(screen.queryByLabelText("Model ID")).toBeNull();

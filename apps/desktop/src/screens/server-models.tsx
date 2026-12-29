@@ -49,6 +49,7 @@ export function ServerModels({ provider }: { provider: string }) {
   }
 
   const { needsKey } = server;
+  const adding = actions.adding(server);
   const added = server.models.filter((model) => model.added);
   const isUsed = ({ id }: { id: string }) =>
     needsKey === true && Boolean(usersOf?.(id).length);
@@ -65,9 +66,12 @@ export function ServerModels({ provider }: { provider: string }) {
       about={<span className="mono reads">{shownUrl(server.baseUrl)}</span>}
       gap={20}
       actions={
-        <Button kind="quiet" onClick={() => actions.removeServer(server)}>
-          Remove provider…
-        </Button>
+        <>
+          <Button kind="quiet" onClick={() => actions.removeServer(server)}>
+            Remove provider…
+          </Button>
+          {adding && <Button onClick={adding.onSelect}>{adding.label}</Button>}
+        </>
       }
     >
       <Problem error={actions.error ?? error} />

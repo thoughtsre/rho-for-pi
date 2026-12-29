@@ -5,10 +5,7 @@ import {
   Checkbox,
   Notice,
   Segmented,
-  Select,
   Sheet,
-  Table,
-  TableCheck,
   TextField,
 } from "../design/index.ts";
 import type { NewModels, ProbedServer, Rho, RhoError } from "../rho/client.ts";
@@ -20,42 +17,22 @@ import {
   useRho,
   useTask,
 } from "../rho/context.tsx";
-import { count, hasModels, list, startModel } from "../rho/text.ts";
+import { count, hasModels, startModel } from "../rho/text.ts";
 import { AddOpenAi } from "./add-openai.tsx";
 import { useEnterKey } from "./enter-key.tsx";
+import {
+  emptyRow,
+  isSized,
+  MissingSizes,
+  type ModelRow,
+  NewModelTable,
+  offeredRow,
+  StartWith,
+  toNewModel,
+} from "./model-form.tsx";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 import { shownUrl } from "./server-parts.tsx";
-
-/** One model in the form. Sizes are text until they are saved. */
-interface ModelRow {
-  key: string;
-  id: string;
-  on: boolean;
-  context: string;
-  output: string;
-  images: boolean;
-  thinking: boolean;
-}
-
-const format = (value: number | null) => value?.toLocaleString("en-GB") ?? "";
-const read = (text: string) => {
-  const digits = text.replace(/[,_\s]/g, "");
-  return /^\d+$/.test(digits) ? Number(digits) : 0;
-};
-/** The same suggestion as rho's own, for a context that the user types. */
-const suggestOutput = (context: number) =>
-  context ? format(Math.min(32_000, Math.max(1, Math.floor(context / 4)))) : "";
-
-const emptyRow = (): ModelRow => ({
-  key: crypto.randomUUID(),
-  id: "",
-  on: true,
-  context: "",
-  output: "",
-  images: false,
-  thinking: false,
-});
 
 type State =
   | { is: "asking" }
@@ -81,7 +58,6 @@ export function AddServer({
   ...given
 }: {
   url?: string | undefined;
-  model?: string | undefined;
   openai?: true | undefined;
 }) {
   const open = useOpen();
@@ -126,12 +102,10 @@ export function AddServer({
 
 function OwnServer({
   url: given = "",
-  model,
   onBack: back,
   onOpenAi,
 }: {
   url?: string | undefined;
-  model?: string | undefined;
   /** Go back to the models, or to the first steps. */
   onBack: () => void;
   /** The address is OpenAI's. */
@@ -163,17 +137,7 @@ function OwnServer({
       setUrl(shownUrl(server.baseUrl));
       setName(server.provider ?? server.suggestedName);
       const fresh = server.models.filter(({ added }) => !added);
-      setRows(
-        fresh.map(({ id, contextWindow, maxTokens, images }) => ({
-          key: id,
-          id,
-          on: model ? id === model : fresh.length === 1,
-          context: format(contextWindow),
-          output: format(maxTokens),
-          images,
-          thinking: false,
-        })),
-      );
+      setRows(fresh.map((model) => offeredRow(model, fresh.length === 1)));
     } catch (caught) {
       if (asked.current !== address) return;
       const error = toRhoError(caught);
@@ -224,29 +188,16 @@ function OwnServer({
   const on = rows.filter(
     (row) => row.on && (state?.is === "found" || row.id.trim()),
   );
-  const unsized = on.filter(({ context }) => read(context) === 0);
-  const noOutput = on.filter(
-    (row) => read(row.context) > 0 && read(row.output) === 0,
-  );
   const startId = start ?? (first ? "" : on[0]?.id);
   const ready =
-    on.length > 0 &&
-    unsized.length + noOutput.length === 0 &&
-    saveName !== "" &&
-    !task.running;
+    on.length > 0 && on.every(isSized) && saveName !== "" && !task.running;
   const save = async () => {
     const chosen = needsKey ? undefined : on.find(({ id }) => id === startId);
     const models: NewModels = {
       provider: saveName,
       baseUrl: found?.baseUrl ?? url.trim(),
       ...(locked && { needsKey: true }),
-      models: on.map(({ id, context, output, images, thinking }) => ({
-        id: id.trim(),
-        contextWindow: read(context),
-        maxTokens: read(output),
-        images,
-        thinking,
-      })),
+      models: on.map(toNewModel),
       ...(chosen && { start: { provider: saveName, id: chosen.id.trim() } }),
     };
     const saved = await task.run(async () => {
@@ -327,7 +278,7 @@ function OwnServer({
               onChange={(event) => setKey(event.target.checked)}
               note={`You enter it in ${terminal} in the next step. sbx keeps it, and rho never sees it.`}
             >
-              <span className="step-title">This server needs an API key</span>
+              <span className="step-title">This provider needs an API key</span>
             </Checkbox>
           )}
           {!needsKey && (
@@ -342,7 +293,7 @@ function OwnServer({
               <h2 className="t-head">Models to add</h2>
               <p className="mid">
                 {locked
-                  ? "rho can’t look these up without the key, so copy them from the server’s documentation."
+                  ? "rho can’t look these up without the key, so copy them from the provider’s documentation."
                   : offline
                     ? "rho can’t look these up, so copy them from your server."
                     : rows.length > 0
@@ -351,20 +302,9 @@ function OwnServer({
               </p>
             </div>
             {rows.length > 0 && (
-              <ModelTable rows={rows} manual={manual} onChange={change} />
+              <NewModelTable rows={rows} manual={manual} onChange={change} />
             )}
-            {unsized.length > 0 && (
-              <p className="t-cap danger-text">
-                {manual
-                  ? "Type in how much context each model has, such as 131,072."
-                  : `The server doesn’t say how much context ${list(unsized.map(({ id }) => id))} ${unsized.length === 1 ? "has" : "have"}. Type it in, such as 131,072.`}
-              </p>
-            )}
-            {noOutput.length > 0 && (
-              <p className="t-cap danger-text">
-                Type in a number for each max output.
-              </p>
-            )}
+            <MissingSizes rows={on} manual={manual} />
             {manual && (
               <div>
                 <Button
@@ -378,15 +318,12 @@ function OwnServer({
             )}
           </section>
           {on.length > 0 && !needsKey && (
-            <Select
-              className="start-with"
+            <StartWith
               label="Pi starts with"
+              current={first?.id}
+              ids={on.map(({ id }) => id)}
               value={startId}
-              onChange={(event) => setStart(event.target.value)}
-              options={[
-                ...(first ? [{ value: "", label: `${first.id}, as now` }] : []),
-                ...on.map(({ id }) => ({ value: id, label: id })),
-              ]}
+              onChange={setStart}
             />
           )}
           <Problem error={task.error} />
@@ -428,103 +365,6 @@ async function lockedAddress(rho: Rho, address: string): Promise<string> {
   return rho.probeServer(longer).then(
     () => base,
     (error) => (toRhoError(error).code === "needs-key" ? longer : base),
-  );
-}
-
-function ModelTable({
-  rows,
-  manual,
-  onChange,
-}: {
-  rows: ModelRow[];
-  /** The user types the IDs, because the server doesn't say them. */
-  manual: boolean;
-  onChange: (key: string, update: Partial<ModelRow>) => void;
-}) {
-  return (
-    <Table
-      label="Models to add"
-      snug
-      minWidth={660}
-      columns={[
-        { key: "model", title: manual ? "Model ID" : "Model", width: "32%" },
-        { key: "context", title: "Context, in tokens", width: "20%" },
-        { key: "output", title: "Max output", width: "20%" },
-        { key: "images", title: "Images", width: "14%" },
-        { key: "thinking", title: "Thinking", width: "14%" },
-      ]}
-      rows={rows.map((row, index) => {
-        const name = row.id || `model ${index + 1}`;
-        const set = (update: Partial<ModelRow>) => onChange(row.key, update);
-        return {
-          id: row.key,
-          model: manual ? (
-            <input
-              className="rho-input is-mono is-low"
-              aria-label="Model ID"
-              spellCheck={false}
-              value={row.id}
-              onChange={(event) => set({ id: event.target.value })}
-            />
-          ) : (
-            <label className="rho-pick">
-              <input
-                type="checkbox"
-                className="rho-check"
-                checked={row.on}
-                onChange={(event) => set({ on: event.target.checked })}
-              />
-              <span className="mono reads">{row.id}</span>
-            </label>
-          ),
-          context: (
-            <input
-              className="rho-input is-mono is-number"
-              inputMode="numeric"
-              aria-label={`Context of ${name}`}
-              aria-invalid={
-                row.on && !manual && read(row.context) === 0 ? true : undefined
-              }
-              placeholder="131,072"
-              disabled={!row.on}
-              value={row.context}
-              onChange={(event) =>
-                set({
-                  context: event.target.value,
-                  output: suggestOutput(read(event.target.value)),
-                })
-              }
-            />
-          ),
-          output: (
-            <input
-              className="rho-input is-mono is-number"
-              inputMode="numeric"
-              aria-label={`Max output of ${name}`}
-              disabled={!row.on}
-              value={row.output}
-              onChange={(event) => set({ output: event.target.value })}
-            />
-          ),
-          images: (
-            <TableCheck
-              label={`${name} accepts images`}
-              disabled={!row.on}
-              checked={row.images}
-              onChange={(event) => set({ images: event.target.checked })}
-            />
-          ),
-          thinking: (
-            <TableCheck
-              label={`${name} supports thinking`}
-              disabled={!row.on}
-              checked={row.thinking}
-              onChange={(event) => set({ thinking: event.target.checked })}
-            />
-          ),
-        };
-      })}
-    />
   );
 }
 

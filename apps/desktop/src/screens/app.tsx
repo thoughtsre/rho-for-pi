@@ -25,6 +25,7 @@ import {
   serverAnswers,
   startModel,
 } from "../rho/text.ts";
+import { AddModels } from "./add-models.tsx";
 import { AddResource } from "./add-resource.tsx";
 import { AddServer } from "./add-server.tsx";
 import { AskPi } from "./ask-pi.tsx";
@@ -59,6 +60,7 @@ const BELONGS: Partial<Record<ScreenName, string>> = {
   "add-resource": "library",
   profile: "profiles",
   "server-models": "models",
+  "add-models": "models",
   "add-server": "models",
   "enter-key": "models",
   "key-users": "models",
@@ -225,14 +227,17 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Models />;
     case "server-models":
       return <ServerModels key={route.provider} provider={route.provider} />;
+    case "add-models":
+      return (
+        <AddModels
+          key={route.provider}
+          provider={route.provider}
+          model={route.model}
+        />
+      );
     case "add-server":
       return (
-        <AddServer
-          key={`${route.url} ${route.model}`}
-          url={route.url}
-          model={route.model}
-          openai={route.openai}
-        />
+        <AddServer key={route.url} url={route.url} openai={route.openai} />
       );
     case "enter-key":
       return (

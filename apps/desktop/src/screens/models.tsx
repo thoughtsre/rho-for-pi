@@ -29,7 +29,7 @@ export function Models() {
   return (
     <Sheet
       title="Models"
-      about="Your own servers, and OpenAI’s API. Changes apply the next time you launch."
+      about="Where Pi’s models come from. Changes apply the next time you launch."
       actions={
         <>
           <Button kind="quiet" onClick={() => open({ screen: "ask" })}>
@@ -97,7 +97,9 @@ function Server({
     : needsKey
       ? added.filter(({ id }) => usersOf?.(id).length)
       : mostImportant(added);
+  const adding = actions.adding(server);
   const menu: MenuItem[] = [
+    ...(adding ? [adding] : []),
     ...(keyCommand
       ? [
           {
@@ -163,7 +165,9 @@ function Server({
               size="sm"
               icon="plus"
               label={`Add ${id}`}
-              onClick={() => open({ screen: "add-server", url, model: id })}
+              onClick={() =>
+                open({ screen: "add-models", provider, model: id })
+              }
             >
               {id}
             </Button>
@@ -172,7 +176,7 @@ function Server({
             <Button
               size="sm"
               kind="quiet"
-              onClick={() => open({ screen: "add-server", url })}
+              onClick={() => open({ screen: "add-models", provider })}
             >
               {more} more…
             </Button>
