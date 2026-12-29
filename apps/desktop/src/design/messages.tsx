@@ -219,9 +219,8 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
   );
 }
 
-/** A picture of what Pi can open: one folder inside the ring, the rest outside. */
+/** A picture of what Pi can open: one folder, with a ring around it. */
 export function Boundary({ folder }: { folder: string }) {
-  const outside = ["~/.ssh", "~/Documents", "~/.config/rho", "~/.pi"];
   return (
     <div className="rho-boundary">
       <svg width="280" height="280" viewBox="0 0 280 280" aria-hidden>
@@ -237,11 +236,6 @@ export function Boundary({ folder }: { folder: string }) {
         <div className="t-head rho-cut">{folder}</div>
         <div className="t-cap">Pi can read and change this</div>
       </div>
-      {outside.map((path) => (
-        <span key={path} className="mono rho-boundary-out">
-          {path}
-        </span>
-      ))}
     </div>
   );
 }

@@ -125,6 +125,72 @@ describe("New project", () => {
     );
   });
 
+  test("makes a profile on the way, even with an empty library", async () => {
+    const { rho, user } = await showApp(
+      { screen: "new-project" },
+      { profiles: [], resources: [] },
+    );
+    const { profiles, resources } = demoData();
+    rho.approve = async () => {
+      rho.data.resources = resources;
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    rho.saveProfile = async (_action, name) => {
+      // Not the first one, which a new project starts with anyway.
+      for (const [index, profile] of profiles.slice(0, 2).entries())
+        rho.data.profiles.push(index === 1 ? { ...profile, name } : profile);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    await user.type(await screen.findByLabelText("Folder"), "~/code/shop-api");
+    await user.click(await button("Create a profile"));
+
+    await heading("Your library is empty");
+    await user.click(await button("Add to library"));
+    await user.type(await screen.findByLabelText("Path"), "~/skills/commit");
+    await user.type(
+      screen.getByLabelText("Name of the new use-case"),
+      "coding",
+    );
+    await user.click(await button("Add to library"));
+    const shown = await dialog("Add to the library?");
+    const add = shown.getByRole("button", { name: "Add to library" });
+    await waitFor(() => enabled(add));
+    await user.click(add);
+
+    await user.type(await screen.findByLabelText("Name"), "writing");
+    await user.click(screen.getByRole("checkbox", { name: "research" }));
+    await user.click(await button("Save profile"));
+
+    expect(await screen.findByLabelText("Folder")).toHaveProperty(
+      "value",
+      "~/code/shop-api",
+    );
+    expect(
+      await screen.findByRole("radio", { name: /writing/ }),
+    ).toHaveProperty("checked", true);
+    await waitFor(async () => enabled(await button("Create project")));
+    expect(
+      screen.queryByRole("button", { name: "Create a profile" }),
+    ).toBeNull();
+  });
+
+  test("going back from a new profile keeps the folder", async () => {
+    const { user } = await showApp(
+      { screen: "new-project", folder: "/Users/ada/code/shop-api" },
+      { profiles: [] },
+    );
+    await user.click(await button("Create a profile"));
+    await screen.findByLabelText("Name");
+    const back = within(screen.getByRole("main")).getByRole("button", {
+      name: "New project",
+    });
+    await user.click(back);
+    expect(await screen.findByLabelText("Folder")).toHaveProperty(
+      "value",
+      "~/code/shop-api",
+    );
+  });
+
   test("offers to open a project that is there already", async () => {
     const { user } = await showApp({
       screen: "new-project",

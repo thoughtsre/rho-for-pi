@@ -43,7 +43,13 @@ const TYPES = [
 ];
 const NEW = "";
 
-export function AddResource({ path: given }: { path?: string | undefined }) {
+export function AddResource({
+  path: given,
+  forProject,
+}: {
+  path?: string | undefined;
+  forProject?: string | undefined;
+}) {
   const rho = useRho();
   const open = useOpen();
   const short = useShortPath();
@@ -85,13 +91,21 @@ export function AddResource({ path: given }: { path?: string | undefined }) {
     const path = await rho.host.choose("folder", "Choose a use-case folder");
     if (path) setAdding(operations.addResources([path], {}));
   };
-  const back = () => open({ screen: "library" });
+  const back = () =>
+    open(
+      forProject === undefined
+        ? { screen: "library" }
+        : { screen: "profile", forProject },
+    );
 
   return (
     <div className={over ? "drop-target is-dropping" : "drop-target"}>
       <Sheet
         title="Add to library"
-        parent={{ label: "Library", open: back }}
+        parent={{
+          label: forProject === undefined ? "Library" : "New profile",
+          open: back,
+        }}
         gap={24}
       >
         <div className="columns is-far">

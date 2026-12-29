@@ -27,13 +27,20 @@ import {
 } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
-export function NewProject({ folder: given }: { folder?: string | undefined }) {
+export function NewProject({
+  folder: given,
+  profile: made,
+}: {
+  folder?: string | undefined;
+  /** The one that the user just made for this project. */
+  profile?: string | undefined;
+}) {
   const rho = useRho();
   const open = useOpen();
   const short = useShortPath();
   const { home } = useAbout();
   const [text, setText] = useState(given ? short(given) : "");
-  const [picked, setPicked] = useState<string | null>();
+  const [picked, setPicked] = useState<string | null | undefined>(made);
   const { data: profiles } = useLoaded("profiles", rho.profiles);
   const { data: projects } = useProjects();
   const overwrites = useOverwrites();
@@ -103,6 +110,19 @@ export function NewProject({ folder: given }: { folder?: string | undefined }) {
                 }}
               />
             </div>
+            {profiles?.length === 0 && (
+              <div className="line">
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    open({ screen: "profile", forProject: text.trim() })
+                  }
+                >
+                  Create a profile
+                </Button>
+                <span className="t-cap">You’ll come back here afterwards.</span>
+              </div>
+            )}
           </div>
           {existing ? (
             <Notice

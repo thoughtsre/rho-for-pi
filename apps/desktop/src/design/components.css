@@ -630,18 +630,17 @@
 /* Boundary */
 .rho-boundary {
   position: relative;
-  width: 360px;
-  height: 330px;
+  width: 280px;
+  height: 280px;
 }
 .rho-boundary > svg {
   position: absolute;
-  left: 40px;
-  top: 20px;
+  inset: 0;
 }
 .rho-boundary-in {
   position: absolute;
-  left: 80px;
-  top: 104px;
+  left: 40px;
+  top: 84px;
   width: 200px;
   display: flex;
   flex-direction: column;
@@ -651,10 +650,6 @@
 }
 .rho-boundary-in .rho-cut {
   max-width: 200px;
-}
-.rho-boundary-out {
-  position: absolute;
-  color: var(--ink-3);
 }
 
 @media (prefers-reduced-transparency: reduce) {

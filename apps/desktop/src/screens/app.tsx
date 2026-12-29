@@ -129,7 +129,9 @@ function Navigation({
   const isProject = route.screen === "project" || route.screen === "launch";
   const current = isProject
     ? `project ${route.id}`
-    : (BELONGS[route.screen] ?? route.screen);
+    : "forProject" in route
+      ? "new-project"
+      : (BELONGS[route.screen] ?? route.screen);
   const select = (id: string) => {
     if (id.startsWith("project "))
       onOpen({ screen: "project", id: id.slice("project ".length) });
@@ -169,7 +171,13 @@ function Screen({ route }: { route: Route }): ReactNode {
     case "welcome":
       return <Welcome />;
     case "new-project":
-      return <NewProject key={route.folder} folder={route.folder} />;
+      return (
+        <NewProject
+          key={route.folder}
+          folder={route.folder}
+          profile={route.profile}
+        />
+      );
     case "project":
       return <Project key={route.id} id={route.id} />;
     case "launch":
@@ -181,11 +189,23 @@ function Screen({ route }: { route: Route }): ReactNode {
     case "library":
       return <Library />;
     case "add-resource":
-      return <AddResource key={route.path} path={route.path} />;
+      return (
+        <AddResource
+          key={route.path}
+          path={route.path}
+          forProject={route.forProject}
+        />
+      );
     case "profiles":
       return <Profiles />;
     case "profile":
-      return <ProfileScreen key={route.name} name={route.name} />;
+      return (
+        <ProfileScreen
+          key={route.name}
+          name={route.name}
+          forProject={route.forProject}
+        />
+      );
     case "models":
       return <Models />;
     case "add-server":

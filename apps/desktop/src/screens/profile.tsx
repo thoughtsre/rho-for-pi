@@ -25,7 +25,13 @@ import {
 } from "./profile-draft.ts";
 import { useOpen } from "./route.tsx";
 
-export function ProfileScreen({ name }: { name?: string | undefined }) {
+export function ProfileScreen({
+  name,
+  forProject,
+}: {
+  name?: string | undefined;
+  forProject?: string | undefined;
+}) {
   const rho = useRho();
   const open = useOpen();
   const { data: profiles, error: profilesError } = useLoaded(
@@ -37,10 +43,17 @@ export function ProfileScreen({ name }: { name?: string | undefined }) {
     rho.resources,
   );
   const profile = profiles?.find((item) => item.name === name);
-  const parent = {
-    label: "Profiles",
-    open: () => open({ screen: "profiles" }),
-  };
+  const isForProject = forProject !== undefined;
+  const parent = isForProject
+    ? {
+        label: "New project",
+        open: () => open({ screen: "new-project", folder: forProject }),
+      }
+    : { label: "Profiles", open: () => open({ screen: "profiles" }) };
+  const saved = (profile: string) =>
+    isForProject
+      ? open({ screen: "new-project", folder: forProject, profile })
+      : parent.open();
   const error = profilesError ?? resourcesError;
   if (!profiles || !resources || (name && !profile)) {
     return (
@@ -60,7 +73,12 @@ export function ProfileScreen({ name }: { name?: string | undefined }) {
           action={
             <Button
               kind="main"
-              onClick={() => open({ screen: "add-resource" })}
+              onClick={() =>
+                open({
+                  screen: "add-resource",
+                  ...(isForProject && { forProject }),
+                })
+              }
             >
               Add to library
             </Button>
@@ -77,6 +95,7 @@ export function ProfileScreen({ name }: { name?: string | undefined }) {
       profile={profile}
       resources={resources}
       parent={parent}
+      onSaved={saved}
     />
   );
 }
@@ -85,10 +104,12 @@ function Editor({
   profile,
   resources,
   parent,
+  onSaved,
 }: {
   profile: ListedProfile | undefined;
   resources: ListedResource[];
   parent: { label: string; open: () => void };
+  onSaved: (name: string) => void;
 }) {
   const rho = useRho();
   const task = useTask();
@@ -135,14 +156,11 @@ function Editor({
     !task.running;
   const save = async () => {
     if (!changes) return;
+    const saving = profile?.name ?? name.trim();
     const done = await task.run(() =>
-      rho.saveProfile(
-        profile ? "edit" : "create",
-        profile?.name ?? name.trim(),
-        changes,
-      ),
+      rho.saveProfile(profile ? "edit" : "create", saving, changes),
     );
-    if (done) parent.open();
+    if (done) onSaved(saving);
   };
   const undo = () => {
     untouched.current = true;
