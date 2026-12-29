@@ -23,14 +23,14 @@ import {
   type Item,
   itemsOf,
 } from "./profile-draft.ts";
-import { useOpen } from "./route.tsx";
+import { type NewProjectForm, useOpen } from "./route.tsx";
 
 export function ProfileScreen({
   name,
   forProject,
 }: {
   name?: string | undefined;
-  forProject?: string | undefined;
+  forProject?: NewProjectForm | undefined;
 }) {
   const rho = useRho();
   const open = useOpen();
@@ -43,16 +43,15 @@ export function ProfileScreen({
     rho.resources,
   );
   const profile = profiles?.find((item) => item.name === name);
-  const isForProject = forProject !== undefined;
-  const parent = isForProject
+  const parent = forProject
     ? {
         label: "New project",
-        open: () => open({ screen: "new-project", folder: forProject }),
+        open: () => open({ screen: "new-project", ...forProject }),
       }
     : { label: "Profiles", open: () => open({ screen: "profiles" }) };
   const saved = (profile: string) =>
-    isForProject
-      ? open({ screen: "new-project", folder: forProject, profile })
+    forProject
+      ? open({ screen: "new-project", ...forProject, profile })
       : parent.open();
   const error = profilesError ?? resourcesError;
   if (!profiles || !resources || (name && !profile)) {
@@ -76,7 +75,7 @@ export function ProfileScreen({
               onClick={() =>
                 open({
                   screen: "add-resource",
-                  ...(isForProject && { forProject }),
+                  ...(forProject && { forProject }),
                 })
               }
             >

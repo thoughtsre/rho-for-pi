@@ -36,10 +36,6 @@ export const DEMOS: Record<string, Demo> = {
   NewProject: {
     route: { screen: "new-project", folder: "/Users/ada/code/shop-api" },
   },
-  NewProjectNoProfile: {
-    route: { screen: "new-project", folder: "/Users/ada/code/shop-api" },
-    data: () => ({ profiles: [] }),
-  },
   Launching: {
     route: DOCS,
     data: ({ launch }) => ({ launchWaits: true, launch: launch.slice(0, 6) }),

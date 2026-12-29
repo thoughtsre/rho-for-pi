@@ -169,26 +169,28 @@ describe("New project", () => {
       await screen.findByRole("radio", { name: /writing/ }),
     ).toHaveProperty("checked", true);
     await waitFor(async () => enabled(await button("Create project")));
-    expect(
-      screen.queryByRole("button", { name: "Create a profile" }),
-    ).toBeNull();
   });
 
-  test("going back from a new profile keeps the folder", async () => {
-    const { user } = await showApp(
-      { screen: "new-project", folder: "/Users/ada/code/shop-api" },
-      { profiles: [] },
-    );
-    await user.click(await button("Create a profile"));
-    await screen.findByLabelText("Name");
-    const back = within(screen.getByRole("main")).getByRole("button", {
-      name: "New project",
+  test("going back from a new profile keeps the folder and the pick", async () => {
+    const { user } = await showApp({
+      screen: "new-project",
+      folder: "/Users/ada/code/shop-api",
     });
-    await user.click(back);
-    expect(await screen.findByLabelText("Folder")).toHaveProperty(
-      "value",
-      "~/code/shop-api",
-    );
+    for (const name of [/^research/, /^No profile/]) {
+      await user.click(await screen.findByRole("radio", { name }));
+      await user.click(await button("Create a profile"));
+      await screen.findByLabelText("Name");
+      const main = within(screen.getByRole("main"));
+      await user.click(main.getByRole("button", { name: "New project" }));
+      expect(await screen.findByLabelText("Folder")).toHaveProperty(
+        "value",
+        "~/code/shop-api",
+      );
+      expect(await screen.findByRole("radio", { name })).toHaveProperty(
+        "checked",
+        true,
+      );
+    }
   });
 
   test("offers to open a project that is there already", async () => {

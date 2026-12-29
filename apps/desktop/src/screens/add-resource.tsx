@@ -14,7 +14,7 @@ import { useAbout, useLoaded, useRho, useShortPath } from "../rho/context.tsx";
 import { useDrops } from "../rho/drops.ts";
 import { resourceName } from "../rho/text.ts";
 import { Changed, Facts, Problem } from "./parts.tsx";
-import { useOpen } from "./route.tsx";
+import { type NewProjectForm, useOpen } from "./route.tsx";
 
 const TYPES = [
   { id: "skill", label: "Skill", shape: "A folder with a SKILL.md" },
@@ -48,7 +48,7 @@ export function AddResource({
   forProject,
 }: {
   path?: string | undefined;
-  forProject?: string | undefined;
+  forProject?: NewProjectForm | undefined;
 }) {
   const rho = useRho();
   const open = useOpen();
@@ -93,9 +93,7 @@ export function AddResource({
   };
   const back = () =>
     open(
-      forProject === undefined
-        ? { screen: "library" }
-        : { screen: "profile", forProject },
+      forProject ? { screen: "profile", forProject } : { screen: "library" },
     );
 
   return (
@@ -103,7 +101,7 @@ export function AddResource({
       <Sheet
         title="Add to library"
         parent={{
-          label: forProject === undefined ? "Library" : "New profile",
+          label: forProject ? "New profile" : "Library",
           open: back,
         }}
         gap={24}
