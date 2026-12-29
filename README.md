@@ -36,6 +36,20 @@ curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.
 
 To update either one, run its command again. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
 
+### Build the app yourself
+
+First [install Rust and the Xcode tools](docs/setup/requirements.md#to-develop-the-desktop-app). Then run this in a clone of the repo:
+
+```bash
+nvm install
+npm ci
+npm ci --prefix apps/desktop
+scripts/build-app.sh --dmg
+open apps/desktop/src-tauri/target/release/bundle/dmg/rho_*.dmg
+```
+
+Drag rho to Applications. If you have rho already, quit it first. This app is signed only for the Mac that built it.
+
 ## Use the app
 
 Open rho from Applications. The first time, it helps you through three steps:
