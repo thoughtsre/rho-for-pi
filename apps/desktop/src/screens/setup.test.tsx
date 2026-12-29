@@ -135,10 +135,9 @@ describe("Profiles", () => {
     ]);
   });
 
-  test("a new one needs a name and a resource", async () => {
+  test("a new one can have resources and settings", async () => {
     const { user, called } = await showApp({ screen: "profile" });
     await user.type(await screen.findByLabelText("Name"), "writing");
-    disabled(await button("Save profile"));
     await user.click(screen.getByRole("checkbox", { name: "research" }));
     await user.click(await button("Add a setting"));
     await user.type(screen.getByLabelText("Setting"), "compaction");
@@ -159,6 +158,45 @@ describe("Profiles", () => {
         set: { compaction: { enabled: false } },
       },
     ]);
+  });
+
+  test("a new one needs only a name", async () => {
+    const { user, called } = await showApp({ screen: "profile" });
+    await screen.findByText(/^This is plain Pi/);
+    disabled(await button("Save profile"));
+    await user.type(await screen.findByLabelText("Name"), "plain");
+    await user.click(await button("Save profile"));
+    await heading("Profiles");
+    expect(called("saveProfile")[0]).toMatchObject([
+      "saveProfile",
+      "create",
+      "plain",
+      { add: [], set: {} },
+    ]);
+  });
+
+  test("says why one without models can't start Pi", async () => {
+    const { user } = await showApp(
+      { screen: "profiles" },
+      { models: [openAiServer(true)], profiles: [] },
+    );
+    await screen.findByText(/OpenAI gets your prompts and code/);
+    await user.click(await button("New profile"));
+    const shown = await dialog("Models for the new profile");
+    await user.click(shown.getByRole("button", { name: "Cancel" }));
+    await screen.findByText("Pi has no model in this profile");
+    await user.type(screen.getByLabelText("Name"), "plain");
+    enabled(await button("Save profile"));
+  });
+
+  test("doesn't ask for models if one needs no key", async () => {
+    const { user } = await showApp({ screen: "profiles" }, { profiles: [] });
+    await heading("No profiles yet");
+    expect(screen.queryByText(/need an API key/)).toBeNull();
+    await user.click(await button("New profile"));
+    await screen.findByLabelText("Name");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Pi has no model in this profile")).toBeNull();
   });
 
   test("lists the models that the user chose, with the first one to start", async () => {
@@ -287,7 +325,6 @@ describe("Profiles", () => {
     );
     await heading("Your library is empty");
     await user.type(await screen.findByLabelText("Name"), "writing");
-    disabled(await button("Save profile"));
     await user.click(await button("Choose models…"));
     const shown = await dialog("Models for writing");
     await user.click(
@@ -947,6 +984,63 @@ describe("OpenAI", () => {
     });
     // Only the click opened a terminal.
     expect(called("setKey")).toHaveLength(1);
+  });
+
+  test("alone, leads to a profile without resources, and then a project", async () => {
+    const { rho, user, called } = await showApp(
+      { screen: "add-server", openai: true },
+      { ...{ projects: [], sandboxes: [], models: [] }, profiles: [] },
+    );
+    await user.click(await button("Add and enter key…"));
+    await heading("Enter the key in Terminal");
+    rho.answerKey("openai-api", true);
+    window.dispatchEvent(new Event("focus"));
+
+    await heading("Who can use OpenAI?");
+    await screen.findByText(/^Your models need an API key\. They can spend/);
+    await button("Later");
+    await user.click(await button("Create a profile"));
+    const shown = await dialog("Models for the new profile");
+    await user.click(shown.getByRole("checkbox", { name: "gpt-6.3-astra" }));
+    await user.click(shown.getByRole("button", { name: "Use this model" }));
+    await user.type(screen.getByLabelText("Name"), "plain");
+    await user.click(await button("Save profile"));
+
+    await heading("Who can use OpenAI?");
+    await screen.findByText(/^No project uses it yet. Lists 1 OpenAI model/);
+    expect(screen.queryByText(/They can spend your money/)).toBeNull();
+    await user.click(await button("Done"));
+    await user.click(await button("Choose a folder…"));
+    expect(await screen.findByRole("radio", { name: /^plain/ })).toHaveProperty(
+      "checked",
+      true,
+    );
+    const create = await button("Create project");
+    await waitFor(() => enabled(create));
+    await user.click(create);
+    await waitFor(() =>
+      expect(called("approve")).toEqual([
+        ["approve", ["init", "--profile", "plain"], "preview-1"],
+      ]),
+    );
+  });
+
+  test("reminds in Models until a profile lists a model", async () => {
+    const { user } = await showApp(
+      { screen: "models" },
+      { models: [openAiServer(true)], profiles: [] },
+    );
+    await screen.findByText("No profile uses these models yet");
+    await user.click(await button("Choose who can use them…"));
+    await user.click(await button("Create a profile"));
+    const shown = await dialog("Models for the new profile");
+    await user.click(shown.getByRole("checkbox", { name: "gpt-6.3-astra" }));
+    await user.click(shown.getByRole("button", { name: "Use this model" }));
+    await user.type(screen.getByLabelText("Name"), "plain");
+    await user.click(await button("Save profile"));
+    await user.click(await button("Done"));
+    await screen.findByText("Used by plain");
+    expect(screen.queryByText("No profile uses these models yet")).toBeNull();
   });
 
   test("offers another try if the terminal didn't open", async () => {

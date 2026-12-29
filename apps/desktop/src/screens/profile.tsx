@@ -147,10 +147,7 @@ function Editor({
   const changes = changesOf(items, saved, draft, !profile);
   const total = draft.picked.size;
   const canSave =
-    changes !== undefined &&
-    (total > 0 || draft.models) &&
-    (profile || name.trim()) &&
-    !task.running;
+    changes !== undefined && (profile || name.trim()) && !task.running;
   const save = async () => {
     if (!changes) return;
     const saving = profile?.name ?? name.trim();
@@ -215,7 +212,7 @@ function Editor({
               action={<Button onClick={onAddResource}>Add to library</Button>}
             >
               Add skills and other resources there to pick them here. A profile
-              can also have only models.
+              also works without any.
             </EmptyState>
           ) : (
             <>
@@ -272,6 +269,11 @@ function Editor({
             <p className="mid">
               {total === 1 ? "resource" : "resources"} in this profile
             </p>
+            {total === 0 && (
+              <p className="mid">
+                This is plain Pi. You can add resources later.
+              </p>
+            )}
           </div>
           <ModelsOf
             models={draft.models}

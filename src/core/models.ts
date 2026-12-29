@@ -7,7 +7,12 @@ import {
   replaceFile,
   writeJson,
 } from "./json.ts";
-import { isOpenAi, newPlaceholder, readPlaceholder } from "./model-keys.ts";
+import {
+  isOpenAi,
+  newPlaceholder,
+  readPlaceholder,
+  whyListed,
+} from "./model-keys.ts";
 import { OPENAI_MODELS } from "./openai-models.ts";
 
 export interface ModelConfig {
@@ -108,7 +113,10 @@ export function selectModels(data: unknown, list?: string[]): ModelSelection {
     throw new UserError(
       list
         ? `models.json has none of the models that this project may use: ${list.join(", ")}. Add one with "rho model add", or change the list with "rho profile edit" and apply the profile again.`
-        : 'Every model in models.json needs an API key, so a project can use one only if its profile lists it. Use "rho profile edit <name> --models <provider/id>", and apply the profile with "rho init".',
+        : `${whyListed(
+            providers.filter(({ models }) => models.length > 0),
+            true,
+          )} List them with "rho profile create <name> --models <provider/id>", or with "rho profile edit" for a profile that you have. Then apply it with "rho init --profile <name> --update".`,
       "no-allowed-model",
     );
   }
@@ -277,6 +285,14 @@ export function modelRefs(providers: Provider[]): ModelRef[] {
 /** What Pi starts with in a project that doesn't list its models. */
 export function startModel(providers: Provider[]): ModelRef | undefined {
   return modelRefs(providers.filter(({ needsKey }) => !needsKey))[0];
+}
+
+/**
+ * Whether there are models, and all of them need an API key. A project then has
+ * a model only if its profile lists one.
+ */
+export function needsList(providers: Provider[]): boolean {
+  return modelRefs(providers).length > 0 && !startModel(providers);
 }
 
 export interface NewModel {

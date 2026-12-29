@@ -19,7 +19,7 @@ import {
 } from "../rho/launches.tsx";
 import { capital, count, firstModel, folderName, list } from "../rho/text.ts";
 import { ResetSandbox } from "./delete-dialogs.tsx";
-import { SameCommand, useTerminalQuestion } from "./parts.tsx";
+import { SameCommand, useTerminalQuestion, WhyListed } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
 /** One launch, step by step. Closes when Pi's terminal is open. */
@@ -230,19 +230,24 @@ function NoModel({ launch: { folder, target, error } }: { launch: Launch }) {
   const isReady =
     profile?.models !== undefined &&
     firstModel(profile.models, servers) !== undefined;
-  const chooses = profile && (
+  const mustCreate =
+    profiles !== undefined &&
+    !profile &&
+    !profiles.some(({ models }) => models && firstModel(models, servers));
+  // The first step is about the project's own profile, or a new one.
+  const edit = (
     <Button
       kind={isReady ? "standard" : "main"}
       onClick={() =>
         open({
           screen: "profile",
-          name: profile.name,
+          ...(profile && { name: profile.name }),
           choose: true,
           back: { screen: "launch", id, folder },
         })
       }
     >
-      Choose models…
+      {profile ? "Choose models…" : "Create a profile"}
     </Button>
   );
   return (
@@ -251,7 +256,10 @@ function NoModel({ launch: { folder, target, error } }: { launch: Launch }) {
         {project?.models ? (
           <p className="reads selectable">{capital(error?.message ?? "")}</p>
         ) : (
-          `All of your models need an API key, and ${name} doesn’t list any of them.`
+          <>
+            <p>{name} doesn’t list any model.</p>
+            <WhyListed />
+          </>
         )}
       </Notice>
       <ol>
@@ -261,24 +269,34 @@ function NoModel({ launch: { folder, target, error } }: { launch: Launch }) {
             done={isReady}
             title={`Choose models for the ${profile.name} profile`}
             note="Pi starts with the first one."
-            action={chooses}
+            action={edit}
+          />
+        )}
+        {mustCreate && (
+          <NextStep
+            number={1}
+            title="Create a profile that lists models"
+            note="It doesn’t need any resources."
+            action={edit}
           />
         )}
         <NextStep
-          number={profile ? 2 : 1}
+          number={profile || mustCreate ? 2 : 1}
           title={
             profile
               ? `Apply ${profile.name} to ${name} again`
-              : `Apply a profile that lists models to ${name}`
+              : mustCreate
+                ? `Apply it to ${name}`
+                : `Apply a profile that lists models to ${name}`
           }
           note={
             profile
               ? "The project has its own copy of the list."
-              : "Only a profile can give a project models that need an API key."
+              : "The project gets its own copy of the list."
           }
           action={
             <Button
-              kind={!profile || isReady ? "main" : "standard"}
+              kind={isReady || !(profile || mustCreate) ? "main" : "standard"}
               onClick={() => open({ screen: "project", id, apply: true })}
             >
               Apply a profile

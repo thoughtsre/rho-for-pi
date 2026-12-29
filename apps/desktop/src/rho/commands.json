@@ -248,6 +248,12 @@
     ],
     [
       "profile",
+      "create",
+      "plain",
+      "--json"
+    ],
+    [
+      "profile",
       "edit",
       "coding",
       "--models",

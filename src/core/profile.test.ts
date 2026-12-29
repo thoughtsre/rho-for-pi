@@ -234,6 +234,16 @@ test("sets and unsets settings", () => {
   });
 });
 
+test("a profile can lose its last resource, and its list of models", () => {
+  const profile = {
+    ...empty,
+    resources: [{ resource: "c/skills/x", scope: "user" as const }],
+    models: ["a/1"],
+  };
+  const changes = { remove: ["c"], defaultModels: true };
+  expect(changeProfile(profile, changes, library)).toEqual(empty);
+});
+
 test.each<[string, ProfileChanges, string]>([
   ["one name added and removed", { add: ["c"], remove: ["c"] }, "is in both"],
   [
@@ -254,7 +264,6 @@ test.each<[string, ProfileChanges, string]>([
     "doesn't pick",
   ],
   ["a scope for a package", { repoLevel: ["c/packages/ms"] }, "is a package"],
-  ["removing every pick", { remove: ["c"] }, "leave nothing"],
   ["a name that is picked already", { add: ["d/skills/X"] }, "same name"],
   ["two new picks with one name", { add: ["c", "d/skills/X"] }, "same name"],
   [

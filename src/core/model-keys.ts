@@ -16,6 +16,26 @@ export function isOpenAi({ host }: Pick<Provider, "host">): boolean {
   return host === OPENAI_HOST;
 }
 
+/**
+ * Why a model that needs an API key has to be in a profile's list. Takes the
+ * providers that need a key, and whether the user has only their models.
+ */
+export function whyListed(
+  providers: Pick<Provider, "name" | "host">[],
+  areAll: boolean,
+): string {
+  const names = new Set(
+    providers.map((item) => (isOpenAi(item) ? "OpenAI" : item.name)),
+  );
+  const who = [...names].join(", ").replace(/, ([^,]*)$/, " and $1");
+  const sent = `and ${who} ${names.size === 1 ? "gets" : "get"} your prompts and code`;
+  const needs = `${areAll ? "Your" : "These"} models need an API key`;
+  const risk = providers.some(isOpenAi)
+    ? `${needs}. They can spend your money, ${sent}.`
+    : `${needs}, ${sent}.`;
+  return `${risk} So rho gives them only to projects whose profile lists them.`;
+}
+
 /** The placeholder for a new provider's key. */
 export function newPlaceholder(provider: string): string {
   return `${PREFIX}${provider}`;

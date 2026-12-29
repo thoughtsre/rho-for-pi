@@ -9,9 +9,15 @@ import {
 } from "../design/index.ts";
 import type { ListedProfile, ListedProvider } from "../rho/client.ts";
 import { useModels, useProfiles, useProjects } from "../rho/context.tsx";
-import { byType, count, firstModel, modelLabel } from "../rho/text.ts";
+import {
+  byType,
+  count,
+  firstModel,
+  modelLabel,
+  needsList,
+} from "../rho/text.ts";
 import { RemoveProfile } from "./delete-dialogs.tsx";
-import { Problem } from "./parts.tsx";
+import { Problem, WhyListed } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
 export function Profiles() {
@@ -20,7 +26,9 @@ export function Profiles() {
   const { data: servers } = useModels();
   const { data: projects } = useProjects();
   const [removing, setRemoving] = useState<string>();
-  const create = () => open({ screen: "profile" });
+  const mustList = needsList(servers);
+  const create = () =>
+    open({ screen: "profile", ...(mustList && { choose: true }) });
   const appliedTo = (name: string) => {
     const number =
       projects?.filter(({ profile }) => profile === name).length ?? 0;
@@ -43,10 +51,18 @@ export function Profiles() {
     >
       <Problem error={error} />
       {profiles?.length === 0 && (
-        <EmptyState title="No profiles yet">
-          Pick resources from your library for one kind of work, such as coding
-          or research.
-        </EmptyState>
+        <>
+          <EmptyState title="No profiles yet">
+            A profile has the models, settings and resources for one kind of
+            work, such as coding or research. It can also have no resources, for
+            plain Pi.
+          </EmptyState>
+          {mustList && (
+            <Notice icon="lock" title="You need one to use your models">
+              <WhyListed />
+            </Notice>
+          )}
+        </>
       )}
       {profiles && profiles.length > 0 && (
         <>

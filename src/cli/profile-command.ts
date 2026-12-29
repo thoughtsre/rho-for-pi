@@ -2,10 +2,12 @@ import { type Command, Option } from "commander";
 import { UserError } from "../core/errors.ts";
 import { entryKind } from "../core/files.ts";
 import { type Resource, readLibrary } from "../core/library.ts";
+import { whyListed } from "../core/model-keys.ts";
 import {
   type ModelRef,
   modelName,
   modelRefs,
+  needsList,
   type Provider,
   readProviders,
 } from "../core/models.ts";
@@ -69,24 +71,20 @@ export function addProfileCommand(
 
   const create = command
     .command("create")
-    .description("pick the resources for a new profile")
+    .description("make a profile, and pick its resources and models")
     .argument("[name]", "such as coding. Without one, rho asks.");
   addChangeOptions(create).action(
     async (given: string | undefined, options: ChangeOptions) => {
       if (given !== undefined) await assertNewProfile(libraryDir, given);
       const library = await readLibrary(libraryDir);
-      if (hasChanges(options) && !options.add && !options.models) {
-        assertNotEmpty(library);
-        throw new UserError(
-          "Say what the new profile picks, with --add or --models.",
-        );
-      }
-      if (!options.models && !(await asksForModels(places, undefined))) {
-        assertNotEmpty(library);
-      }
       const name = given ?? (await askNewName(libraryDir, ui));
       const empty = { name, resources: [], packages: [], settings: {} };
-      await changeAndSave(places, empty, options, library, ui);
+      // A name is enough, so there is nothing to ask without a terminal.
+      if (hasChanges(options) || !ui.prompts) {
+        await changeAndSave(places, empty, options, library, ui);
+      } else {
+        await pickAndSave(places, empty, library, ui);
+      }
     },
   );
 
@@ -106,7 +104,11 @@ export function addProfileCommand(
       const name = await selectProfile(libraryDir, given, "change", ui);
       const profile = await readProfile(libraryDir, name);
       const library = await readLibrary(libraryDir);
-      await changeAndSave(places, profile, options, library, ui);
+      if (hasChanges(options)) {
+        await changeAndSave(places, profile, options, library, ui);
+      } else {
+        await pickAndSave(places, profile, library, ui);
+      }
     });
 
   command
@@ -261,13 +263,6 @@ async function askNewName(
   );
 }
 
-function assertNotEmpty(library: Resource[]): void {
-  if (library.length > 0) return;
-  throw new UserError(
-    'The library is empty, so there is nothing to pick. Add to it with "rho resource add".',
-  );
-}
-
 /** Stop if the user cancelled the question. */
 function saved<T>(answer: T | undefined): T {
   if (answer === undefined) {
@@ -284,16 +279,16 @@ export function describeModels(models: string[] | undefined): string {
 /** Whether the lists should ask for models too, and not only for resources. */
 async function asksForModels(
   { modelsFile }: Places,
-  profile: Profile | undefined,
+  profile: Profile,
 ): Promise<boolean> {
-  if (profile?.models) return true;
+  if (profile.models) return true;
   const providers = await readProviders(modelsFile);
   return providers.some(
     ({ needsKey, models }) => needsKey && models.length > 0,
   );
 }
 
-/** Make the changes in the options. Without any, show the checkboxes. */
+/** Make the changes in the options. */
 async function changeAndSave(
   places: Places,
   profile: Profile,
@@ -301,10 +296,6 @@ async function changeAndSave(
   library: Resource[],
   ui: Ui,
 ): Promise<void> {
-  if (!hasChanges(options)) {
-    await pickAndSave(places, profile, library, ui);
-    return;
-  }
   const { libraryDir, modelsFile } = places;
   const providers = await readProviders(modelsFile);
   const known = modelRefs(providers).map(modelName);
@@ -320,6 +311,7 @@ async function changeAndSave(
   report(places, profile, changed, providers, ui);
 }
 
+/** Ask with checkboxes what to change. */
 async function pickAndSave(
   places: Places,
   profile: Profile,
@@ -327,32 +319,23 @@ async function pickAndSave(
   ui: Ui,
 ): Promise<void> {
   const { libraryDir, modelsFile } = places;
-  const withModels = await asksForModels(places, profile);
-  // With an empty library, a profile can still be about models only.
-  const onlyModels =
-    withModels && library.length === 0 && profile.resources.length === 0;
-  if (!onlyModels) assertNotEmpty(library);
   if (!ui.prompts) {
     throw new UserError(
       "Picking resources from a list needs a terminal. Without one, name them with --add or --models, or use the other options that --help shows.",
     );
   }
   const before = currentPicks(profile, library);
-  const picked = onlyModels
-    ? []
-    : saved(
-        await chooseResources(library, before, ui.prompts, findPickProblem),
-      );
+  const picked =
+    library.length === 0
+      ? []
+      : saved(
+          await chooseResources(library, before, ui.prompts, findPickProblem),
+        );
   const providers = await readProviders(modelsFile);
-  const models = withModels
+  const models = (await asksForModels(places, profile))
     ? await askModelList(providers, profile.models, ui.prompts)
     : profile.models;
   const changed = { ...withPicks(profile, picked, library), models };
-  if (onlyModels && !models && changed.packages.length === 0) {
-    throw new UserError(
-      "The profile has no resources and no models, so nothing was saved.",
-    );
-  }
   await saveProfile(libraryDir, changed);
   for (const id of missingResources(profile, library)) {
     ui.notify(`Dropped ${id}, because it isn't in the library any more.`);
@@ -439,6 +422,17 @@ function report(
   }
   ui.print(`Saved profile ${after.name}: ${countPicks(after)}`);
   if (after.models) ui.print(`Models: ${describeModels(after.models)}`);
+  if (after.resources.length + after.packages.length === 0) {
+    ui.print(
+      `This is plain Pi. To add resources later, use "rho resource add" and "rho profile edit ${after.name}".`,
+    );
+  }
+  if (!after.models && needsList(providers)) {
+    const keyed = providers.filter(({ models }) => models.length > 0);
+    ui.notify(
+      `${whyListed(keyed, true)} This one lists none yet. To choose them: rho profile edit ${after.name} --models <provider/id>`,
+    );
+  }
   ui.print(
     `To change its settings or scopes, use "rho profile edit ${after.name}" with --set, --unset, --repo-level or --user-level, or edit ${profileFile(libraryDir, after.name)}`,
   );

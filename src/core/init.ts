@@ -8,6 +8,7 @@ import {
 import { UserError } from "./errors.ts";
 import { ensureSandbox } from "./launch.ts";
 import { bullets } from "./library.ts";
+import { readSelection } from "./models.ts";
 import { storagePaths } from "./paths.ts";
 import type { Approve } from "./plan.ts";
 import { listProfiles, type Profile, readProfile } from "./profile.ts";
@@ -101,7 +102,23 @@ export async function init(options: InitOptions): Promise<Project> {
   if (!prepared) {
     notify(`Put skills, extensions and other resources in ${project.dir}`);
   }
+  await warnWithoutModel(project, options);
   return project;
+}
+
+/** Say so now if the first launch would stop, because no model is allowed. */
+async function warnWithoutModel(
+  { models }: Project,
+  { home, notify }: InitOptions,
+): Promise<void> {
+  try {
+    await readSelection(storagePaths(home).modelsFile, models);
+  } catch (error) {
+    if (!(error instanceof UserError)) throw error;
+    // The launch explains any other problem, such as a missing file.
+    if (error.code !== "no-allowed-model") return;
+    notify(`Pi can't start in this project yet. ${error.message}`);
+  }
 }
 
 const NOTHING = {

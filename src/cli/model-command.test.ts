@@ -793,7 +793,22 @@ test("adds a model that needs a key, after blocking its server", async () => {
   );
   // The test server has no certificate.
   expect(out).toContain("secret.allowPlaintextHTTP");
+  expect(out).toContain(
+    "These models need an API key, and office gets your prompts and code.",
+  );
+  expect(out).toContain("rho profile create <name> --models office/new");
+});
+
+test("names the command for a profile that is there already", async () => {
+  locked = true;
+  write(
+    home,
+    ".config/rho/library/profiles/mine.json",
+    JSON.stringify({ schemaVersion: 1, name: "mine" }),
+  );
+  const { out } = await rho(`${KEYED} --url ${url}`);
   expect(out).toContain("rho profile edit <name> --models office/new");
+  expect(out).toContain("rho init --profile <name> --update");
 });
 
 test("finds /v1 for a server that refuses every address", async () => {
@@ -915,7 +930,8 @@ test("sets up OpenAI's API by asking only for the key", async () => {
     ...{ reasoning: true, ...known?.settings },
   });
   expect(out).toContain(`Added ${OPENAI_MODELS.length} models (openai-api)`);
-  expect(out).toContain("\n  rho profile edit <name>\n");
+  expect(out).toContain("\n  rho profile create <name>\n");
+  expect(out).toContain("They can spend your money, and OpenAI gets");
 
   // The next time, only the key can be missing.
   fake.sandboxes.blockNetwork = async () => {};

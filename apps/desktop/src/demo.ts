@@ -42,6 +42,10 @@ export const DEMOS: Record<string, Demo> = {
   NewProject: {
     route: { screen: "new-project", folder: "/Users/ada/code/shop-api" },
   },
+  NewProjectOpenAI: {
+    route: { screen: "new-project", folder: "/Users/ada/code/shop-api" },
+    data: () => ({ models: [openAiServer(true)], profiles: [] }),
+  },
   Launching: {
     route: DOCS,
     data: ({ launch }) => ({ launchWaits: true, launch: launch.slice(0, 6) }),
@@ -68,9 +72,22 @@ export const DEMOS: Record<string, Demo> = {
       ),
     }),
   },
+  LaunchNoProfile: {
+    route: DOCS,
+    data: () => ({
+      models: [openAiServer(true)],
+      profiles: [],
+      launch: [{ type: "started", step: "folder" }],
+      launchError: new RhoError("No model.", "no-allowed-model"),
+    }),
+  },
   Library: { route: { screen: "library" } },
   AddResource: { route: { screen: "add-resource" } },
   Profiles: { route: { screen: "profiles" } },
+  ProfilesOpenAI: {
+    route: { screen: "profiles" },
+    data: () => ({ models: [openAiServer(true)], profiles: [] }),
+  },
   Profile: { route: { screen: "profile", name: "coding" } },
   ProfileModels: {
     route: { screen: "profile", name: "coding", choose: true },

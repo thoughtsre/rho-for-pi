@@ -93,6 +93,7 @@ test("the app's allow-list has every command", async () => {
   await rho.profiles();
   const models = ["openai-api/gpt-6.3-astra", "local/org/model:8b"];
   await rho.saveProfile("create", "coding", { ...changes, models });
+  await rho.saveProfile("create", "plain", {});
   await rho.saveProfile("edit", "coding", { models });
   await rho.saveProfile("edit", "coding", { defaultModels: true });
   await rho.saveProfile("edit", "coding", changes);

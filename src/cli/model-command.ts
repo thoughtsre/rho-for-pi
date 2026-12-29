@@ -5,6 +5,7 @@ import {
   keyCommand,
   plainHttpNote,
   removeKeyCommand,
+  whyListed,
 } from "../core/model-keys.ts";
 import {
   fetchModels,
@@ -19,6 +20,7 @@ import {
   modelName,
   modelRefs,
   type NewModels,
+  needsList,
   networkHost,
   type Provider,
   readModelSettings,
@@ -124,7 +126,14 @@ export function addModelCommand(
       const saved = after.find(({ name }) => name === provider);
       if (saved?.needsKey && models.length > 0) {
         if (saved.placeholder) await storeKey(saved, context);
-        explainList(saved, models, ui);
+        // A profile that rho can't read is still a profile.
+        const isFirst = await listProfiles(libraryDir).then(
+          (profiles) => profiles.length === 0,
+          () => false,
+        );
+        ui.print("");
+        ui.print(whyListed([saved], needsList(after)));
+        explainList(saved, models, isFirst, ui);
       }
     },
   );
@@ -287,6 +296,8 @@ function assertCanStart(
 function explainList(
   { name: provider }: Provider,
   models: { id: string }[],
+  /** There is no profile yet to change. */
+  isFirst: boolean,
   { print, prompts }: Ui,
 ): void {
   const names =
@@ -295,10 +306,9 @@ function explainList(
       : models.map(({ id }) => modelName({ provider, id }));
   // With a terminal, the profile's own questions show a list.
   const list = prompts ? "" : ` --models ${names.join(" ")}`;
-  print("");
-  print("No project can use it until its profile lists it:");
-  print(`  rho profile edit <name>${list}`);
-  print("  rho init --profile <name> --update");
+  print(isFirst ? "To make your first profile:" : "To change a profile:");
+  print(`  rho profile ${isFirst ? "create" : "edit"} <name>${list}`);
+  print(`  rho init --profile <name>${isFirst ? "" : " --update"}`);
 }
 
 function isSame(a: ModelRef, b: ModelRef | undefined): boolean {

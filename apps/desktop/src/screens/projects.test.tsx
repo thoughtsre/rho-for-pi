@@ -171,6 +171,47 @@ describe("New project", () => {
     await waitFor(async () => enabled(await button("Create project")));
   });
 
+  test("starts from a profile with a model if every model needs a key", async () => {
+    const plain = { file: "", resources: [], packages: [], settings: {} };
+    const { user } = await showApp(
+      { screen: "new-project", folder: "/Users/ada/code/shop-api" },
+      {
+        models: [openAiServer(true)],
+        profiles: [{ ...plain, name: "bare" }, ...demoData().profiles],
+      },
+    );
+    expect(
+      await screen.findByRole("radio", { name: /^coding/ }),
+    ).toHaveProperty("checked", true);
+    await user.click(screen.getByRole("radio", { name: /^bare/ }));
+    await screen.findByText(/^The bare profile gives it no model/);
+    await waitFor(async () => enabled(await button("Create project")));
+  });
+
+  test("picks nothing if no profile has a model that can be used", async () => {
+    const { user } = await showApp(
+      { screen: "new-project", folder: "/Users/ada/code/shop-api" },
+      { models: [openAiServer(true)], profiles: [] },
+    );
+    await screen.findByText(/OpenAI gets your prompts and code/);
+    const none = await screen.findByRole("radio", { name: /^No profile/ });
+    expect(none).toHaveProperty("checked", false);
+    disabled(await button("Create project"));
+    await user.click(none);
+    await screen.findByText("Pi can’t start in this project yet");
+    await waitFor(async () => enabled(await button("Create project")));
+    await user.click(await button("Create a profile"));
+    await dialog("Models for the new profile");
+  });
+
+  test("starts with no profile if a model needs no key", async () => {
+    await showApp({ screen: "new-project" }, { profiles: [] });
+    expect(
+      await screen.findByRole("radio", { name: /^No profile/ }),
+    ).toHaveProperty("checked", true);
+    expect(screen.queryByText("Pi can’t start in this project yet")).toBeNull();
+  });
+
   test("going back from a new profile keeps the folder and the pick", async () => {
     const { user } = await showApp({
       screen: "new-project",
@@ -406,6 +447,27 @@ describe("Launching", () => {
     await screen.findByText("Apply coding to docs-site again");
     await user.click(await button("Apply a profile"));
     await dialog("Apply a profile to docs-site");
+  });
+
+  test("starts with a new profile if none lists a model", async () => {
+    const { user } = await showApp(DOCS, {
+      ...{ models: [openAiServer(true)], profiles: [] },
+      launch: [{ type: "started", step: "folder" }],
+      launchError: new RhoError("No model.", "no-allowed-model"),
+    });
+    await user.click(await button("Launch in Terminal"));
+    await screen.findByText("Create a profile that lists models");
+    await screen.findByText(/OpenAI gets your prompts and code/);
+    await user.click(await button("Create a profile"));
+    const shown = await dialog("Models for the new profile");
+    await user.click(shown.getByRole("checkbox", { name: "gpt-6.3-astra" }));
+    await user.click(shown.getByRole("button", { name: "Use this model" }));
+    await user.type(screen.getByLabelText("Name"), "plain");
+    await user.click(await button("Save profile"));
+    await screen.findByText("Apply a profile that lists models to docs-site");
+    await user.click(await button("Apply a profile"));
+    const apply = await dialog("Apply a profile to docs-site");
+    expect(apply.getByLabelText("Profile")).toHaveProperty("value", "plain");
   });
 
   test("shows any other problem in rho's words", async () => {

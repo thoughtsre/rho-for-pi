@@ -404,5 +404,5 @@ test("gives the wizard no model that needs a key, and blocks its server", async 
 
   data.providers = { paid };
   writeFileSync(file, JSON.stringify(data));
-  expect((await run()).result).toContain("needs an API key");
+  expect((await run()).result).toContain("need an API key");
 });

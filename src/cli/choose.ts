@@ -136,13 +136,15 @@ export async function chooseResources(
   let initial = picked;
   while (true) {
     const chosen = await prompts.selectMany({
-      message: "Which resources? Space on a use-case picks all of it.",
+      message:
+        "Which resources? Space on a use-case picks all of it. Pick none for plain Pi.",
       choices: resources.map((value) => ({
         value,
         label: label(value),
         group: value.useCase,
       })),
       initial,
+      optional: true,
     });
     const problem = chosen && findProblem(chosen);
     if (!problem) return chosen;

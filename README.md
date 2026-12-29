@@ -18,7 +18,7 @@ There is a macOS app and a command line. Use either, or both together: they shar
 - [Docker Sandboxes (`sbx`)](https://docs.docker.com/sandboxes-cli/install/), signed in with `sbx login`. You don't need Docker Desktop.
 - Node.js 26.15 or later, for the command line. The app has its own.
 - Git
-- An OpenAI-compatible model server, on this Mac or another machine
+- An OpenAI-compatible model server, on this Mac or another machine, or an OpenAI API key
 
 ## Install
 
@@ -94,6 +94,20 @@ rho launch
 ```
 
 The folder can be a Git repo or a plain folder. To continue an earlier session, run `rho resume`.
+
+### Start with only OpenAI
+
+A project can use a model that needs an API key only if its profile lists it. These models can spend your money, and OpenAI gets your prompts and code. So create a profile first. It doesn't need any resources:
+
+```bash
+rho model add              # choose OpenAI's API, then enter the key
+rho profile create plain   # choose the models
+cd my-project
+rho init --profile plain
+rho launch
+```
+
+In the app, choose **Use OpenAI's API…** and enter the key. Then choose **Create a profile**, and pick that profile for your project.
 
 ### Add your own skills and extensions
 

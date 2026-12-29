@@ -216,7 +216,7 @@ These commands manage the library. Existing projects keep their copies.
 
 | Command | What it does |
 | --- | --- |
-| `rho profile create [name] [<options>]` | Pick the resources for a new profile, from a list or with options |
+| `rho profile create [name] [<options>]` | Make a profile, and pick its resources and models from a list or with options |
 | `rho profile edit [name] [<options>]` | Change a profile, from a list or with options |
 | `rho profile list` | List profiles |
 | `rho profile show [name]` | Show a profile, and where its file is |
@@ -224,15 +224,28 @@ These commands manage the library. Existing projects keep their copies.
 
 ### Picking from a list
 
-Without options, `create` and `edit` show the library as checkboxes. This needs a terminal:
+Without options, `create` and `edit` show the library as checkboxes in a terminal:
 
 - Press Space on a resource to pick or clear it, or on a use-case for all of its resources.
 - Press Enter to save, or Esc to cancel.
 - If two picks have the same name, rho says so and asks again, with the picks kept.
+- Pick nothing for plain Pi. If the library is empty, rho skips this list.
+
+Without a terminal, `create <name>` saves an empty profile, and `edit` needs an option.
 
 rho then asks which models the profile's projects may use, and which one Pi starts with. It asks only if a model in `models.json` needs an API key, or the profile has a list already. Pick none for every model that needs no key.
 
 `edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. A resource that left the library is dropped.
+
+### If every model needs an API key
+
+A project then has a model only if its profile lists one. rho says why, and which command to use, in these places:
+
+- After `rho profile create` or `edit`, if the profile lists no models.
+- After `rho init`, if the new project has no model. It still creates the project.
+- When a launch stops with `no-allowed-model`.
+
+`rho model add` says the same after adding a model that needs a key, even if other models need none.
 
 ### Changing a profile with options
 
@@ -266,7 +279,7 @@ Names:
 Changes:
 
 - Only what is named changes. Unlike the checkboxes, options don't update other packages or drop resources that left the library.
-- `create` needs `--add` or `--models`. A profile can have models and no resources, but not neither.
+- `create` needs only a name. A profile can have no resources, no models, or neither.
 - `--models` refuses a model that isn't in `models.json`. rho says when a new one sends prompts and code to a provider that needs an API key.
 - rho saves nothing if any name matches nothing, or if two options contradict each other.
 - A scope can only be given to a picked resource, and not to a package.

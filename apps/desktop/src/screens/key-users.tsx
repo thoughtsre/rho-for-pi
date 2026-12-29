@@ -1,7 +1,7 @@
 import { Button, Notice, Row, Sheet } from "../design/index.ts";
 import { useModels, useProfiles, useProjects } from "../rho/context.tsx";
 import { count, serverName, serverOf } from "../rho/text.ts";
-import { Problem } from "./parts.tsx";
+import { Problem, WhyListed } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
 /** Which profiles can use a server that has its API key. */
@@ -24,6 +24,8 @@ export function KeyUsers({ provider }: { provider: string }) {
       0,
   }));
   const isUsed = rows?.some(({ lists }) => lists > 0);
+  const isFirst = rows?.length === 0;
+  const create = () => open({ screen: "profile", choose: true, back });
   return (
     <Sheet
       title={`Who can use ${name}?`}
@@ -37,11 +39,17 @@ export function KeyUsers({ provider }: { provider: string }) {
       <section className="stack-5 narrow">
         <Problem error={error} />
         {server?.keyNote && <KeyNote>{server.keyNote}</KeyNote>}
+        {rows && !isUsed && server && (
+          <Notice icon="lock">
+            <WhyListed server={server} />
+          </Notice>
+        )}
         <div className="lines">
           <h2 className="t-head">Profiles</h2>
-          {rows?.length === 0 && (
+          {isFirst && (
             <p className="mid">
-              You have none yet. Make one that lists the models to use.
+              You have none yet. Create one that lists the models to use. It
+              doesn’t need any resources.
             </p>
           )}
           <ul>
@@ -76,28 +84,33 @@ export function KeyUsers({ provider }: { provider: string }) {
               />
             ))}
           </ul>
-          <div className="welcome-actions">
-            <Button
-              size="sm"
-              icon="plus"
-              onClick={() => open({ screen: "profile", back })}
-            >
-              New profile
-            </Button>
-          </div>
+          {!isFirst && (
+            <div className="welcome-actions">
+              <Button size="sm" icon="plus" onClick={create}>
+                New profile
+              </Button>
+            </div>
+          )}
         </div>
-        <Notice>
-          Projects keep their own copies. After you change a profile, apply it
-          again to each project that should use {name}.
-        </Notice>
-        <div>
+        {!isFirst && (
+          <Notice>
+            Projects keep their own copies. After you change a profile, apply it
+            again to each project that should use {name}.
+          </Notice>
+        )}
+        <div className="line">
+          {isFirst && (
+            <Button kind="main" onClick={create}>
+              Create a profile
+            </Button>
+          )}
           <Button
-            kind="main"
+            kind={isFirst ? "quiet" : "main"}
             onClick={() =>
               open({ screen: projects?.length === 0 ? "home" : "models" })
             }
           >
-            Done
+            {isFirst ? "Later" : "Done"}
           </Button>
         </div>
       </section>

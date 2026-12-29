@@ -276,6 +276,46 @@ test("asks which profile to use, and how to apply it", async () => {
   expect(asked).toEqual([undefined, undefined, undefined, "mode", "coding"]);
 });
 
+/** Leaves only a model that needs a key. */
+const useKeyServer = () =>
+  write(
+    home,
+    ".config/rho/models.json",
+    JSON.stringify({
+      providers: {
+        paid: {
+          baseUrl: "https://paid.example/v1",
+          apiKey: "sbx-paid",
+          models: [{ id: "p" }],
+        },
+      },
+    }),
+  );
+
+test("applies an empty profile", async () => {
+  await saveCoding({});
+  const { dir, profile } = await apply();
+  expect(profile).toBe("coding");
+  expect(contents(dir)).toEqual([]);
+  expect(messages.join("\n")).not.toContain("can't start");
+});
+
+test("says if a new project has no model, and still creates it", async () => {
+  useKeyServer();
+  await saveCoding({});
+  await apply();
+  expect(messages.at(-1)).toContain("Pi can't start in this project yet");
+  expect(messages.at(-1)).toContain("rho profile create <name>");
+  expect(await projects()).toHaveLength(1);
+});
+
+test("says nothing if the profile of a new project lists a model", async () => {
+  useKeyServer();
+  await saveCoding({}, { models: ["paid/p"] });
+  await apply();
+  expect(messages.join("\n")).not.toContain("can't start");
+});
+
 test("explains what is missing when there is nobody to ask", async () => {
   await saveCoding({ "skills/commit": "user" });
   await expect(apply({ mode: "update" })).rejects.toThrow(

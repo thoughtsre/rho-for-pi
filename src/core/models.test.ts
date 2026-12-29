@@ -12,8 +12,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   addModels,
+  needsList,
   parseModelConfig,
   parseModelList,
+  parseProviders,
   readModelConfig,
   readProviders,
   removeModel,
@@ -136,7 +138,10 @@ test("stops if a project has no model left", () => {
   const { paid } = mixed.providers;
   const code = "no-allowed-model";
   expect(() => selectModels({ providers: { paid } })).toThrow(
-    expect.objectContaining({ code }),
+    expect.objectContaining({
+      code,
+      message: expect.stringContaining("rho profile create"),
+    }),
   );
   expect(() => selectModels(mixed, ["gone/x"])).toThrow(
     expect.objectContaining({ code, message: expect.stringContaining("gone") }),
@@ -145,6 +150,14 @@ test("stops if a project has no model left", () => {
     defaultModel: undefined,
     models: ["paid/p1", "paid/p2"],
   });
+});
+
+test("a project needs a list only if every model needs a key", () => {
+  const { paid } = mixed.providers;
+  const needs = (providers: object) => needsList(parseProviders({ providers }));
+  expect(needs({ paid })).toBe(true);
+  expect(needs({ ...mixed.providers })).toBe(false);
+  expect(needs({})).toBe(false);
 });
 
 test("refuses a placeholder that could be part of another command", () => {

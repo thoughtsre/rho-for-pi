@@ -99,7 +99,9 @@ test("says how to start when there is nothing yet", async () => {
   expect((await rho("resource list --json")).out).toBe("[]");
   expect((await rho("profile list")).out).toContain("rho profile create");
   expect((await rho("profile list --json")).out).toBe("[]");
-  await expect(rho("profile create coding", ENTER)).rejects.toThrow("empty");
+  const { asked, out } = await rho("profile create coding", ENTER);
+  expect(asked).toEqual([]);
+  expect(out).toContain("add resources later");
 });
 
 test("creates a profile from picked resources and use-cases", async () => {
@@ -139,7 +141,6 @@ test("creates a profile from picked resources and use-cases", async () => {
 });
 
 test("asks for a new profile's name, until it is a good one", async () => {
-  await expect(run("profile create", [])).rejects.toThrow("library is empty");
   await rho("resource add coding");
   await rho("profile create mine", ["coding"]);
   const { said } = await rho("profile create", "../x", "mine", "other", [
@@ -153,11 +154,28 @@ test("asks for a new profile's name, until it is a good one", async () => {
   await expect(run("profile create", [])).rejects.toThrow("nothing was saved");
 });
 
-test("saves nothing if cancelled, or without a terminal", async () => {
+test("a new profile needs only a name", async () => {
+  const empty = { resources: [], packages: [], settings: {} };
+  await rho("profile create plain");
+  expect(profile("plain")).toEqual({
+    ...{ schemaVersion: 1, name: "plain" },
+    ...empty,
+  });
+  await rho("profile create high --set defaultThinkingLevel=high");
+  expect(profile("high").settings).toEqual({ defaultThinkingLevel: "high" });
+
+  // In a terminal, the list can stay empty.
+  await rho("resource add coding");
+  const { asked, out } = await rho("profile create asked", []);
+  expect(asked).toHaveLength(1);
+  expect(out).toContain("Saved profile asked: 0 resources");
+  expect(profile("asked")).toMatchObject(empty);
+  await expect(rho("profile edit asked")).rejects.toThrow("terminal");
+});
+
+test("saves nothing if cancelled, or without a name", async () => {
   await rho("resource add coding");
   await expect(run("profile create mine", [])).rejects.toThrow("Cancelled");
-  await expect(rho("profile create mine")).rejects.toThrow("terminal");
-  await expect(rho("profile create mine")).rejects.toThrow("--add");
   await expect(rho("profile create")).rejects.toThrow("a name");
   await expect(rho("profile create ../x", ["coding"])).rejects.toThrow(
     "can't be",
@@ -353,16 +371,12 @@ test("saves nothing if an option is wrong", async () => {
   const before = readFileSync(profilePath("mine"), "utf8");
   for (const [options, message] of [
     ["--add nope", "library has no"],
-    ["--remove coding", "leave nothing"],
     ["--set theme=dark --repo-level nope", "doesn't pick"],
     ["--set theme", "needs a setting"],
     ["--set sessionDir=/tmp", "sessionDir"],
   ] as const) {
     await expect(rho(`profile edit mine ${options}`)).rejects.toThrow(message);
   }
-  await expect(run("profile create new --set a=1", [])).rejects.toThrow(
-    "--add",
-  );
   await expect(rho("profile create new --add nope")).rejects.toThrow("nope");
   await expect(rho("profile create --add coding")).rejects.toThrow("a name");
   await expect(rho("profile edit mine")).rejects.toThrow("terminal");
@@ -371,14 +385,16 @@ test("saves nothing if an option is wrong", async () => {
   expect(git(libraryDir, "status", "--porcelain")).toBe("");
 });
 
-/** Adds a server that needs a key to models.json. */
-const addKeyServer = () =>
+/** Adds a server that needs a key to models.json, or leaves only that one. */
+const addKeyServer = (keepsLocal = true) =>
   write(
     home,
     ".config/rho/models.json",
     JSON.stringify({
       providers: {
-        local: { baseUrl: "https://a.example/v1", models: [{ id: "m" }] },
+        ...(keepsLocal && {
+          local: { baseUrl: "https://a.example/v1", models: [{ id: "m" }] },
+        }),
         paid: {
           baseUrl: "https://paid.example/v1",
           apiKey: "sbx-paid",
@@ -410,11 +426,26 @@ test("a profile can list models, even with an empty library", async () => {
   for (const [options, message] of [
     ["--models nope/x", "Use one of: local/m, paid/p, paid/q"],
     ["--models paid/p paid/p", "listed twice"],
-    ["--default-models", "leave nothing"],
   ] as const) {
     await expect(rho(`profile edit mine ${options}`)).rejects.toThrow(message);
   }
   expect(profile("mine").models).toEqual(["local/m", "paid/p"]);
+
+  await rho("profile edit mine --default-models");
+  expect(profile("mine")).not.toHaveProperty("models");
+});
+
+test("says why a profile should list models, only if every model needs a key", async () => {
+  addKeyServer();
+  const reason = "Your models need an API key";
+  expect((await rho("profile create a")).out).not.toContain(reason);
+
+  addKeyServer(false);
+  const { out } = await rho("profile create b");
+  expect(out).toContain(`${reason}, and paid gets your prompts and code.`);
+  expect(out).toContain("rho profile edit b --models <provider/id>");
+  const listed = await rho("profile create c --models paid/p");
+  expect(listed.out).not.toContain(reason);
 });
 
 test("goes back to the default models", async () => {
@@ -459,7 +490,6 @@ test("asks only for models if the library is empty", async () => {
   addKeyServer();
   await rho("profile create mine", ["p (paid)"]);
   expect(profile("mine")).toMatchObject({ resources: [], models: ["paid/p"] });
-  await expect(rho("profile create other", [])).rejects.toThrow(
-    "nothing was saved",
-  );
+  await rho("profile create other", []);
+  expect(profile("other")).not.toHaveProperty("models");
 });

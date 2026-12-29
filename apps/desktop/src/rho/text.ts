@@ -129,6 +129,14 @@ export function hasModels(providers: ListedProvider[] | undefined): boolean {
   );
 }
 
+/**
+ * Whether all of the user's models need an API key. A project then has a model
+ * only if its profile lists one.
+ */
+export function needsList(providers: ListedProvider[] | undefined): boolean {
+  return hasModels(providers) && !startModel(providers);
+}
+
 /** A server as people call it. */
 export function serverName(server: Pick<ListedProvider, "provider" | "host">) {
   return isOpenAi(server) ? "OpenAI" : server.provider;

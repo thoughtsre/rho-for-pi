@@ -1,6 +1,7 @@
 import { OPENAI_URL } from "../../../../src/core/model-keys.ts";
 import { OPENAI_MODELS } from "../../../../src/core/openai-models.ts";
 import type { Plan, PlannedSandbox } from "../../../../src/core/plan.ts";
+import type { ProfileChanges } from "../../../../src/core/profile.ts";
 import {
   type Check,
   type LaunchEvent,
@@ -795,6 +796,37 @@ export interface FakeRho extends Rho {
   answerKey: (provider: string, stored: boolean) => void;
 }
 
+/** A profile after some changes. Leaves out where its resources go. */
+function changed(
+  name: string,
+  before: ListedProfile | undefined,
+  { add = [], remove = [], set, unset = [], ...changes }: ProfileChanges,
+  library: ListedResource[],
+): ListedProfile {
+  const files = (before?.resources ?? []).filter(
+    ({ resource }) => !remove.includes(resource),
+  );
+  const packages = (before?.packages ?? []).filter(
+    (source) =>
+      !remove.some((id) => source.includes(`${id.split("/").pop()}@`)),
+  );
+  for (const item of library.filter(({ id }) => add.includes(id))) {
+    if ("source" in item) packages.push(item.source);
+    else files.push({ resource: item.id, scope: item.scope });
+  }
+  const settings = { ...before?.settings, ...set };
+  for (const key of unset) delete settings[key];
+  const models = changes.defaultModels
+    ? undefined
+    : (changes.models ?? before?.models);
+  return {
+    name,
+    file: `${HOME}/.config/rho/library/profiles/${name}.json`,
+    ...{ resources: files, packages, settings },
+    ...(models && { models }),
+  };
+}
+
 /** A rho that runs nothing. */
 export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
   const data = { ...demoData(), ...changes };
@@ -885,8 +917,14 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
     },
     resources: async () => structuredClone(data.resources),
     profiles: async () => structuredClone(data.profiles),
-    saveProfile: (action, name, changes) =>
-      note(["saveProfile", action, name, changes], nothing),
+    saveProfile: (action, name, changes) => {
+      const before = data.profiles.find((profile) => profile.name === name);
+      data.profiles = [
+        ...data.profiles.filter((profile) => profile !== before),
+        changed(name, before, changes, data.resources),
+      ].sort((a, b) => a.name.localeCompare(b.name));
+      return note(["saveProfile", action, name, changes], nothing);
+    },
     models: async (check) => {
       calls.push(["models", check]);
       return structuredClone(data.models);

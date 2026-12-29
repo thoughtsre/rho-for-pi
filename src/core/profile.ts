@@ -240,13 +240,6 @@ export function changeProfile(
     ? undefined
     : (changes.models ?? profile.models);
   const picked = changePicks(profile, changes, library);
-  const { resources, packages } = picked;
-  const removes = changes.remove?.length || changes.defaultModels;
-  if (removes && !models && resources.length + packages.length === 0) {
-    throw new UserError(
-      `That would leave nothing in profile "${profile.name}". It needs at least one resource or model.`,
-    );
-  }
   const changed = {
     ...picked,
     models,

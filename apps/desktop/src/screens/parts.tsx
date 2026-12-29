@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { whyListed } from "../../../../src/core/model-keys.ts";
+import { oneLine } from "../../../../src/core/text.ts";
 import { Button, Command, Notice, Radio } from "../design/index.ts";
-import type { RhoError } from "../rho/client.ts";
-import { useAbout, useShortPath } from "../rho/context.tsx";
-import { capital } from "../rho/text.ts";
+import type { ListedProvider, RhoError } from "../rho/client.ts";
+import { useAbout, useModels, useShortPath } from "../rho/context.tsx";
+import { capital, needsList } from "../rho/text.ts";
 
 /** A problem in rho's own words. */
 export function Problem({
@@ -20,6 +22,22 @@ export function Problem({
       <p className="reads selectable">{capital(error.message)}</p>
     </Notice>
   );
+}
+
+/**
+ * Why only a profile can give a project a model that needs an API key. For one
+ * server, or for all that need a key.
+ */
+export function WhyListed({ server }: { server?: ListedProvider }) {
+  const { data: servers = [] } = useModels();
+  const keyed = server
+    ? [server]
+    : servers.filter(
+        ({ needsKey, models }) => needsKey && models.some(({ added }) => added),
+      );
+  if (keyed.length === 0) return null;
+  const named = keyed.map(({ provider, host }) => ({ name: provider, host }));
+  return <p>{oneLine(whyListed(named, needsList(servers)))}</p>;
 }
 
 /** For a dialog whose plan changed after the user looked. */

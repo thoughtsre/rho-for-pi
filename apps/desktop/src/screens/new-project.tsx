@@ -22,8 +22,8 @@ import {
   folderName,
   hasModels,
   modelLabel,
+  needsList,
   resourceName,
-  startModel,
 } from "../rho/text.ts";
 import { resourceCount } from "./apply-profile.tsx";
 import {
@@ -33,6 +33,7 @@ import {
   OverwriteQuestion,
   Problem,
   useOverwrites,
+  WhyListed,
 } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
@@ -55,9 +56,21 @@ export function NewProject({
   const { data: projects } = useProjects();
   const overwrites = useOverwrites();
   const folder = useSettled(text.trim().replace(/^~(?=$|\/)/, home));
+  // Then only some profiles give Pi a model, and having none never does.
+  const mustList = needsList(providers);
+  const canStart = (models: string[] | undefined) =>
+    firstModel(models, providers) !== undefined;
   // Start with a profile if there is one, as the design does.
-  const profile =
-    picked === undefined ? profiles?.[0]?.name : (picked ?? undefined);
+  const usual = mustList
+    ? profiles?.find(({ models }) => canStart(models))?.name
+    : profiles && (profiles[0]?.name ?? null);
+  /** Null for no profile, and undefined if the user has to pick. */
+  const profile = picked === undefined ? usual : picked;
+  const applied = profiles?.find(({ name }) => name === profile);
+  const lacksModel =
+    hasModels(providers) &&
+    (applied || profile === null) &&
+    !canStart(applied?.models);
 
   const choose = async () => {
     const chosen = await rho.host.choose(
@@ -113,32 +126,45 @@ export function NewProject({
               <ProfileChoice
                 name="No profile"
                 note={
-                  startModel(providers) || !hasModels(providers)
-                    ? "Any model that needs no API key"
-                    : "No model, because all of yours need an API key"
+                  mustList
+                    ? "No model, because all of yours need an API key"
+                    : "Any model that needs no API key"
                 }
-                checked={profiles !== undefined && profile === undefined}
+                checked={profile === null}
                 onPick={() => {
                   setPicked(null);
                   overwrites.reset();
                 }}
               />
             </div>
-            <div className="line">
-              <Button
-                size="sm"
-                onClick={() =>
-                  open({
-                    screen: "profile",
-                    forProject: { folder: text.trim(), profile: picked },
-                  })
-                }
-              >
-                Create a profile
-              </Button>
-              <span className="t-cap">You’ll come back here afterwards.</span>
+            <div className="section">
+              {mustList && (
+                <Notice icon="lock" title="Use a profile that lists models">
+                  <WhyListed />
+                </Notice>
+              )}
+              <div className="line">
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    open({
+                      screen: "profile",
+                      ...(mustList && { choose: true }),
+                      forProject: { folder: text.trim(), profile: picked },
+                    })
+                  }
+                >
+                  Create a profile
+                </Button>
+                <span className="t-cap">You’ll come back here afterwards.</span>
+              </div>
             </div>
           </div>
+          {lacksModel && !existing && (
+            <Notice tone="warn" title="Pi can’t start in this project yet">
+              {`${applied ? `The ${applied.name} profile gives it no model to use.` : "Without a profile, it has no model to use."} You can still create it, and apply a profile that lists models later.`}
+            </Notice>
+          )}
           {existing ? (
             <Notice
               action={
@@ -152,10 +178,10 @@ export function NewProject({
             >
               This folder is a project already.
             </Notice>
-          ) : isPath && profiles ? (
+          ) : isPath && profile !== undefined ? (
             <Create
               folder={folder}
-              profile={profile}
+              profile={profile ?? undefined}
               overwrites={overwrites}
               onCreated={created}
             />

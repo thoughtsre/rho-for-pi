@@ -10,6 +10,7 @@ import {
   NoAnswer,
   type ServerActions,
   shownUrl,
+  useIsUnused,
   useServerActions,
   useUsers,
 } from "./server-parts.tsx";
@@ -86,6 +87,7 @@ function Server({
     server;
   const open = useOpen();
   const usersOf = useUsers(provider);
+  const isUnused = useIsUnused(server);
   const url = shownUrl(baseUrl);
   const added = models.filter((model) => model.added);
   const others = models.filter((model) => !model.added);
@@ -137,7 +139,8 @@ function Server({
         <NoAnswer error={error} checking={checking} onCheck={onCheck} />
       )}
       {folds && shown.length === 0 ? (
-        usersOf && <p className="mid">No profile uses these yet.</p>
+        usersOf &&
+        !isUnused && <p className="mid">No profile uses these yet.</p>
       ) : (
         <ModelTable
           server={server}

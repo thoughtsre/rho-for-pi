@@ -7,8 +7,14 @@ import {
   type Preview,
   type ShownProject,
 } from "../rho/client.ts";
-import { useProfiles } from "../rho/context.tsx";
-import { count, folderName, resourceName } from "../rho/text.ts";
+import { useModels, useProfiles } from "../rho/context.tsx";
+import {
+  count,
+  firstModel,
+  folderName,
+  needsList,
+  resourceName,
+} from "../rho/text.ts";
 import {
   Changed,
   Facts,
@@ -30,6 +36,7 @@ export function ApplyProfile({
 }) {
   const open = useOpen();
   const { data: profiles, error } = useProfiles();
+  const { data: servers } = useModels();
   const title = `Apply a profile to ${folderName(project.folder)}`;
   if (profiles && profiles.length > 0) {
     return (
@@ -46,7 +53,7 @@ export function ApplyProfile({
       title={title}
       text={
         profiles &&
-        "You have no profiles yet. A profile picks resources and settings from your library."
+        "You have no profiles yet. A profile lists the models, settings and resources that its projects get."
       }
       onClose={onClose}
       actions={
@@ -55,8 +62,17 @@ export function ApplyProfile({
             Cancel
           </Button>
           {profiles && (
-            <Button kind="main" onClick={() => open({ screen: "profiles" })}>
-              Open profiles
+            <Button
+              kind="main"
+              onClick={() =>
+                open({
+                  screen: "profile",
+                  ...(needsList(servers) && { choose: true }),
+                  back: { screen: "project", id: project.id, apply: true },
+                })
+              }
+            >
+              Create a profile
             </Button>
           )}
         </>
@@ -79,7 +95,14 @@ function Choose({
   onClose: () => void;
 }) {
   const last = profiles.find(({ name }) => name === project.profile);
-  const [profile, setProfile] = useState((last ?? profiles[0])?.name ?? "");
+  const { data: servers } = useModels();
+  const [picked, setPicked] = useState<string>();
+  // One without a model that Pi can use would be a bad start.
+  const usual =
+    last ??
+    profiles.find(({ models }) => firstModel(models, servers)) ??
+    profiles[0];
+  const profile = picked ?? usual?.name ?? "";
   const [mode, setMode] = useState<Mode>("update");
   const overwrites = useOverwrites();
   const choice = {
@@ -118,7 +141,7 @@ function Choose({
         label="Profile"
         value={profile}
         onChange={(event) => {
-          setProfile(event.target.value);
+          setPicked(event.target.value);
           overwrites.reset();
         }}
         options={profiles.map(({ name }) => ({

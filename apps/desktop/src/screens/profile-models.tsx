@@ -15,10 +15,12 @@ import {
   list,
   modelLabel,
   modelParts,
+  needsList,
   serverName,
   serverOf,
   startModel,
 } from "../rho/text.ts";
+import { WhyListed } from "./parts.tsx";
 
 /** Choose what the projects of a profile may use. */
 export function ProfileModels({
@@ -263,6 +265,10 @@ export function ModelsOf({
             {whatIsSent(models, servers)}
           </p>
         </>
+      ) : needsList(servers) ? (
+        <Notice tone="warn" title="Pi has no model in this profile">
+          <WhyListed />
+        </Notice>
       ) : (
         <p className="mid">
           Every model that needs no API key.

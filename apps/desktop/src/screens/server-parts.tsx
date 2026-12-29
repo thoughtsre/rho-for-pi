@@ -14,6 +14,7 @@ import { AddModel } from "./add-model.tsx";
 import { DeleteKey, RemoveModel, RemoveServer } from "./delete-dialogs.tsx";
 import { useEnterKey } from "./enter-key.tsx";
 import { KeyNote } from "./key-users.tsx";
+import { WhyListed } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
 
 type Model = ListedProvider["models"][number];
@@ -103,6 +104,17 @@ export function useUsers(
         .filter(({ models }) => models?.includes(`${provider}/${id}`))
         .map(({ name }) => name))
   );
+}
+
+/** Whether a server has its key, but no profile lists any of its models. */
+export function useIsUnused({
+  provider,
+  models,
+  keyStored,
+}: ListedProvider): boolean {
+  const usersOf = useUsers(provider);
+  if (!usersOf || !keyStored) return false;
+  return models.every(({ id, added }) => !added || usersOf(id).length === 0);
 }
 
 const number = (value: number | undefined) =>
@@ -228,7 +240,9 @@ export function KeyState({
   /** Show buttons for a key that is there. */
   changes?: boolean;
 }) {
-  const { keyCommand, keyStored, keyNote } = server;
+  const { provider, keyCommand, keyStored, keyNote } = server;
+  const open = useOpen();
+  const isUnused = useIsUnused(server);
   const only =
     "Only projects whose profile lists one of these models can use it.";
   const enter = (
@@ -265,7 +279,8 @@ export function KeyState({
           }
         >
           <p>
-            <strong className="inline">Has an API key.</strong> {only}
+            <strong className="inline">Has an API key.</strong>
+            {!isUnused && ` ${only}`}
           </p>
         </Notice>
       ) : keyStored === false ? (
@@ -283,6 +298,19 @@ export function KeyState({
           action={enter}
         >
           sbx didn’t say which keys it has.
+        </Notice>
+      )}
+      {isUnused && (
+        <Notice tone="warn" title="No profile uses these models yet">
+          <WhyListed server={server} />
+          <div className="welcome-actions">
+            <Button
+              size="sm"
+              onClick={() => open({ screen: "key-users", provider })}
+            >
+              Choose who can use them…
+            </Button>
+          </div>
         </Notice>
       )}
       {keyNote && <KeyNote>{keyNote}</KeyNote>}

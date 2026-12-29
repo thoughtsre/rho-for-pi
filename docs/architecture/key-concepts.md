@@ -26,7 +26,9 @@ A group of resources in the library for one kind of work, such as `coding`. A re
 
 ## Profile
 
-A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings.
+A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings. It can also list the models that its projects may use.
+
+A profile needs only a name. Without resources, its projects run plain Pi.
 
 Two examples:
 
