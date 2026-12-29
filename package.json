@@ -1,6 +1,6 @@
 {
   "name": "rho-for-pi",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Launch the Pi coding agent in a Docker sandbox with per-project skills, extensions and settings",
   "license": "MIT",
   "private": true,
