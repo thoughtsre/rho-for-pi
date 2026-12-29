@@ -6,6 +6,7 @@ import {
   resetSandbox,
   withUse,
 } from "../core/manage-sandboxes.ts";
+import type { ListedSandbox } from "../core/output.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import { stripControl } from "../core/sessions.ts";
 import {
@@ -41,7 +42,10 @@ export function addSandboxCommand(
         workspace: stripControl(item.workspace),
       }));
       if (json) {
-        const withUses = await withUse(found, context.sandboxes);
+        const withUses: ListedSandbox[] = await withUse(
+          found,
+          context.sandboxes,
+        );
         ui.print(JSON.stringify(withUses, null, 2));
         return;
       }

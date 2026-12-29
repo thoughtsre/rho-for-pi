@@ -6,6 +6,7 @@ import {
   removeProject,
   showProject,
 } from "../core/manage-project.ts";
+import type { ListedProject, ShownProject } from "../core/output.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import { stripControl } from "../core/sessions.ts";
@@ -36,12 +37,14 @@ export function addProjectCommand(
     .action(async (options: { json?: true }) => {
       const projects = await actions.listProjects();
       if (options.json) {
-        const data = projects.map(({ id, folder, folderExists, profile }) => ({
-          id,
-          folder,
-          folderExists,
-          profile,
-        }));
+        const data: ListedProject[] = projects.map(
+          ({ id, folder, folderExists, profile }) => ({
+            id,
+            folder,
+            folderExists,
+            profile,
+          }),
+        );
         ui.print(JSON.stringify(data, null, 2));
         return;
       }
@@ -158,7 +161,7 @@ function toJson({
   repoResources,
   git,
   workspaces,
-}: ProjectDetails) {
+}: ProjectDetails): ShownProject {
   return {
     id: project.id,
     folder: project.folder,

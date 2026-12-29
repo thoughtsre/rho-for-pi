@@ -35,7 +35,7 @@ Every command that returns data supports `--json`, so that the desktop app can u
 
 ## For other programs
 
-The desktop app uses these options. See [ADR-009](../decisions/009-app-calls-the-bundled-cli.md).
+The desktop app uses these options. See [ADR-009](../decisions/009-app-calls-the-bundled-cli.md). The types of what `--json` prints are in `src/core/output.ts`.
 
 ### Previews
 

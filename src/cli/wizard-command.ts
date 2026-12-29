@@ -1,8 +1,8 @@
 import type { Command } from "commander";
-import { oneLine } from "../core/draft.ts";
 import type { Change } from "../core/draft-changes.ts";
 import { UserError } from "../core/errors.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import { oneLine } from "../core/text.ts";
 import {
   type Decision,
   discardWizard,

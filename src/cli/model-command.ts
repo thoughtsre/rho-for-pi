@@ -16,6 +16,7 @@ import {
   removeModel,
 } from "../core/models.ts";
 import { parseNewModels, probeServer } from "../core/new-models.ts";
+import type { ListedModel, ListedProvider } from "../core/output.ts";
 import type { Plan } from "../core/plan.ts";
 import {
   type ApprovalOptions,
@@ -185,23 +186,6 @@ function isSame(a: ModelRef, b: ModelRef | undefined): boolean {
   return a.provider === b?.provider && a.id === b.id;
 }
 
-interface ListedModel {
-  id: string;
-  /** Whether Pi starts with it. */
-  start: boolean;
-  /** Whether it is in models.json. */
-  added: boolean;
-  /** Null if the server didn't say. */
-  offered: boolean | null;
-  /** Left out if neither the file nor the server says. */
-  contextWindow?: number;
-  /** Only models.json has this. */
-  maxTokens?: number;
-  images: boolean;
-  /** Only models.json has this. */
-  thinking?: boolean;
-}
-
 /** A provider's models in the file, then the others that its server offers. */
 async function compare(
   { name, baseUrl, host, models }: Provider,
@@ -209,14 +193,7 @@ async function compare(
   settings: Map<string, ModelSettings>,
   /** False to not ask the server. */
   access: ServerAccess | false,
-): Promise<{
-  provider: string;
-  baseUrl: string;
-  /** Its `host:port`. */
-  host: string;
-  error?: string;
-  models: ListedModel[];
-}> {
+): Promise<ListedProvider> {
   let offered: ServerModel[] | undefined;
   let error: string | undefined;
   try {

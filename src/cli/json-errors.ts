@@ -1,4 +1,5 @@
 import type { UserError } from "../core/errors.ts";
+import type { PrintedError } from "../core/output.ts";
 import { CHECKS_FAILED } from "./doctor-command.ts";
 
 /** With these, another program reads the output. */
@@ -18,5 +19,6 @@ export function describeError(
     FOR_PROGRAMS.includes(arg.split("=", 1)[0] ?? ""),
   );
   if (!wanted) return undefined;
-  return JSON.stringify({ error: { code: code ?? "other", message } });
+  const printed: PrintedError = { error: { code: code ?? "other", message } };
+  return JSON.stringify(printed);
 }

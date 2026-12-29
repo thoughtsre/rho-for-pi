@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import {
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -9,10 +11,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import {
   assertReadable,
   type FileDiff,
-  oneLine,
   type Review,
   readSettings,
   reviewDraft,
@@ -26,6 +28,7 @@ import { assertMounts } from "./launch.ts";
 import { type ModelConfig, readModelConfig } from "./models.ts";
 import { storagePaths } from "./paths.ts";
 import { type Copy, PI_FOLDER, type Sandboxes } from "./sandbox.ts";
+import { oneLine } from "./text.ts";
 import { wizardPrompt } from "./wizard-prompt.ts";
 import { assertSafeToMount } from "./workspace.ts";
 
@@ -175,7 +178,9 @@ export async function wizardStatus({
 }: AfterOptions): Promise<WizardStatus> {
   const { draftHome, beforeHome, lockFile } = await findPlaces(home);
   const draft = (await entryKind(draftHome)) ? draftHome : null;
-  if ((await lockedBy(lockFile)) !== undefined) return { state: "open", draft };
+  // A review or a save doesn't mean that Pi is open.
+  const holder = await lockedBy(lockFile);
+  if (holder && !holder.brief) return { state: "open", draft };
   if (!draft) return { state: "none", draft };
   if (await hasSandbox(sandboxes)) {
     const inUse = await sandboxes.inUse(SANDBOX);
@@ -239,7 +244,7 @@ export async function discardWizard(
   options: AfterOptions & Pick<WizardOptions, "confirm">,
 ): Promise<boolean> {
   const places = await findPlaces(options.home);
-  const unlock = await lock(places.lockFile);
+  const unlock = await lock(places.lockFile, true);
   try {
     return await clearEarlier(places, options);
   } finally {
@@ -253,7 +258,7 @@ export async function finishWizard({
   sandboxes,
 }: AfterOptions): Promise<void> {
   const { lockFile } = await findPlaces(home);
-  const unlock = await lock(lockFile);
+  const unlock = await lock(lockFile, true);
   try {
     if (await hasIdleSandbox(sandboxes)) await sandboxes.remove(SANDBOX);
   } finally {
@@ -268,7 +273,7 @@ async function withDraft<T>(
 ): Promise<T> {
   const places = await findPlaces(home);
   const { draftHome, beforeHome, lockFile } = places;
-  const unlock = await lock(lockFile);
+  const unlock = await lock(lockFile, true);
   try {
     if (await hasSandbox(sandboxes)) {
       throw new UserError(
@@ -313,33 +318,56 @@ async function hasIdleSandbox(sandboxes: Sandboxes): Promise<boolean> {
   return true;
 }
 
+/** How long to wait for a command that only reads or saves the draft. */
+const BRIEF_WAIT = 30_000;
+
 /**
  * Stop if another wizard is running, from its start until its review ends.
+ * A `brief` command, such as a review, is waited for instead, because other
+ * programs can run several at once.
  * Resolves to a function that lets the next one start.
  */
-async function lock(file: string): Promise<() => Promise<void>> {
-  while (true) {
-    try {
-      await writeFile(file, String(process.pid), { flag: "wx" });
-      return () => rm(file, { force: true });
-    } catch (error) {
-      if (errorCode(error) !== "EEXIST") throw error;
+async function lock(file: string, brief = false): Promise<() => Promise<void>> {
+  // Link a complete file into place, so that nobody reads half of it.
+  const own = `${file}.${process.pid}.${randomUUID()}`;
+  await writeFile(own, brief ? `${process.pid} brief` : String(process.pid));
+  try {
+    const end = Date.now() + BRIEF_WAIT;
+    while (true) {
+      try {
+        await link(own, file);
+        return () => rm(file, { force: true });
+      } catch (error) {
+        if (errorCode(error) !== "EEXIST") throw error;
+      }
+      const holder = await lockedBy(file);
+      if (holder?.brief && Date.now() < end) {
+        await setTimeout(50);
+      } else if (holder) {
+        throw new UserError(
+          `Another "rho wizard" is open, as process ${holder.pid}. Finish that one first. If that process is something else, delete ${file}.`,
+          "wizard-open",
+        );
+      } else {
+        await rm(file, { force: true });
+      }
     }
-    const pid = await lockedBy(file);
-    if (pid !== undefined) {
-      throw new UserError(
-        `Another "rho wizard" is open, as process ${pid}. Finish that one first. If that process is something else, delete ${file}.`,
-        "wizard-open",
-      );
-    }
-    await rm(file, { force: true });
+  } finally {
+    await rm(own, { force: true });
   }
 }
 
+interface Holder {
+  pid: number;
+  brief: boolean;
+}
+
 /** The process that holds the lock, unless it has ended. */
-async function lockedBy(file: string): Promise<number | undefined> {
-  const pid = Number(await readFile(file, "utf8").catch(() => ""));
-  return pid > 0 && isRunning(pid) ? pid : undefined;
+async function lockedBy(file: string): Promise<Holder | undefined> {
+  const text = await readFile(file, "utf8").catch(() => "");
+  const [pid, kind] = text.split(" ");
+  const holder = { pid: Number(pid), brief: kind === "brief" };
+  return holder.pid > 0 && isRunning(holder.pid) ? holder : undefined;
 }
 
 function isRunning(pid: number): boolean {

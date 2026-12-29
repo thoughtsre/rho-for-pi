@@ -278,6 +278,26 @@ test("cleans up by itself if Pi changed nothing", async () => {
   expect(readdirSync(cache)).toEqual([]);
 });
 
+test("a review doesn't get in the way of a save or the status", async () => {
+  fake.pi.run = editDraft;
+  await run("later");
+  const { id } = await reviewWizard(after());
+  // The app does these at the same time when its window gets the focus.
+  const results = await Promise.all([
+    reviewWizard(after()),
+    state(),
+    reviewWizard(after()),
+    state(),
+  ]);
+  expect(results).toMatchObject([{ id }, "waiting", { id }, "waiting"]);
+  // If the save comes first, the review rightly finds no draft.
+  const review = reviewWizard(after()).catch((error) => error.code);
+  await saveWizard(after(), id);
+  expect([id, "no-draft"]).toContain((await review).id ?? (await review));
+  expect(readFileSync(join(settings, PROMPT), "utf8")).toBe("Ask.\n");
+  expect(readdirSync(cache)).toEqual([]);
+});
+
 test("saves only the draft that was reviewed", async () => {
   fake.pi.run = editDraft;
   await run("later");

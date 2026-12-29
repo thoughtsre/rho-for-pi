@@ -15,12 +15,12 @@ import {
   type Review,
   readSettings,
   reviewDraft,
-  showHidden,
   writeSettings,
 } from "./draft.ts";
 import type { FileTree } from "./files.ts";
 import { addResources } from "./library.ts";
 import { git, tempHome, write } from "./test-helpers.ts";
+import { showHidden } from "./text.ts";
 
 const SKILL = "library/use-cases/coding/skills/commit/SKILL.md";
 const PROFILE = "library/profiles/research.json";

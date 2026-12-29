@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
 import { entryKind } from "../core/files.ts";
 import { type Resource, readLibrary } from "../core/library.ts";
+import type { ListedProfile } from "../core/output.ts";
 import {
   assertProfileExists,
   changeProfile,
@@ -307,7 +308,7 @@ function countPicks({ resources, packages }: Profile): string {
   return count === 1 ? "1 resource" : `${count} resources`;
 }
 
-function toJson(libraryDir: string, profile: Profile) {
+function toJson(libraryDir: string, profile: Profile): ListedProfile {
   return {
     name: profile.name,
     file: profileFile(libraryDir, profile.name),

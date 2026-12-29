@@ -7,6 +7,7 @@ import {
   readLibrary,
   removeResource,
 } from "../core/library.ts";
+import type { LibraryResource, ListedResource } from "../core/output.ts";
 import { assertUnused, listProfiles, usersOf } from "../core/profile.ts";
 import { askWhatToAdd } from "./add-questions.ts";
 import {
@@ -83,7 +84,7 @@ export function addResourceCommand(
       const resources = await readLibrary(libraryDir);
       if (options.json) {
         const profiles = await listProfiles(libraryDir);
-        const data = resources.map((item) => ({
+        const data: ListedResource[] = resources.map((item) => ({
           ...toJson(item),
           profiles: usersOf(item, profiles),
         }));
@@ -153,7 +154,7 @@ export function addResourceCommand(
   }
 }
 
-function toJson(item: Resource) {
+function toJson(item: Resource): LibraryResource {
   const { id, useCase, type, name } = item;
   return isPackage(item)
     ? { id, useCase, type, name, source: item.source }
