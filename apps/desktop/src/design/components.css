@@ -1,0 +1,675 @@
+/* rho components. Values come from tokens.json; only sizes a component owns are written here. */
+.rho {
+  font: 400 14px / 20px var(--font-sans);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  box-sizing: border-box;
+}
+.rho *,
+.rho *::before,
+.rho *::after {
+  box-sizing: border-box;
+}
+.rho p,
+.rho h1,
+.rho h2,
+.rho h3 {
+  margin: 0;
+}
+.rho :focus-visible,
+.rho:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.t-cap {
+  color: var(--ink-3);
+}
+.rho-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rho-cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Icon and mark */
+.rho-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rho-mark {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.rho-mark-dot {
+  fill: currentColor;
+  stroke: none;
+}
+.rho-mark-dot.is-live {
+  fill: var(--live);
+}
+
+/* Status */
+.rho-ring {
+  flex: none;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.rho-ring.is-running {
+  stroke: var(--ink);
+}
+.rho-ring.is-running .rho-ring-dot {
+  fill: var(--live);
+  stroke: none;
+}
+.rho-ring.is-starting {
+  stroke-dasharray: 2.4 2.8;
+}
+.rho-ring.is-missing {
+  stroke: var(--warn);
+}
+.rho-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.rho-status.is-running {
+  color: var(--ink);
+  font-weight: 500;
+}
+.rho-status.is-missing {
+  color: var(--warn);
+}
+
+/* Button */
+.rho-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  height: 34px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: 500 14px / 20px var(--font-sans);
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: default;
+}
+.rho-btn:hover {
+  background: var(--well);
+}
+.rho-btn:active {
+  background: var(--line);
+}
+.rho-btn.is-launch {
+  background: var(--live);
+  color: var(--live-on);
+  box-shadow: none;
+}
+.rho-btn.is-launch:hover {
+  background: var(--live-hover);
+}
+.rho-btn.is-launch:active {
+  background: var(--live-press);
+}
+.rho-btn.is-main {
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: none;
+}
+.rho-btn.is-main:hover {
+  background: var(--ink-2);
+}
+.rho-btn.is-main:active {
+  background: var(--ink-press);
+}
+.rho-btn.is-quiet {
+  padding: 0 12px;
+  background: none;
+  color: var(--ink-2);
+  box-shadow: none;
+}
+.rho-btn.is-quiet:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+.rho-btn.is-quiet:active {
+  background: var(--line);
+}
+.rho-btn.is-delete {
+  background: var(--danger);
+  color: var(--paper);
+  box-shadow: none;
+}
+.rho-btn.is-delete:hover {
+  background: var(--danger-hover);
+}
+.rho-btn.is-delete:active {
+  background: var(--danger-press);
+}
+.rho-btn.is-sm {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.rho-btn.is-icon {
+  width: 34px;
+  padding: 0;
+}
+.rho-btn.is-icon.is-sm {
+  width: 28px;
+}
+.rho-btn:disabled,
+.rho-btn:disabled:hover {
+  background: var(--well);
+  color: var(--ink-3);
+  box-shadow: none;
+}
+
+/* Fields */
+.rho-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rho-input {
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-box);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--control);
+  color: var(--ink);
+  font: 400 14px / 20px var(--font-sans);
+}
+.rho-input.is-mono {
+  font: 400 12.5px / 18px var(--font-mono);
+}
+.rho-input::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+.rho-input:focus,
+.rho-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -1px;
+}
+.rho-input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+.rho-error {
+  color: var(--danger);
+}
+.rho-search {
+  position: relative;
+}
+.rho-search .rho-icon {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.rho-search .rho-input {
+  padding-left: 36px;
+  border-radius: var(--r-full);
+  background: var(--well);
+  box-shadow: none;
+}
+
+/* Choices */
+.rho-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.rho-check,
+.rho-radio,
+.rho-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  margin: 0;
+}
+.rho-check,
+.rho-radio {
+  display: grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--control);
+}
+.rho-check {
+  border-radius: var(--r-tag);
+}
+.rho-check::before {
+  content: "";
+  width: 9px;
+  height: 5px;
+  margin-top: -2px;
+  border: solid var(--paper);
+  border-width: 0 0 2px 2px;
+  border-radius: 1px;
+  transform: rotate(-45deg);
+  opacity: 0;
+}
+.rho-check:checked {
+  background: var(--ink);
+  box-shadow: none;
+}
+.rho-check:checked::before {
+  opacity: 1;
+}
+.rho-radio {
+  border-radius: 50%;
+}
+.rho-radio:checked {
+  box-shadow: inset 0 0 0 5.5px var(--ink);
+}
+.rho-switch {
+  position: relative;
+  width: 36px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: var(--control);
+  transition: background 0.15s;
+}
+.rho-switch::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--lift-knob);
+  transition: transform 0.15s;
+}
+.rho-switch:checked {
+  background: var(--ink);
+}
+.rho-switch:checked::after {
+  transform: translateX(14px);
+}
+.rho-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-full);
+  background: var(--chip);
+}
+.rho-seg button {
+  height: 28px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: none;
+  color: var(--ink-2);
+  font: 500 13px / 18px var(--font-sans);
+  cursor: default;
+}
+.rho-seg button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--lift-knob);
+}
+.rho-seg.is-sm button {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+/* Tag */
+.rho-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-tag);
+  background: var(--chip);
+  color: var(--ink-2);
+  font: 500 12.5px / 18px var(--font-sans);
+  white-space: nowrap;
+}
+.rho-tag.is-live {
+  background: var(--live-tint);
+  color: var(--live-on);
+}
+.rho-tag.is-warn {
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+
+/* Table and rows */
+.rho-tablebox {
+  overflow-x: auto;
+}
+.rho-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.rho-table th,
+.rho-table td {
+  text-align: left;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.rho-table thead th {
+  padding: 0 16px 8px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.rho-table tbody th,
+.rho-table tbody td {
+  padding: 13px 16px 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rho-table.is-snug tbody th,
+.rho-table.is-snug tbody td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.rho-table tbody td {
+  color: var(--ink-2);
+}
+.rho-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.rho-table tr > :last-child {
+  padding-right: 0;
+}
+.rho-table .is-end > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s1);
+}
+.rho-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rho-row:last-child {
+  border-bottom: 0;
+}
+
+/* Window and sidebar */
+.rho-window {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  min-height: 100vh;
+  padding: var(--s2);
+  background: var(--ground);
+}
+.rho-window.is-clear {
+  background: var(--ground-blur);
+}
+.rho-sidebar {
+  flex: 1 1 224px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  padding: 44px 8px 12px;
+}
+.rho-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rho-nav-title {
+  padding: 0 10px 6px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.rho-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-box);
+  background: none;
+  color: var(--ink-2);
+  font: 400 14px / 20px var(--font-sans);
+  text-align: left;
+  cursor: default;
+}
+.rho-nav button:hover {
+  background: var(--frost-hover);
+  color: var(--ink);
+}
+.rho-nav button[aria-current="page"] {
+  background: var(--frost);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(29, 29, 26, 0.05);
+}
+.rho-sidebar-foot {
+  margin-top: auto;
+  padding: 0 10px;
+}
+.rho-sheet {
+  flex: 999 1 600px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+  padding: 32px 40px 40px;
+  border-radius: var(--r-sheet);
+  background: var(--paper);
+  box-shadow: var(--lift-sheet);
+}
+.rho-sheet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+.rho-sheet-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rho-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+/* Messages */
+.rho-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: 12px 16px;
+  border-radius: var(--r-box);
+  background: var(--well);
+  color: var(--ink-2);
+}
+.rho-notice.is-warn {
+  background: var(--warn-tint);
+  color: var(--warn-text);
+}
+.rho-notice.is-error {
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
+.rho-notice > .rho-icon {
+  margin-top: 2px;
+}
+.rho-notice > .rho-btn {
+  margin: -4px 0;
+}
+.rho-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 520px;
+  padding: var(--s5);
+  border-radius: var(--r-sheet);
+  background: var(--paper);
+  box-shadow: var(--lift-pop);
+}
+.rho-dialog .rho-acts {
+  justify-content: flex-end;
+}
+.rho-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  padding: 48px 32px;
+  text-align: center;
+}
+.rho-empty p {
+  max-width: 280px;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.rho-command {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--r-box);
+  background: var(--well);
+}
+
+/* Menu bar panel */
+.rho-panel {
+  width: 320px;
+  border-radius: var(--r-pop);
+  background: var(--panel);
+  box-shadow: var(--lift-pop);
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
+  overflow: hidden;
+}
+.rho-panel-section {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.rho-panel-section:last-child {
+  border-bottom: 0;
+}
+.rho-panel-title {
+  padding: 6px 10px 2px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.rho-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 10px;
+}
+.rho-panel-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px;
+}
+.rho-panel-item {
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-box);
+  background: none;
+  color: var(--ink-2);
+  font: 400 14px / 20px var(--font-sans);
+  text-align: left;
+  cursor: default;
+}
+.rho-panel-item:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+/* Boundary */
+.rho-boundary {
+  position: relative;
+  width: 360px;
+  height: 330px;
+}
+.rho-boundary > svg {
+  position: absolute;
+  left: 40px;
+  top: 20px;
+}
+.rho-boundary-in {
+  position: absolute;
+  left: 80px;
+  top: 104px;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.rho-boundary-in .rho-cut {
+  max-width: 200px;
+}
+.rho-boundary-out {
+  position: absolute;
+  color: var(--ink-3);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .rho-window.is-clear {
+    background: var(--ground);
+  }
+  .rho-panel {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rho-switch,
+  .rho-switch::after {
+    transition: none;
+  }
+}

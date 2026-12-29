@@ -1,0 +1,92 @@
+/* The design system's tokens. Light only. */
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("./fonts/HankenGrotesk-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("./fonts/SplineSansMono-Variable.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: block;
+}
+:root {
+  color-scheme: light;
+  --ground: #f0f0ee;
+  --ground-blur: rgba(240, 240, 238, 0.86);
+  --frost: rgba(255, 255, 255, 0.74);
+  --frost-hover: rgba(255, 255, 255, 0.5);
+  --panel: rgba(255, 255, 255, 0.92);
+  --paper: #ffffff;
+  --well: #f7f7f5;
+  --chip: #efefec;
+  --line: #e7e7e3;
+  --line-strong: #cfcfc9;
+  --control: #878780;
+  --live: #ffc531;
+  --live-hover: #f8b912;
+  --live-press: #e9a900;
+  --live-tint: #fff1c9;
+  --live-on: #1d1d1a;
+  --ink: #1d1d1a;
+  --ink-2: #4b4b46;
+  --ink-3: #63635d;
+  --ink-press: #000000;
+  --warn: #a63d08;
+  --warn-tint: #fdece2;
+  --warn-text: #7a2d06;
+  --danger: #b0203a;
+  --danger-hover: #9d1b32;
+  --danger-press: #8c152c;
+  --danger-tint: #fce9ec;
+  --danger-text: #7d1529;
+  --font-sans: "Hanken Grotesk", -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --r-tag: 6px;
+  --r-box: 10px;
+  --r-pop: 14px;
+  --r-sheet: 16px;
+  --r-full: 999px;
+  --lift-sheet:
+    0 0 0 1px rgba(29, 29, 26, 0.05), 0 1px 2px rgba(29, 29, 26, 0.04),
+    0 8px 24px rgba(29, 29, 26, 0.05);
+  --lift-pop:
+    0 0 0 1px rgba(29, 29, 26, 0.08), 0 4px 12px rgba(29, 29, 26, 0.07),
+    0 20px 48px rgba(29, 29, 26, 0.14);
+  --lift-knob: 0 1px 2px rgba(29, 29, 26, 0.12);
+}
+.t-display {
+  font: 400 40px / 46px var(--font-sans);
+  letter-spacing: -0.025em;
+}
+.t-title {
+  font: 500 28px / 34px var(--font-sans);
+  letter-spacing: -0.02em;
+}
+.t-head {
+  font: 600 16px / 24px var(--font-sans);
+  letter-spacing: -0.005em;
+}
+.t-body {
+  font: 400 14px / 20px var(--font-sans);
+}
+.t-label {
+  font: 500 13px / 18px var(--font-sans);
+}
+.t-cap {
+  font: 400 12.5px / 18px var(--font-sans);
+}
+.mono {
+  font: 400 12.5px / 18px var(--font-mono);
+  letter-spacing: -0.01em;
+}

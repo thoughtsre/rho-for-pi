@@ -1,6 +1,6 @@
 # System overview
 
-This describes the intended design. The library, profiles, projects and launching Pi are built. The desktop app is not.
+This describes how rho is built: a CLI, and a desktop app that calls it.
 
 ## Components
 
@@ -23,8 +23,22 @@ rho is one npm package with two source folders:
 - `src/core` holds all logic. It never prints to the terminal or reads command-line arguments.
 - `src/cli` is a thin layer that reads commands, calls core and prints results.
 - `src/cli` may import from `src/core`, but never the other way round. Biome enforces this.
-- `apps/desktop` will hold the Tauri app, with its own `package.json`. It calls the bundled CLI and reads its `--json` output. See [ADR-009](../decisions/009-app-calls-the-bundled-cli.md).
 - Every `sbx` call goes through one sandbox interface in core, with a fake version for tests. `sbx` changes quickly, and Linux may need different handling.
+
+### Desktop app
+
+`apps/desktop` is a Tauri app with its own `package.json`. It holds no logic about projects, sandboxes or models. See [ADR-009](../decisions/009-app-calls-the-bundled-cli.md).
+
+```txt
+React ──► Rust ──► the app's own Node and rho ──► core
+            └────► iTerm or Terminal ──► rho launch, resume or wizard
+```
+
+- `src/rho` has one function for each rho command that the app uses, and a fake for tests.
+- `src/screens` is the main window, and `src/panel` is the menu bar panel. They use the components in `src/design`.
+- The panel asks the main window to launch Pi. The main window stays open in the background, so launches go on when it is closed.
+- `src-tauri` runs rho, opens the terminal, shows files in Finder, and owns the windows and the menu bar icon.
+- An app opened from Finder doesn't get the shell's `PATH`. Rust asks the login shell for it once, to find `sbx` and `git`.
 
 ## Storage on the host
 
@@ -99,6 +113,7 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The workspace's `.pi/` is writable by Pi too.** `rho init` refuses to write there through a symlink, which could lead anywhere on the host.
 - **Copies go one way, except from the wizard.** Pi can change its copies in the sandbox, but not the originals on the host.
 - **The wizard's draft comes back from a sandbox.** rho deletes the sandbox first, checks a private copy, and saves only what the user approved. See [ADR-008](../decisions/008-wizard-works-on-a-draft.md).
+- **The app's interface can't run programs or read files.** Rust runs only the rho commands on its list, and passes each argument separately. Deleting commands need a preview or its approval. The window loads no remote content.
 - **Session lists and a session's model come from the sandbox.** They are the only session data that rho reads. rho shows them as text, and never saves them on the host.
 - **`rho doctor` reads only a status code from the sandbox.** It asks for the model server's list of models there, and discards the list. If the request can't run, it shows the error as text.
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.

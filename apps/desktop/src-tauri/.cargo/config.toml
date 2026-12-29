@@ -1,0 +1,4 @@
+# The same rule as min-release-age in the repo's .npmrc: pick only versions that
+# were published more than 14 days ago.
+[registry]
+global-min-publish-age = "14 days"

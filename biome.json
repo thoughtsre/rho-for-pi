@@ -1,8 +1,26 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**", "!dist", "!**/*.md", "!package-lock.json"] },
+  "files": {
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/*.md",
+      "!**/package-lock.json",
+      "!apps/desktop/src/rho/commands.json",
+      "!apps/desktop/src-tauri/target",
+      "!apps/desktop/src-tauri/icons",
+      "!apps/desktop/src-tauri/gen",
+      "!apps/desktop/src-tauri/bundle"
+    ]
+  },
   "formatter": { "indentStyle": "space", "indentWidth": 2 },
   "overrides": [
+    {
+      "includes": ["apps/desktop/src/design/*.css"],
+      "linter": {
+        "rules": { "style": { "noDescendingSpecificity": "off" } }
+      }
+    },
     {
       "includes": ["src/core/**"],
       "linter": {

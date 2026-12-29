@@ -1,0 +1,190 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { Button, Command, Notice, Radio } from "../design/index.ts";
+import type { RhoError } from "../rho/client.ts";
+import { useAbout, useShortPath } from "../rho/context.tsx";
+import { capital } from "../rho/text.ts";
+
+/** A problem in rho's own words. */
+export function Problem({
+  error,
+  title,
+  action,
+}: {
+  error: RhoError | undefined;
+  title?: string;
+  action?: ReactNode;
+}) {
+  if (!error) return null;
+  return (
+    <Notice tone="error" title={title} action={action}>
+      <p className="reads selectable">{capital(error.message)}</p>
+    </Notice>
+  );
+}
+
+/** For a dialog whose plan changed after the user looked. */
+export function Changed({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <Notice tone="warn">
+      Something changed since you looked, so rho did nothing. This is what it
+      would do now.
+    </Notice>
+  );
+}
+
+/** The command that does the same. Only for people who have rho in their shell. */
+export function SameCommand({ command }: { command: string }) {
+  const { hasCommand } = useAbout();
+  if (!hasCommand) return null;
+  return (
+    <div className="bottom narrow section">
+      <Command>{command}</Command>
+      <p className="t-cap">The same thing from the command line.</p>
+    </div>
+  );
+}
+
+/** What the user wants to do with files in `.pi/` that rho would replace. */
+export function useOverwrites() {
+  // Once they are kept, the plan doesn't name them any more.
+  const [kept, setKept] = useState<string[]>();
+  const [replaces, setReplaces] = useState(false);
+  return {
+    kept,
+    replaces,
+    keep: (files: string[]) => {
+      setKept(files);
+      setReplaces(false);
+    },
+    replace: () => {
+      setKept(undefined);
+      setReplaces(true);
+    },
+    /** Ask again, because the plan is for something else now. */
+    reset: () => {
+      setKept(undefined);
+      setReplaces(false);
+    },
+  };
+}
+
+type OverwriteState = ReturnType<typeof useOverwrites>;
+
+/** Whether the user still has to say what to do. */
+export function mustAnswer(
+  { kept, replaces }: OverwriteState,
+  plan: { overwrites: string[] } | undefined,
+): boolean {
+  return Boolean(plan?.overwrites.length) && !kept && !replaces;
+}
+
+export function OverwriteQuestion({
+  state: { kept, replaces, keep, replace },
+  plan,
+}: {
+  state: OverwriteState;
+  plan: { overwrites: string[] } | undefined;
+}) {
+  const short = useShortPath();
+  const files = kept ?? plan?.overwrites ?? [];
+  if (files.length === 0) return null;
+  return (
+    <div className="section">
+      <Notice
+        tone="warn"
+        title="These are in the folder already, and differ from the profile’s"
+      >
+        <ul>
+          {files.map((file) => (
+            <li key={file} className="mono reads">
+              {short(file)}
+            </li>
+          ))}
+        </ul>
+      </Notice>
+      <div role="radiogroup" aria-label="What to do with these files">
+        <Radio
+          className="is-row"
+          name="overwrite"
+          checked={kept !== undefined}
+          onChange={() => keep(files)}
+          note="Pi uses the versions in the folder."
+        >
+          Keep what is there
+        </Radio>
+        <Radio
+          className="is-row"
+          name="overwrite"
+          checked={replaces}
+          onChange={replace}
+          note="Your versions are lost, unless Git has them."
+        >
+          Replace them
+        </Radio>
+      </div>
+    </div>
+  );
+}
+
+/** What to do when a terminal takes long to open. The first time, macOS asks. */
+export function useTerminalQuestion(opening: boolean): string | undefined {
+  const { terminal } = useAbout();
+  const [isLate, setLate] = useState(false);
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => setLate(true), 3000);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [opening]);
+  if (!isLate) return undefined;
+  return `Is macOS asking whether rho can control ${terminal}? Allow it, and Pi opens there.`;
+}
+
+/** Facts in two columns. Leaves out the empty ones. */
+export function Facts({
+  facts,
+  look,
+}: {
+  facts: [title: string, value: ReactNode][];
+  look?: "is-wide" | "is-boxed";
+}) {
+  return (
+    <dl className={`facts ${look ?? ""}`}>
+      {facts
+        .filter(([, value]) => value)
+        .map(([title, value]) => (
+          <div key={title} style={{ display: "contents" }}>
+            <dt>{title}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+/** The two buttons of a dialog that deletes something. */
+export function DeleteActions({
+  keep,
+  remove,
+  ready,
+  onClose,
+  onDelete,
+}: {
+  keep: string;
+  remove: string;
+  ready: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <Button onClick={onClose}>{keep}</Button>
+      <Button kind="delete" disabled={!ready} onClick={onDelete}>
+        {remove}
+      </Button>
+    </>
+  );
+}

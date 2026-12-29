@@ -2,7 +2,7 @@
 
 ## Project overview
 
-rho launches the Pi coding agent in a Docker sandbox with per-project skills, extensions and settings. The sandbox can see one folder on the host and nothing else. rho is a launcher, not a GUI for Pi. Once a session starts, the user works in Pi's normal terminal interface.
+rho launches the Pi coding agent in a Docker sandbox with per-project skills, extensions and settings. The sandbox can see one folder on the host and nothing else. It has a CLI and a macOS app. rho is a launcher, not a GUI for Pi. Once a session starts, the user works in Pi's normal terminal interface.
 
 ## Status
 
@@ -20,6 +20,8 @@ These commands are built:
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
 
+The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It calls the CLI for everything, and opens Pi in iTerm or Terminal.
+
 ## Documentation structure
 
 Docs describe the intended system and may be ahead of the code. An ADR's status shows whether the code has caught up.
@@ -33,7 +35,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [cli.md](docs/specs/cli.md) — commands
 - `docs/decisions/` — ADRs
   - [001](docs/decisions/001-project-copies-are-forks.md) — [Accepted, partly superseded by 007] project copies never sync with their templates
-  - [002](docs/decisions/002-typescript-cli-before-tauri.md) — [Accepted] TypeScript CLI first, Tauri app later
+  - [002](docs/decisions/002-typescript-cli-before-tauri.md) — [Accepted] TypeScript CLI first, then the Tauri app
   - [003](docs/decisions/003-sbx-as-the-sandbox.md) — [Accepted] Pi runs in Docker's `sbx`
   - [004](docs/decisions/004-project-per-repo-sandbox-per-worktree.md) — [Accepted] one project per repo, one sandbox per worktree
   - [005](docs/decisions/005-mount-only-the-workspace.md) — [Accepted] mount only the workspace, and copy in everything else
@@ -110,14 +112,17 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 | Command | What it does |
 | --- | --- |
-| `npm ci` | Install dependencies |
-| `npm run check` | Run every check below, then build. Do this before committing. |
+| `npm ci` and `npm ci --prefix apps/desktop` | Install dependencies |
+| `npm run check` | Run every check of the CLI and the app, then build. Do this before committing. |
 | `npm run lint` | Check formatting and lint rules |
 | `npm run format` | Fix formatting and safe lint errors |
 | `npm run typecheck` | Check types |
 | `npm test` | Run tests |
 | `npm run build` | Compile to `dist/` |
 | `node src/cli/main.ts` | Run the CLI without building |
+| `npm --prefix apps/desktop run dev` | Show the app in a browser, with a fake rho. `?demo=<name>` shows one screen from `src/demo.ts`. |
+| `npm --prefix apps/desktop run tauri dev` | Run the app with the CLI from this repo |
+| `scripts/build-app.sh [--debug] [--dmg]` | Build the app with its own Node and rho |
 | `scripts/release.sh` | Release a new version on GitHub. Only the user runs this. |
 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
@@ -130,14 +135,17 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Commit `package-lock.json`, and install with `npm ci`.
 - `src/core` can't import from `src/cli` or use `console`. Biome enforces both.
 - Only `src/cli/prompts.ts` imports Clack. Commands ask through its `Prompts` interface, which tests replace with `fake-prompts.ts`.
+- To let the app run another rho command, add it to `src/rho/client.ts` and its test, and to the list in `src-tauri/src/allow.rs`. Both sides test against `src/rho/commands.json`.
+- The app may import only types, `src/core/text.ts` and other code without Node from `src/core`.
+- In the app, show anything from a sandbox as text, through `oneLine` or `showHidden`. Never let a screen start a sandbox unless the user asks.
 - Use `.ts` extensions in relative imports, so that Node can run the source directly.
 - Put tests next to the code, as `<name>.test.ts`.
 
 ## Scope of the first version
 
-In scope: library, profiles, projects, one model server, and launch or resume.
+In scope: library, profiles, projects, one model server, launch or resume, and the macOS app.
 
-Out of scope: hosted model providers, the Tauri UI, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
+Out of scope: hosted model providers, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
 
 ## Deferred decisions
 

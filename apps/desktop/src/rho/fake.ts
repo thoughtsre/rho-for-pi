@@ -1,0 +1,805 @@
+import type { Plan, PlannedSandbox } from "../../../../src/core/plan.ts";
+import {
+  type Check,
+  type LaunchEvent,
+  type ListedProfile,
+  type ListedProvider,
+  type ListedResource,
+  type ListedSandbox,
+  type ListedSession,
+  type Operation,
+  type Preview,
+  type ProbedServer,
+  type Rho,
+  RhoError,
+  type ShownProject,
+  type WizardReview,
+  type WizardStatus,
+} from "./client.ts";
+import type { About, Host } from "./host.ts";
+
+/** What the fake rho has. Tests and the browser preview change parts of it. */
+export interface FakeData {
+  about: About;
+  projects: ShownProject[];
+  sandboxes: ListedSandbox[];
+  sessions: ListedSession[];
+  resources: ListedResource[];
+  profiles: ListedProfile[];
+  models: ListedProvider[];
+  /** Null if the server doesn't answer. */
+  probed: ProbedServer | null;
+  checks: Check[];
+  wizard: WizardStatus;
+  review: WizardReview;
+  launch: LaunchEvent[];
+  /** Fails a launch after its events. */
+  launchError?: RhoError;
+  /** Stops a launch before its end, so that a test can see it. */
+  launchWaits?: boolean;
+  plan: (operation: Operation) => Plan;
+}
+
+const HOME = "/Users/ada";
+const NOW = Date.now();
+const MINUTE = 60_000;
+const ago = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+
+function sandbox(
+  folder: string,
+  projectId: string,
+  running: boolean,
+  inUse = false,
+  exists = true,
+): ListedSandbox {
+  const name = `rho-${projectId}-${folder.split("/").at(-1)}`;
+  return {
+    name,
+    projectId,
+    workspace: folder,
+    workspaceExists: exists,
+    running,
+    inUse,
+    lastUsed: ago(running ? 5 : 900),
+  };
+}
+
+function resource(
+  useCase: string,
+  type: string,
+  folder: string,
+  name: string,
+  profile: string,
+  scope: "user" | "repo" = "user",
+): ListedResource {
+  const id = `${useCase}/${folder}/${name}`;
+  return {
+    id,
+    useCase,
+    type,
+    name,
+    scope,
+    path: `${HOME}/.config/rho/library/use-cases/${id}`,
+    profiles: [profile],
+  };
+}
+
+const planned = ({
+  projectId: _,
+  lastUsed: __,
+  ...rest
+}: ListedSandbox): PlannedSandbox => rest;
+
+/** The same data as in the designs. */
+export function demoData(): FakeData {
+  const code = `${HOME}/code`;
+  const sandboxes = [
+    sandbox(`${code}/my-app`, "my-app-7f3c2a", true, true),
+    sandbox(`${code}/my-app-checkout`, "my-app-7f3c2a", false),
+    sandbox(`${code}/my-app-spike`, "my-app-7f3c2a", false, false, false),
+    sandbox(`${code}/agent-evals`, "agent-evals-91be04", true),
+    sandbox(`${code}/docs-site`, "docs-site-4b19e0", false),
+    sandbox(`${HOME}/notes/reading-notes`, "reading-notes-c03d7e", false),
+    sandbox(
+      `${code}/old-prototype`,
+      "old-prototype-5ad1f8",
+      false,
+      false,
+      false,
+    ),
+  ];
+  const coding = [
+    "skills/commit",
+    "skills/review",
+    "skills/init-workflows",
+    "agents/planner.md",
+    "agents/reviewer.md",
+  ];
+  const project = (
+    id: string,
+    folder: string,
+    profile: string,
+    resources: string[],
+    more: Partial<ShownProject> = {},
+  ): ShownProject => ({
+    id,
+    folder,
+    folderExists: true,
+    profile,
+    dir: `${HOME}/.config/rho/projects/${id}`,
+    git: true,
+    resources,
+    repoResources: [],
+    packages: [],
+    settings: {},
+    workspaces: sandboxes
+      .filter(({ projectId }) => projectId === id)
+      .map(({ workspace, workspaceExists, name, running, inUse }) => ({
+        folder: workspace,
+        folderExists: workspaceExists,
+        linkedWorktree: workspace !== folder,
+        sandbox: { name, running, inUse },
+      })),
+    ...more,
+  });
+  const codingExtras = {
+    repoResources: ["workflows/sprint.js"],
+    packages: ["npm:pi-subagents@0.27.0"],
+    settings: { defaultThinkingLevel: "high", compaction: { enabled: false } },
+  };
+  return {
+    about: {
+      home: HOME,
+      terminal: "Terminal",
+      hasCommand: true,
+      reduceTransparency: false,
+    },
+    projects: [
+      project(
+        "my-app-7f3c2a",
+        `${code}/my-app`,
+        "coding",
+        coding,
+        codingExtras,
+      ),
+      project(
+        "agent-evals-91be04",
+        `${code}/agent-evals`,
+        "coding",
+        coding,
+        codingExtras,
+      ),
+      project(
+        "docs-site-4b19e0",
+        `${code}/docs-site`,
+        "coding",
+        coding,
+        codingExtras,
+      ),
+      project(
+        "reading-notes-c03d7e",
+        `${HOME}/notes/reading-notes`,
+        "research",
+        [
+          "skills/read-paper",
+          "extensions/web-search.ts",
+          "prompts/summarise.md",
+        ],
+        { git: false },
+      ),
+      project(
+        "old-prototype-5ad1f8",
+        `${code}/old-prototype`,
+        "coding",
+        coding,
+        { ...codingExtras, folderExists: false },
+      ),
+    ],
+    sandboxes,
+    sessions: [
+      {
+        id: "a41f09c2-1111",
+        name: "Move the checkout form to server actions",
+        modified: ago(12),
+      },
+      {
+        id: "7c2e8534-2222",
+        firstMessage: "Why does the cart total round twice?",
+        modified: ago(300),
+      },
+      {
+        id: "e90b1377-3333",
+        name: "Write tests for the discount rules",
+        modified: ago(2 * 24 * 60),
+      },
+      {
+        id: "3d57aa01-4444",
+        name: "Tidy the API error messages",
+        modified: ago(10 * 24 * 60),
+      },
+    ],
+    resources: [
+      resource("coding", "skill", "skills", "commit", "coding"),
+      resource("coding", "skill", "skills", "review", "coding"),
+      resource("coding", "skill", "skills", "init-workflows", "coding", "repo"),
+      resource("coding", "agent", "agents", "planner.md", "coding"),
+      resource("coding", "agent", "agents", "reviewer.md", "coding"),
+      resource(
+        "coding",
+        "workflow",
+        "workflows",
+        "sprint.js",
+        "coding",
+        "repo",
+      ),
+      {
+        id: "coding/packages/pi-subagents",
+        useCase: "coding",
+        type: "package",
+        name: "pi-subagents",
+        source: "npm:pi-subagents@0.27.0",
+        profiles: ["coding"],
+      },
+      resource(
+        "research",
+        "extension",
+        "extensions",
+        "web-search.ts",
+        "research",
+      ),
+      resource("research", "skill", "skills", "read-paper", "research"),
+      resource("research", "prompt", "prompts", "summarise.md", "research"),
+    ],
+    profiles: [
+      {
+        name: "coding",
+        file: `${HOME}/.config/rho/library/profiles/coding.json`,
+        resources: [
+          { resource: "coding/skills/commit", scope: "user" },
+          { resource: "coding/skills/review", scope: "user" },
+          { resource: "coding/skills/init-workflows", scope: "repo" },
+          { resource: "coding/agents/planner.md", scope: "user" },
+          { resource: "coding/agents/reviewer.md", scope: "user" },
+          { resource: "coding/workflows/sprint.js", scope: "repo" },
+        ],
+        packages: ["npm:pi-subagents@0.27.0"],
+        settings: {
+          defaultThinkingLevel: "high",
+          compaction: { enabled: false },
+        },
+      },
+      {
+        name: "research",
+        file: `${HOME}/.config/rho/library/profiles/research.json`,
+        resources: [
+          { resource: "research/extensions/web-search.ts", scope: "user" },
+          { resource: "research/skills/read-paper", scope: "user" },
+          { resource: "research/prompts/summarise.md", scope: "user" },
+        ],
+        packages: [],
+        settings: {},
+      },
+    ],
+    models: [
+      {
+        provider: "workstation",
+        baseUrl: "https://workstation:8000/v1",
+        host: "workstation:8000",
+        models: [
+          {
+            id: "qwen3-coder-30b",
+            start: true,
+            added: true,
+            offered: true,
+            contextWindow: 131_072,
+            maxTokens: 32_000,
+            images: false,
+            thinking: true,
+          },
+          {
+            id: "devstral-24b",
+            start: false,
+            added: true,
+            offered: true,
+            contextWindow: 131_072,
+            maxTokens: 32_000,
+            images: true,
+            thinking: false,
+          },
+          {
+            id: "qwen2.5-coder-7b",
+            start: false,
+            added: true,
+            offered: false,
+            contextWindow: 32_768,
+            maxTokens: 8192,
+            images: false,
+            thinking: false,
+          },
+          {
+            id: "glm-4.5-air",
+            start: false,
+            added: false,
+            offered: true,
+            contextWindow: 131_072,
+            images: false,
+          },
+          {
+            id: "gemma-3-27b",
+            start: false,
+            added: false,
+            offered: true,
+            contextWindow: 131_072,
+            images: true,
+          },
+        ],
+      },
+      {
+        provider: "this-mac",
+        baseUrl: "http://host.docker.internal:1234/v1",
+        host: "localhost:1234",
+        error: "No answer.",
+        models: [
+          {
+            id: "gemma-3-12b",
+            start: false,
+            added: true,
+            offered: null,
+            contextWindow: 32_768,
+            maxTokens: 8192,
+            images: true,
+            thinking: false,
+          },
+        ],
+      },
+    ],
+    probed: {
+      baseUrl: "http://gpu-box:8080/v1",
+      provider: null,
+      suggestedName: "gpu-box",
+      models: [
+        {
+          id: "glm-4.5-air",
+          added: false,
+          contextWindow: 131_072,
+          maxTokens: 32_000,
+          images: false,
+        },
+        {
+          id: "gemma-3-27b",
+          added: false,
+          contextWindow: 131_072,
+          maxTokens: 32_000,
+          images: true,
+        },
+        {
+          id: "phi-4-mini",
+          added: false,
+          contextWindow: null,
+          maxTokens: null,
+          images: false,
+        },
+        {
+          id: "nomic-embed-text",
+          added: false,
+          contextWindow: 8192,
+          maxTokens: 2048,
+          images: false,
+        },
+      ],
+    },
+    checks: [
+      {
+        name: "Platform",
+        group: "machine",
+        status: "pass",
+        message: "macOS on Apple silicon",
+      },
+      { name: "Node.js", group: "machine", status: "pass", message: "26.15.0" },
+      { name: "Git", group: "machine", status: "pass", message: "2.50.1" },
+      {
+        name: "sbx",
+        group: "machine",
+        status: "pass",
+        message: "0.57.0 works, and is signed in",
+      },
+      {
+        name: "Models",
+        group: "models",
+        status: "pass",
+        message:
+          "4 in models.json. Pi starts with workstation/qwen3-coder-30b.",
+      },
+      {
+        name: "workstation (workstation:8000) from this Mac",
+        group: "models",
+        provider: "workstation",
+        status: "fail",
+        message: "It no longer offers qwen2.5-coder-7b.",
+      },
+      {
+        name: "this-mac (localhost:1234) from this Mac",
+        group: "models",
+        provider: "this-mac",
+        status: "fail",
+        message: "No answer. Check that the server is running.",
+      },
+      {
+        name: "workstation (workstation:8000) from the sandbox",
+        group: "sandbox",
+        provider: "workstation",
+        status: "pass",
+        message: "The server answers.",
+      },
+      {
+        name: "this-mac (localhost:1234) from the sandbox",
+        group: "sandbox",
+        provider: "this-mac",
+        status: "skip",
+        message: "Not checked, because this Mac can’t reach it.",
+      },
+    ],
+    wizard: { state: "none", draft: null },
+    review: demoReview(),
+    launch: [
+      { type: "started", step: "folder" },
+      {
+        type: "plan",
+        project: "docs-site-4b19e0",
+        folder: `${code}/docs-site`,
+        resources: 6,
+        packages: 1,
+        settings: 2,
+        hosts: ["workstation:8000"],
+        model: "workstation/qwen3-coder-30b",
+      },
+      { type: "done", step: "folder" },
+      { type: "started", step: "sandbox" },
+      { type: "done", step: "sandbox", was: "stopped" },
+      { type: "started", step: "copy" },
+      { type: "done", step: "copy" },
+      { type: "started", step: "network" },
+      { type: "done", step: "network" },
+      { type: "ready", sandbox: "rho-docs-site-4b19e0-docs-site" },
+    ],
+    plan: (operation) => demoPlan(operation, sandboxes),
+  };
+}
+
+function demoPlan(
+  { kind, args, cwd }: Operation,
+  sandboxes: ListedSandbox[],
+): Plan {
+  const last = args.at(-1) ?? "";
+  switch (kind) {
+    case "applyProfile": {
+      const mode = args.includes("--reset")
+        ? "reset"
+        : args.includes("--update")
+          ? "update"
+          : "create";
+      return {
+        kind,
+        folder: cwd ?? "",
+        git: true,
+        mode,
+        profile: args.includes("--profile")
+          ? args[args.indexOf("--profile") + 1]
+          : undefined,
+        adds: [
+          "extensions/web-search.ts",
+          "skills/read-paper",
+          "prompts/summarise.md",
+        ],
+        replaces: [],
+        removes:
+          mode === "reset"
+            ? [
+                "skills/commit",
+                "skills/review",
+                "agents/planner.md",
+                "agents/reviewer.md",
+                "packages/pi-subagents",
+              ]
+            : [],
+        repoLevel: args.includes("coding")
+          ? ["skills/init-workflows", "workflows/sprint.js"]
+          : [],
+        overwrites: [],
+        leaves: [],
+        contents: "",
+      };
+    }
+    case "deleteProject":
+      return {
+        kind,
+        project: last,
+        dir: `${HOME}/.config/rho/projects/${last}`,
+        folder: `${HOME}/code/my-app`,
+        folderExists: true,
+        sandboxes: sandboxes
+          .filter(({ projectId }) => projectId === last)
+          .map(planned),
+      };
+    case "resetSandbox":
+      return {
+        kind,
+        sandboxes: sandboxes.filter(({ name }) => name === last).map(planned),
+      };
+    case "deleteSandboxes":
+      return {
+        kind,
+        sandboxes: sandboxes
+          .filter((item) =>
+            last === "prune" ? !item.workspaceExists : item.name === last,
+          )
+          .map(planned),
+      };
+    case "addResources":
+      return {
+        kind,
+        adds: ["coding/skills/release-notes"],
+        replaces: [],
+        keeps: [],
+        unchanged: [],
+        skipped: [],
+        contents: "",
+      };
+    case "removeResource":
+      return { kind, resource: last };
+    case "removeProfile":
+      return { kind, profile: last };
+    case "removeModel": {
+      const [provider = "", ...rest] = last.split("/");
+      return {
+        kind,
+        provider,
+        model: rest.join("/"),
+        removesProvider: false,
+        start: { provider: "workstation", id: "qwen3-coder-30b" },
+      };
+    }
+  }
+}
+
+function demoReview(): WizardReview {
+  const added = (path: string, text: string) => ({
+    path,
+    omitted: 0,
+    lines: text.split("\n").map((line) => `+${line}`),
+  });
+  return {
+    id: "review-1",
+    conflict: null,
+    draft: `${HOME}/.cache/rho/wizard`,
+    changes: [
+      {
+        action: "added",
+        name: "server address of gpu-box",
+        path: "models.json",
+        details: ["http://gpu-box:8080/v1"],
+        risk: "server",
+      },
+      {
+        action: "added",
+        name: "extension writing/extensions/word-count.ts",
+        path: "library/use-cases/writing/extensions/word-count.ts",
+        details: [],
+        risk: "code",
+      },
+      {
+        action: "added",
+        name: "skill writing/skills/edit-draft",
+        path: "library/use-cases/writing/skills/edit-draft",
+        details: [],
+      },
+      {
+        action: "added",
+        name: "profile writing",
+        path: "library/profiles/writing.json",
+        details: [
+          "picks writing/skills/edit-draft (user-level)",
+          "picks writing/extensions/word-count.ts (user-level)",
+          'sets defaultThinkingLevel to "medium"',
+        ],
+      },
+      {
+        action: "changed",
+        name: "profile research",
+        path: "library/profiles/research.json",
+        details: [
+          "no longer picks research/prompts/summarise.md",
+          "picks writing/skills/edit-draft (user-level)",
+        ],
+      },
+      {
+        action: "added",
+        name: "model gpu-box/glm-4.5-air",
+        path: "models.json",
+        details: [],
+      },
+    ],
+    files: [
+      {
+        path: "models.json",
+        omitted: 0,
+        lines: [
+          '   "providers": {',
+          '+    "gpu-box": {',
+          '+      "baseUrl": "http://gpu-box:8080/v1",',
+          '+      "api": "openai-completions",',
+          '+      "models": [{ "id": "glm-4.5-air" }]',
+          "+    }",
+          "   }",
+        ],
+      },
+      added(
+        "library/use-cases/writing/extensions/word-count.ts",
+        'import { readFile } from "node:fs/promises";\nimport type { ExtensionAPI } from "@earendil-works/pi-coding-agent";\n\nexport default function (pi: ExtensionAPI) {\n  pi.registerCommand("words", {\n    description: "Count the words in a file",\n    handler: async (path, ctx) => {\n      const text = await readFile(path, "utf8");\n      const words = text.trim().split(/\\s+/).length;\n      ctx.ui.notify(String(words));\n    },\n  });\n}',
+      ),
+      added(
+        "library/use-cases/writing/skills/edit-draft/SKILL.md",
+        "---\nname: edit-draft\ndescription: Tighten a draft without changing its voice.\n---\n\n1. Read the whole draft before you change anything.\n2. Cut words that add nothing.",
+      ),
+      added(
+        "library/profiles/writing.json",
+        '{\n  "schemaVersion": 1,\n  "name": "writing"\n}',
+      ),
+      {
+        path: "library/profiles/research.json",
+        omitted: 0,
+        lines: [
+          '   "resources": [',
+          '-    { "resource": "research/prompts/summarise.md", "scope": "user" }',
+          '+    { "resource": "writing/skills/edit-draft", "scope": "user" }',
+          "   ]",
+        ],
+      },
+    ],
+  };
+}
+
+/** Everything that was asked of the fake, for tests to look at. */
+export type Call = [name: string, ...given: unknown[]];
+
+export interface FakeRho extends Rho {
+  data: FakeData;
+  calls: Call[];
+  /** Send an event, as the other window would. */
+  emit: (event: string, payload?: unknown) => void;
+}
+
+/** A rho that runs nothing. */
+export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
+  const data = { ...demoData(), ...changes };
+  const calls: Call[] = [];
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const note = <Result>(call: Call, result: Result): Promise<Result> => {
+    calls.push(call);
+    return Promise.resolve(structuredClone(result));
+  };
+  const nothing = { code: 0, stdout: "", stderr: "" };
+  const emit = (event: string, payload?: unknown) => {
+    for (const handle of listeners.get(event) ?? []) handle(payload);
+  };
+
+  const host: Host = {
+    about: async () => data.about,
+    run: async () => nothing,
+    runLines: async () => nothing,
+    cancel: (id) => note(["cancel", id], undefined),
+    openTerminal: (args, cwd) => note(["openTerminal", args, cwd], undefined),
+    showTerminal: () => note(["showTerminal"], undefined),
+    showInFinder: (path) => note(["showInFinder", path], undefined),
+    choose: (kind) =>
+      note(
+        ["choose", kind],
+        kind === "folder"
+          ? `${HOME}/code/shop-api`
+          : `${HOME}/skills/release-notes`,
+      ),
+    setTray: (state, running) => note(["setTray", state, running], undefined),
+    showMain: () => note(["showMain"], undefined),
+    hidePanel: () => note(["hidePanel"], undefined),
+    resizePanel: async () => {},
+    quit: () => note(["quit"], undefined),
+    send: (window, event, payload) =>
+      note(["send", window, event, payload], undefined),
+    on: async (event, handle) => {
+      const handlers = listeners.get(event) ?? new Set();
+      listeners.set(event, handlers.add(handle));
+      return () => handlers.delete(handle);
+    },
+  };
+
+  return {
+    data,
+    calls,
+    emit,
+    host,
+    projects: async () =>
+      data.projects.map(({ id, folder, folderExists, profile }) => ({
+        id,
+        folder,
+        folderExists,
+        profile,
+      })),
+    project: async (id) => {
+      const found = data.projects.find((project) => project.id === id);
+      if (!found)
+        throw new RhoError(`There is no project ${id}.`, "no-project");
+      return structuredClone(found);
+    },
+    moveProject: (id, folder) => {
+      const found = data.projects.find((project) => project.id === id);
+      if (found) Object.assign(found, { folder, folderExists: true });
+      return note(["moveProject", id, folder], nothing);
+    },
+    sandboxes: async () => structuredClone(data.sandboxes),
+    sessions: async (folder, start) => {
+      const found = data.sandboxes.find(
+        ({ workspace }) => workspace === folder,
+      );
+      if (!found)
+        throw new RhoError("This workspace has no sandbox.", "no-sandbox");
+      if (!found.running && !start)
+        throw new RhoError("The sandbox is stopped.", "sandbox-stopped");
+      if (start) {
+        calls.push(["startSandbox", folder]);
+        found.running = true;
+      }
+      return structuredClone(data.sessions);
+    },
+    resources: async () => structuredClone(data.resources),
+    profiles: async () => structuredClone(data.profiles),
+    saveProfile: (action, name, changes) =>
+      note(["saveProfile", action, name, changes], nothing),
+    models: async (check) => {
+      calls.push(["models", check]);
+      return structuredClone(data.models);
+    },
+    probeServer: async (url) => {
+      calls.push(["probeServer", url]);
+      if (!data.probed)
+        throw new RhoError("The server gives no answer.", "unreachable");
+      return structuredClone(data.probed);
+    },
+    addModels: (models) => note(["addModels", models], nothing),
+    startWith: (model) => note(["startWith", model], nothing),
+    doctor: (options) => note(["doctor", options], data.checks),
+    wizardStatus: async () => structuredClone(data.wizard),
+    wizardReview: async () => structuredClone(data.review),
+    saveWizard: (id) => {
+      data.wizard = { state: "none", draft: null };
+      return note(["saveWizard", id], nothing);
+    },
+    discardWizard: () => {
+      data.wizard = { state: "none", draft: null };
+      return note(["discardWizard"], nothing);
+    },
+    finishWizard: () => {
+      data.wizard = { ...data.wizard, state: "waiting" };
+      return note(["finishWizard"], nothing);
+    },
+    preview: async <Kind extends Plan["kind"]>(operation: Operation<Kind>) =>
+      ({
+        id: "preview-1",
+        ...data.plan(operation),
+      }) as unknown as Preview<Kind>,
+    approve: (operation, id) => note(["approve", operation.args, id], nothing),
+    prepareLaunch: async (_id, target, onEvent) => {
+      calls.push(["prepareLaunch", target]);
+      for (const event of data.launch) onEvent(event);
+      if (data.launchError) throw data.launchError;
+      if (data.launchWaits) await new Promise(() => {});
+    },
+    cancel: (id) => host.cancel(id),
+    openPi: (target, latest) => note(["openPi", target, latest], undefined),
+    openSession: (folder, session) =>
+      note(["openSession", folder, session], undefined),
+    openWizard: () => {
+      data.wizard = { state: "open", draft: data.review.draft };
+      return note(["openWizard"], undefined);
+    },
+  };
+}

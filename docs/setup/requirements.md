@@ -67,15 +67,23 @@ A security fix may be newer than 14 days. In that case, ask before making an exc
 
 These rules cover rho's own dependencies. They don't apply to Pi packages installed inside a sandbox.
 
-## For the desktop app, later
+## To develop the desktop app
 
-| Requirement | Used for | Status |
+`npm run check` needs these too, because it also checks the app.
+
+| Requirement | Used for | Checked with |
 | --- | --- | --- |
-| Tauri | The desktop app | Settled |
-| Rust | Building Tauri's backend | Required by Tauri |
-| React | The app's interface | Settled |
+| Xcode Command Line Tools | Linking the app | |
+| [rustup](https://rustup.rs) | Installing Rust, in the version that `rust-toolchain.toml` pins | Rust 1.100.1 |
+| Tauri, React and Vite | The app | Pinned in `apps/desktop/package.json` and `Cargo.toml` |
 
-None of these are needed for the CLI. Don't install them or choose versions until the desktop app starts.
+```bash
+npm ci --prefix apps/desktop
+```
+
+- `apps/desktop/.npmrc` has the same [dependency rules](#dependency-rules) as the repo.
+- For Rust, `src-tauri/.cargo/config.toml` also makes Cargo pick only versions published more than 14 days ago. Commit `Cargo.lock`, and build with `--locked`.
+- Cargo runs its dependencies' build scripts. It has no option like npm's `ignore-scripts`.
 
 ## Version notes
 

@@ -1,0 +1,680 @@
+/* What the screens add to the design system's components. */
+html,
+body {
+  margin: 0;
+  background: none;
+}
+body {
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mono,
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rho ul,
+.rho ol,
+.rho dl,
+.rho dd {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rho strong {
+  font-weight: 600;
+}
+.rho select,
+.rho button {
+  cursor: default;
+}
+.mid {
+  color: var(--ink-2);
+}
+.dim {
+  color: var(--ink-3);
+}
+.warn-text {
+  color: var(--warn);
+}
+.danger-text {
+  color: var(--danger);
+}
+.balance {
+  text-wrap: balance;
+}
+.reads {
+  overflow-wrap: anywhere;
+}
+
+/* Only the sheet scrolls, so the sidebar stays in place. */
+.rho-window {
+  flex-wrap: nowrap;
+  height: 100vh;
+}
+.rho-window.is-alone {
+  flex-direction: column;
+  padding-top: 36px;
+}
+.rho-sidebar {
+  flex: 0 0 224px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.rho-sidebar > * {
+  flex: none;
+}
+.rho-sheet {
+  flex: 1 1 0;
+  overflow-y: auto;
+}
+.rho-sheet > * {
+  flex: none;
+}
+.rho-sheet.is-centred {
+  align-items: center;
+  justify-content: safe center;
+}
+.is-solid .rho-window.is-clear {
+  background: var(--ground);
+}
+.is-solid .rho-panel {
+  background: var(--paper);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.drag-strip {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 36px;
+}
+
+/* Sections */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.section.is-tight {
+  gap: var(--s1);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.stack-5 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.line.is-wide {
+  gap: 6px var(--s3);
+}
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s6) var(--s7);
+}
+.columns.is-far {
+  gap: var(--s6) 72px;
+}
+.main-column {
+  flex: 999 1 400px;
+  min-width: 0;
+}
+.side-column {
+  flex: 1 1 250px;
+  min-width: 0;
+}
+.narrow {
+  max-width: 640px;
+}
+.bottom {
+  margin-top: auto;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px var(--s3);
+}
+.facts.is-wide {
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--s3) var(--s4);
+}
+.facts.is-boxed {
+  padding: 14px 16px;
+  border-radius: var(--r-box);
+  background: var(--well);
+  gap: 8px 12px;
+}
+.facts dt {
+  color: var(--ink-3);
+}
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+/* Components */
+.crumb {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+}
+.crumb:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.field-action {
+  display: flex;
+  gap: var(--s2);
+}
+.field-action .rho-btn {
+  flex: none;
+  height: 36px;
+}
+.choice-note {
+  display: block;
+}
+.rho-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 32px;
+  background:
+    var(--paper)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231d1d1a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6.5 8 9.5l3-3'/%3E%3C/svg%3E")
+    right 10px center / 16px no-repeat;
+}
+.rho-input:disabled {
+  background: var(--well);
+  color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rho-input.is-number {
+  width: 104px;
+  height: 30px;
+  padding: 0 10px;
+}
+.rho-input.is-low {
+  height: 30px;
+}
+.rho-check:disabled {
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+.rho-check:checked:disabled {
+  background: var(--control);
+  box-shadow: none;
+}
+.rho-pick.is-row {
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+.rho-pick.is-row:last-child {
+  border-bottom: 0;
+}
+.rho-pick.is-row input {
+  margin-top: 1px;
+}
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.pick-row > :first-child {
+  min-width: 84px;
+}
+.rho-notice strong {
+  display: block;
+}
+.rho-table.is-untitled thead th {
+  padding: 0;
+  border: 0;
+  height: 0;
+  font-size: 0;
+  line-height: 0;
+}
+.rho-table tbody th {
+  overflow-wrap: anywhere;
+}
+.rho-empty.is-outlined {
+  padding: 56px 32px;
+  border-radius: var(--r-sheet);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.scrim {
+  position: fixed;
+  z-index: 3;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-y: auto;
+  padding: 88px 24px 24px;
+  background: rgba(240, 240, 238, 0.78);
+}
+.scrim .rho-dialog {
+  max-width: 560px;
+}
+.menu-button {
+  display: inline-flex;
+}
+.rho-menu {
+  position: fixed;
+  z-index: 4;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: var(--r-pop);
+  background: var(--panel);
+  box-shadow: var(--lift-pop);
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
+}
+.is-solid .rho-menu {
+  background: var(--paper);
+}
+.rho-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-box);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.rho-menu button:hover,
+.rho-menu button:focus-visible {
+  background: var(--chip);
+}
+.rho-menu button.is-deleting {
+  color: var(--danger);
+}
+.boundary-ring {
+  fill: var(--well);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.boundary-folder {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.rho-boundary-out:nth-of-type(1) {
+  left: 0;
+  top: 12px;
+}
+.rho-boundary-out:nth-of-type(2) {
+  right: 0;
+  top: 34px;
+}
+.rho-boundary-out:nth-of-type(3) {
+  right: 0;
+  bottom: 2px;
+}
+.rho-boundary-out:nth-of-type(4) {
+  left: 0;
+  bottom: 22px;
+}
+
+/* Steps */
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.step.is-tall {
+  padding: 20px 0;
+}
+.step:last-child {
+  border-bottom: 0;
+}
+.step.is-later,
+.step.is-later .mid {
+  color: var(--ink-3);
+}
+.step-number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--control);
+  font: 500 13px / 18px var(--font-sans);
+}
+.step-number.is-done {
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: none;
+}
+.step-number.is-bad {
+  background: var(--danger);
+  color: var(--paper);
+  box-shadow: none;
+}
+.step-number.is-now {
+  box-shadow: none;
+}
+.step-title {
+  font-weight: 500;
+}
+.is-now .step-title,
+.is-bad .step-title {
+  font-weight: 600;
+}
+.is-done .step-title,
+.is-later .step-title {
+  font-weight: 400;
+}
+
+/* Profiles */
+.pick-group {
+  padding-top: var(--s3);
+}
+.pick-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.pick-line > .rho-pick {
+  flex: 1;
+  min-width: 0;
+}
+.pick-line.is-head {
+  min-height: 37px;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--r-box);
+  background: var(--well);
+}
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s3);
+  padding: 36px 24px;
+  border-radius: var(--r-sheet);
+  background: var(--well);
+  text-align: center;
+}
+.is-dropping .drop,
+.is-dropping .drop-notice .rho-notice {
+  outline: 2px solid var(--ink);
+}
+
+/* Checks */
+.result {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.result.is-fail {
+  color: var(--danger);
+  font-weight: 500;
+}
+.result.is-warn {
+  color: var(--warn);
+  font-weight: 500;
+}
+.result.is-skip {
+  color: var(--ink-3);
+}
+
+/* Reviewing Pi's changes */
+.change {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-radius: var(--r-box);
+}
+.change:hover {
+  background: var(--well);
+}
+.change.is-shown {
+  background: var(--chip);
+}
+.change-button {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.diff {
+  overflow: hidden;
+  border-radius: var(--r-box);
+  background: var(--well);
+}
+.diff-file {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.diff-lines {
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px 0;
+  font: 400 12.5px / 20px var(--font-mono);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.diff-line {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  padding-right: 16px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diff-line > :first-child {
+  text-align: center;
+}
+.diff-line.is-added {
+  background: var(--paper);
+  color: var(--ink);
+}
+.diff-line.is-removed {
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
+
+/* Single screens */
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.rho strong.inline {
+  display: inline;
+}
+.sessions-of {
+  width: 200px;
+}
+.welcome {
+  width: 100%;
+  max-width: 600px;
+}
+.welcome-text {
+  font-size: 16px;
+  line-height: 24px;
+}
+.welcome-actions {
+  padding-top: var(--s2);
+}
+.new-project {
+  gap: 40px 72px;
+}
+.new-project-form {
+  flex: 1 1 420px;
+  max-width: 520px;
+}
+.boundary-side {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s5);
+  padding-top: var(--s2);
+}
+.boundary-side > p {
+  max-width: 320px;
+  text-align: center;
+}
+.drop-target {
+  display: contents;
+}
+
+/* The panel fills its window, which has the blur, the corners and the shadow. */
+.is-panel .rho-panel {
+  width: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.rho-acts {
+  align-items: center;
+}
+.is-block {
+  display: block;
+}
+.stack-2 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.stack-6 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+}
+.sessions-of .rho-input {
+  height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.spread:has(.sessions-of) {
+  min-height: 28px;
+}
+/* One message in the middle of the sheet */
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s5);
+  max-width: 440px;
+  text-align: center;
+}
+.ask-main {
+  flex: 1 1 440px;
+  max-width: 600px;
+}
+.find {
+  width: 200px;
+}
+.check-about {
+  max-width: 440px;
+}
+.check-project {
+  width: 160px;
+}
+.server-form {
+  align-items: flex-start;
+  gap: 16px 24px;
+}
+.server-address {
+  flex: 2 1 340px;
+  max-width: 460px;
+}
+.server-name {
+  flex: 1 1 200px;
+  max-width: 260px;
+}
+.start-with {
+  max-width: 340px;
+}
+.review {
+  align-items: flex-start;
+  gap: 24px 32px;
+}
+.review-list {
+  flex: 1 1 400px;
+  min-width: 0;
+}
+.review-files {
+  flex: 1 1 440px;
+  min-width: 0;
+}
+.change-name,
+.change-note {
+  display: block;
+}
+.change-name {
+  font-weight: 500;
+}
+.diff-note {
+  padding: 10px 16px;
+}
+.rho-panel-title {
+  font-weight: 400;
+}
+.is-panel .rho-notice {
+  flex-direction: column;
+  gap: 10px;
+}
+.is-panel .rho-notice > .rho-icon {
+  display: none;
+}
+.is-panel .rho-notice > .rho-btn {
+  margin: 0;
+}

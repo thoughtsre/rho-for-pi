@@ -4,7 +4,7 @@
 **Status history**:
 - 2026-12-28 — Accepted.
 
-**Implementation**: the CLI side, in `src/cli/approval.ts` and `src/core/plan.ts`. The app isn't built yet.
+**Implementation**: the CLI side is in `src/cli/approval.ts`, `src/core/plan.ts` and `src/core/output.ts`. The app is in `apps/desktop`, and its list of allowed commands in `src-tauri/src/allow.rs`.
 
 ## Context
 

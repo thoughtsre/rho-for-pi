@@ -1,0 +1,180 @@
+import { useState } from "react";
+import { Button, Icon, Notice, Select, Sheet, Table } from "../design/index.ts";
+import type { Check } from "../rho/client.ts";
+import {
+  useLoaded,
+  useModels,
+  useProjects,
+  useRho,
+  useTask,
+} from "../rho/context.tsx";
+import { capital, count, folderName, startModel } from "../rho/text.ts";
+import { Problem } from "./parts.tsx";
+import { useOpen } from "./route.tsx";
+
+const RESULTS = {
+  pass: { icon: "check", word: "Passed" },
+  warn: { icon: "warning", word: "Look at this" },
+  fail: { icon: "cross", word: "Failed" },
+  skip: { icon: "dash", word: "Skipped" },
+} as const;
+
+export function CheckSetup() {
+  const rho = useRho();
+  const task = useTask();
+  const { data: projects } = useProjects();
+  const usable = projects?.filter(({ folderExists }) => folderExists) ?? [];
+  const [picked, setPicked] = useState<string>();
+  const project = usable.find(({ id }) => id === picked) ?? usable[0];
+  const [latest, setLatest] = useState<{
+    project: string | undefined;
+    checks: Check[];
+  }>();
+  // Opening the screen doesn't start a stopped sandbox. The button does.
+  const first = useLoaded(
+    `checks ${project?.id}`,
+    () => rho.doctor({ project: project?.id, start: false }),
+    {
+      refreshes: false,
+    },
+  );
+  const checks =
+    latest && latest.project === project?.id ? latest.checks : first.data;
+  const checking = task.running || first.loading;
+  const again = () =>
+    task.run(async () =>
+      setLatest({
+        project: project?.id,
+        checks: await rho.doctor({ project: project?.id, start: true }),
+      }),
+    );
+
+  const name = project && folderName(project.folder);
+  const groups: { group: Check["group"]; title: string }[] = [
+    { group: "machine", title: "This Mac" },
+    { group: "models", title: "Models" },
+    {
+      group: "sandbox",
+      title: name ? `From ${name}’s sandbox` : "From a sandbox",
+    },
+  ];
+  return (
+    <Sheet
+      title="Check setup"
+      about={
+        <p className="check-about">
+          Would Pi have a model that works in this project? “Check again” may
+          start its sandbox to look, but changes nothing.
+        </p>
+      }
+      gap={24}
+      actions={
+        <>
+          {usable.length > 0 && (
+            <Select
+              className="check-project"
+              label="Project to check"
+              labelled={false}
+              value={project?.id}
+              onChange={(event) => setPicked(event.target.value)}
+              options={usable.map(({ id, folder }) => ({
+                value: id,
+                label: folderName(folder),
+              }))}
+            />
+          )}
+          <Button kind="main" disabled={checking} onClick={again}>
+            {checking ? "Checking…" : "Check again"}
+          </Button>
+        </>
+      }
+    >
+      <Problem error={task.error ?? first.error} />
+      {checks && <Summary checks={checks} />}
+      {checks &&
+        groups.map(({ group, title }) => (
+          <Group
+            key={group}
+            title={title}
+            checks={checks.filter((check) => check.group === group)}
+          />
+        ))}
+    </Sheet>
+  );
+}
+
+function Summary({ checks }: { checks: Check[] }) {
+  const start = startModel(useModels().data)?.id;
+  const failed = checks.filter(({ status }) => status === "fail").length;
+  const warned = checks.filter(({ status }) => status === "warn").length;
+  if (failed > 0) {
+    return (
+      <Notice
+        tone="error"
+        title={`${failed} of ${count(checks.length, "check")} failed.`}
+      >
+        Look at the failed ones below. Pi may not start, or some models may not
+        work.
+      </Notice>
+    );
+  }
+  if (warned > 0) {
+    return (
+      <Notice tone="warn">
+        Nothing failed, but {count(warned, "check")} below needs a look.
+      </Notice>
+    );
+  }
+  return (
+    <Notice icon="check">
+      Everything that rho checked works.{start && ` Pi starts with ${start}.`}
+    </Notice>
+  );
+}
+
+function Group({ title, checks }: { title: string; checks: Check[] }) {
+  const open = useOpen();
+  if (checks.length === 0) return null;
+  return (
+    <section className="section is-tight">
+      <h2 className="t-head">{title}</h2>
+      <Table
+        label={title}
+        snug
+        untitled
+        columns={[
+          { key: "result", title: "Result", width: "12%" },
+          { key: "check", title: "Check", width: "26%" },
+          { key: "found", title: "What rho found", width: "46%" },
+          { key: "action", width: "16%", end: true },
+        ]}
+        rows={checks.map((check) => {
+          const { icon, word } = RESULTS[check.status];
+          return {
+            id: check.name,
+            check: checkName(check),
+            result: (
+              <span className={`result is-${check.status}`}>
+                <Icon name={icon} />
+                {word}
+              </span>
+            ),
+            found: (
+              <span className="reads selectable">{capital(check.message)}</span>
+            ),
+            action: check.group !== "machine" && check.status === "fail" && (
+              <Button size="sm" onClick={() => open({ screen: "models" })}>
+                Open models
+              </Button>
+            ),
+          };
+        })}
+      />
+    </section>
+  );
+}
+
+function checkName({ name, group, provider }: Check): string {
+  if (!provider) return name === "Models" ? "Model list" : name;
+  return group === "models" ? `${provider}, from this Mac` : provider;
+}

@@ -4,7 +4,7 @@
 **Status history**:
 - 2026-12-28 — Accepted (recorded from the project brief)
 
-**Implementation**: the CLI is built. [ADR-009](009-app-calls-the-bundled-cli.md) covers the app.
+**Implementation**: both are built. [ADR-009](009-app-calls-the-bundled-cli.md) covers how the app uses the CLI.
 
 ## Context
 
