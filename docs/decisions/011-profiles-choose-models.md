@@ -3,6 +3,7 @@
 **Status**: Proposed
 **Status history**:
 - 2026-12-29 — Proposed
+- 2026-12-29 — Subscription logins tested after this was written. [Issue #1](https://github.com/thoughtsre/rho-for-pi/issues/1) has the results, and a later ADR will cover them.
 
 **Implementation**: the CLI and the app.
 

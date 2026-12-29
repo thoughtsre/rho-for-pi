@@ -152,13 +152,14 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 
 In scope: library, profiles, projects, OpenAI-compatible model providers, launch or resume, and the macOS app.
 
-Out of scope: subscription logins such as a ChatGPT plan, risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
+Out of scope: subscription logins such as a ChatGPT plan (planned for v0.2), risk scanning, importing arbitrary Git repos, a migration wizard, a skills creator, and other agent harnesses. Pi can write a resource in `rho wizard`, but rho has no special support for it.
 
 ## Deferred decisions
 
 Ask before building anything that depends on one of these. Remove an item once it is designed.
 
 - **Tighter network access:** the machine-wide `sbx` policy lets sandboxes reach more than the model server. The first version accepts this. How to restrict it is undecided.
+- **ChatGPT plan login:** planned for v0.2. A test with Pi passed, but the login gives access to the whole ChatGPT account, and token expiry is untested. [Issue #1](https://github.com/thoughtsre/rho-for-pi/issues/1) has the results and the steps.
 - **Keeping sessions:** whether rho should copy sessions to the host, so that they outlast the sandbox.
 - **Git in linked worktrees:** Git doesn't work there, because the main `.git` isn't mounted. If it is ever mounted, `git worktree prune` can disconnect other worktrees. See ADR-004.
 - **Returning skill edits:** whether changes Pi makes to a copied skill should reach the project's fork.
