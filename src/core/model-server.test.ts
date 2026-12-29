@@ -1,11 +1,11 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { UnreachableError } from "./http.ts";
 import {
   fetchModels,
   findServer,
   modelsUrl,
   parseServerUrl,
-  UnreachableError,
 } from "./model-server.ts";
 import { startServer } from "./test-helpers.ts";
 

@@ -36,12 +36,18 @@ export function addResourceCommand(
     .description("copy resources, or a whole use-case folder, into the library")
     .argument(
       "[source...]",
-      "files, folders, or npm:<package>@<version>. Without any, rho asks.",
+      "files, folders, or npm:<package>[@<version>]. Without any, rho asks.",
     )
     .option("--use-case <name>", "the group to put them in, such as coding")
-    .option("--type <type>", "the type, if the path doesn't show it")
+    .option(
+      "--type <type>",
+      "the type, if the path doesn't show it, such as extension or package",
+    )
     .option("--keep-existing", "keep the library's version of changed ones");
-  addApprovalOptions(add, "replace changed resources without asking").action(
+  addApprovalOptions(
+    add,
+    "accept npm's versions and replace changed resources without asking",
+  ).action(
     async (
       sources: string[],
       options: ApprovalOptions & {
@@ -67,11 +73,17 @@ export function addResourceCommand(
           ui.print(`${title}:`);
           for (const line of lines) ui.print(`  ${line}`);
         };
-        report("Added", result.added);
-        report("Replaced", result.replaced);
+        const withVersion = (id: string) =>
+          [id, result.versions.get(id)].filter(Boolean).join(" ");
+        report("Added", result.added.map(withVersion));
+        report("Replaced", result.replaced.map(withVersion));
         report("Kept the library's version", result.kept);
         report("Already up to date", result.unchanged);
         report("Skipped", result.skipped);
+        const { added, replaced, kept, unchanged } = result;
+        if ([added, replaced, kept, unchanged].every((ids) => !ids.length)) {
+          ui.print("Nothing was added.");
+        }
       });
     },
   );

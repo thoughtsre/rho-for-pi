@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import { UserError } from "../core/errors.ts";
+import { UnreachableError } from "../core/http.ts";
 import { OPENAI_URL } from "../core/model-keys.ts";
 import {
   fetchModels,
@@ -8,7 +9,6 @@ import {
   parseServerUrl,
   type ServerAccess,
   type ServerModel,
-  UnreachableError,
 } from "../core/model-server.ts";
 import {
   type NewModel,

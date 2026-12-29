@@ -565,6 +565,23 @@ export function demoData(): FakeData {
   };
 }
 
+/** The package in the arguments of `resource add`, if there is one. */
+function demoPackage(
+  args: string[],
+): { id: string; source: string } | undefined {
+  const [, , text = ""] = args;
+  const match = /^(?:npm:)?((?:@[^/@]+\/)?[^/@~.]+)(?:@(.+))?$/.exec(text);
+  if (!match || !/^npm:|@/.test(text)) return undefined;
+  const [, name, version = "0.27.0"] = match;
+  const useCase = args.includes("--use-case")
+    ? args[args.indexOf("--use-case") + 1]
+    : "coding";
+  return {
+    id: `${useCase}/packages/${name}`,
+    source: `npm:${name}@${version}`,
+  };
+}
+
 function demoPlan(
   { kind, args, cwd }: Operation,
   sandboxes: ListedSandbox[],
@@ -634,16 +651,19 @@ function demoPlan(
           )
           .map(planned),
       };
-    case "addResources":
+    case "addResources": {
+      const found = demoPackage(args);
       return {
         kind,
-        adds: ["coding/skills/release-notes"],
+        adds: [found?.id ?? "coding/skills/release-notes"],
         replaces: [],
         keeps: [],
         unchanged: [],
+        packages: found ? [found.source] : [],
         skipped: [],
         contents: "",
       };
+    }
     case "removeResource":
       return { kind, resource: last };
     case "removeProfile":

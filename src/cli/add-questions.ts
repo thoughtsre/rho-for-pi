@@ -25,7 +25,7 @@ export async function askWhatToAdd(
 ): Promise<WhatToAdd> {
   if (!prompts) {
     throw new UserError(
-      "Say what to add: a file, a folder, or npm:<package>@<version>. Without a terminal, rho can't ask.",
+      "Say what to add: a file, a folder, or npm:<package>. Without a terminal, rho can't ask.",
     );
   }
   const useCase = options.useCase ?? (await askUseCase(libraryDir, prompts));
@@ -35,14 +35,10 @@ export async function askWhatToAdd(
     await prompts.text({
       ...sourceQuestion(type),
       validate: (text) =>
-        problemOf(() => {
-          const found = parseSource(text, type);
-          return assertCanAdd(found.source, { cwd, useCase, type: found.type });
-        }),
+        problemOf(() => assertCanAdd(parsePath(text), { cwd, useCase, type })),
     }),
   );
-  const found = parseSource(text, type);
-  return { sources: [found.source], useCase, type: found.type };
+  return { sources: [parsePath(text)], useCase, type };
 }
 
 async function askUseCase(
@@ -84,27 +80,17 @@ async function askType(prompts: Prompts): Promise<string> {
 }
 
 function sourceQuestion(type: string): { message: string; example: string } {
-  const example = "@scope/name@1.2.3";
-  if (type === PACKAGE_TYPE) return { message: "Package and version", example };
+  const example = "@scope/name";
+  if (type === PACKAGE_TYPE) return { message: "Package", example };
   return type === "extension"
-    ? { message: "Package and version, or a path", example }
+    ? { message: "Package, or a path", example }
     : { message: `Path of the ${type}`, example: "~/path/to/it" };
 }
 
-/** An extension can be a published package, which is a type of its own. */
-function parseSource(
-  text: string,
-  type: string,
-): { source: string; type: string } {
-  const isPackage =
-    type === PACKAGE_TYPE ||
-    (type === "extension" && /^(npm:|@|[^/~.\s][^/\s]*@)/.test(text));
-  if (!isPackage) return { source: parsePath(text), type };
-  const source = text.startsWith("npm:") ? text : `npm:${text}`;
-  return { source, type: PACKAGE_TYPE };
-}
-
-/** Undo what a shell would: quotes, escaped spaces and `~`. */
+/**
+ * Undo what a shell would: quotes, escaped spaces and `~`. Leaves the name of a
+ * package as it is.
+ */
 function parsePath(text: string): string {
   const quoted = /^(["'])(.*)\1$/.exec(text);
   const path = quoted?.[2] ?? text.replace(/\\(.)/g, "$1");

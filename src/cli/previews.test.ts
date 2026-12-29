@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { init } from "../core/init.ts";
 import { listProjects } from "../core/project.ts";
 import {
+  fakeNpm,
   fakeSandboxes,
   snapshot,
   tempHome,
@@ -16,17 +17,22 @@ import { type Actions, createProgram } from "./program.ts";
 let home: string;
 let work: string;
 let fake: ReturnType<typeof fakeSandboxes>;
+let npm: ReturnType<typeof fakeNpm>;
 
 beforeEach(async () => {
   home = tempHome();
   work = join(home, "work");
   fake = fakeSandboxes();
+  npm = fakeNpm({ "@a/b": "2.0.0" });
   mkdirSync(work);
   writeUseCase(home);
   await rho("resource add ../coding --yes");
   await rho("profile create coding --add coding/skills/init-workflows");
 });
-afterEach(() => rmSync(home, { recursive: true }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  rmSync(home, { recursive: true });
+});
 
 /** Runs a command as the app does, with no terminal to answer in. */
 async function rho(command: string, cwd = work) {
@@ -141,6 +147,19 @@ const cases: {
     change: () => write(home, "coding/common/skills/commit/SKILL.md", "newer"),
     done: async () =>
       (await preview("resource add ../coding")).replaces.length === 0,
+  },
+  {
+    command: "resource add @a/b --type extension --use-case coding",
+    plan: {
+      kind: "addResources",
+      adds: ["coding/packages/@a/b"],
+      packages: ["npm:@a/b@2.0.0"],
+    },
+    change: () => {
+      npm.current["@a/b"] = "2.0.1";
+    },
+    done: async () =>
+      (await rho("resource list")).includes("coding/packages/@a/b"),
   },
   {
     command: "resource remove coding/skills/commit",

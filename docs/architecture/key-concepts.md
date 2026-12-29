@@ -18,7 +18,7 @@ Anything that a profile can pick. See [ADR-006](../decisions/006-library-of-reso
 | Script | `bin/` | A helper that skills or workflows run |
 | Package | none | A published Pi package, as an npm name and exact version. Pi installs it in the sandbox. |
 
-A folder with a `package.json` that names its `pi.extensions` is also an extension.
+A folder with a `package.json` that names its `pi.extensions` is also an extension. An extension that is published on npm is stored as a package.
 
 ## Use-case
 

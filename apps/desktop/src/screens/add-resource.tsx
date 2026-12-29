@@ -9,10 +9,10 @@ import {
   TextField,
 } from "../design/index.ts";
 import { useApproval } from "../rho/approval.tsx";
-import { type Operation, operations } from "../rho/client.ts";
+import { type Operation, operations, type Preview } from "../rho/client.ts";
 import { useAbout, useLoaded, useRho, useShortPath } from "../rho/context.tsx";
 import { useDrops } from "../rho/drops.ts";
-import { resourceName } from "../rho/text.ts";
+import { packageParts, resourceName } from "../rho/text.ts";
 import { Changed, Facts, Problem } from "./parts.tsx";
 import { type NewProjectForm, useOpen } from "./route.tsx";
 
@@ -21,7 +21,8 @@ const TYPES = [
   {
     id: "extension",
     label: "Extension",
-    shape: "A .ts or .js file, or a folder with an index.ts or index.js",
+    shape:
+      "A published package, a .ts or .js file, or a folder with an index.ts or index.js",
   },
   {
     id: "prompt",
@@ -43,6 +44,25 @@ const TYPES = [
 ];
 const NEW = "";
 
+/** What to type for the types that can be a package. */
+const PACKAGES: Record<string, { label: string; hint: string }> = {
+  extension: {
+    label: "Package, or path",
+    hint: "For a package without a version, rho uses npm’s current one. Nothing in it runs on this Mac.",
+  },
+  package: {
+    label: "Package",
+    hint: "Without a version, rho uses npm’s current one. Pi installs it inside the sandbox, never on this Mac.",
+  },
+};
+
+/** What the dialog is about. */
+interface Adding {
+  operation: Operation<"addResources">;
+  /** A file or folder that rho has to recognise, because nobody said what it is. */
+  unknown?: string | undefined;
+}
+
 export function AddResource({
   path: given,
   forProject,
@@ -60,12 +80,16 @@ export function AddResource({
   const [newName, setNewName] = useState("");
   const [type, setType] = useState("skill");
   const [source, setSource] = useState(given ? short(given) : "");
-  const [adding, setAdding] = useState<Operation<"addResources">>();
-  const over = useDrops(([first, ...others]) => {
-    if (first) setAdding(operations.addResources([first, ...others], {}));
-  });
+  const [adding, setAdding] = useState<Adding>();
+  const addUnknown = (paths: string[]) =>
+    setAdding({
+      operation: operations.addResources(paths, {}),
+      unknown: paths.length === 1 ? paths[0] : undefined,
+    });
+  const over = useDrops(addUnknown);
 
   const isPackage = type === "package";
+  const named = PACKAGES[type];
   const choice = picked ?? useCases[0] ?? NEW;
   const useCase = choice === NEW ? newName.trim() : choice;
   const add = () => {
@@ -73,24 +97,34 @@ export function AddResource({
     const from = isPackage
       ? `npm:${text.replace(/^npm:/, "")}`
       : text.replace(/^~(?=\/)/, home);
-    setAdding(
-      operations.addResources([from], {
+    setAdding({
+      operation: operations.addResources([from], {
         useCase,
         type: isPackage ? undefined : type,
       }),
-    );
+    });
   };
-  const choose = async () => {
-    const path = await rho.host.choose(
-      type === "skill" ? "folder" : "file",
-      "Choose what to add",
-    );
+  const choose = async (kind: "file" | "folder") => {
+    const path = await rho.host.choose(kind, "Choose what to add");
     if (path) setSource(short(path));
   };
   const chooseFolder = async () => {
     const path = await rho.host.choose("folder", "Choose a use-case folder");
-    if (path) setAdding(operations.addResources([path], {}));
+    if (path) addUnknown([path]);
   };
+  const chooseButtons =
+    type === "extension" ? (
+      <>
+        <Button onClick={() => choose("file")}>Choose file…</Button>
+        <Button onClick={() => choose("folder")}>Choose folder…</Button>
+      </>
+    ) : (
+      !isPackage && (
+        <Button onClick={() => choose(type === "skill" ? "folder" : "file")}>
+          Choose…
+        </Button>
+      )
+    );
   const back = () =>
     open(
       forProject ? { screen: "profile", forProject } : { screen: "library" },
@@ -139,10 +173,7 @@ export function AddResource({
                     className="is-row is-snug"
                     name="type"
                     checked={type === id}
-                    onChange={() => {
-                      setType(id);
-                      setSource("");
-                    }}
+                    onChange={() => setType(id)}
                   >
                     <span className="pick-row">
                       <span>{label}</span>
@@ -153,17 +184,15 @@ export function AddResource({
               </div>
             </div>
             <TextField
-              label={isPackage ? "Package and version" : "Path"}
+              label={named?.label ?? "Path"}
               mono
-              placeholder={isPackage ? "@scope/name@1.2.3" : "~/path/to/it"}
+              placeholder={named ? "@scope/name" : "~/path/to/it"}
               value={source}
               onChange={(event) => setSource(event.target.value)}
               hint={
-                isPackage
-                  ? "Use an exact version. Pi installs it inside the sandbox, never on this Mac."
-                  : "rho copies it. Nothing in it runs on this Mac."
+                named?.hint ?? "rho copies it. Nothing in it runs on this Mac."
               }
-              action={!isPackage && <Button onClick={choose}>Choose…</Button>}
+              action={chooseButtons}
             />
             <div className="line">
               <Button
@@ -198,9 +227,15 @@ export function AddResource({
       </Sheet>
       {adding && (
         <Confirm
-          operation={adding}
+          operation={adding.operation}
           onClose={() => setAdding(undefined)}
           onDone={back}
+          {...(adding.unknown && {
+            onAsk: () => {
+              setSource(short(adding.unknown ?? ""));
+              setAdding(undefined);
+            },
+          })}
         />
       )}
     </div>
@@ -228,6 +263,23 @@ export function AddFolder({
         })}
     />
   );
+}
+
+/** Whether a resource such as `coding/packages/@scope/name` is a package. */
+function isPackageId(id: string): boolean {
+  return id.split("/")[1] === "packages";
+}
+
+function whatHappens({
+  adds,
+  replaces,
+  packages,
+}: Preview<"addResources">): string {
+  const copies = [...adds, ...replaces].some((id) => !isPackageId(id));
+  if (packages.length === 0) return "rho copies these.";
+  return copies
+    ? "rho copies the files, and Pi installs the packages in the sandbox."
+    : "Pi installs these in the sandbox.";
 }
 
 function Confirm({
@@ -262,7 +314,7 @@ function Confirm({
         plan &&
         (nothing
           ? "The library has all of this already."
-          : "rho copies these. Nothing in them runs on this Mac.")
+          : `${whatHappens(plan)} Nothing in them runs on this Mac.`)
       }
       onClose={onClose}
       actions={
@@ -289,8 +341,19 @@ function Confirm({
         <Facts
           look="is-boxed"
           facts={[
-            ["Adds", names(plan.adds)],
+            ["Adds", names(plan.adds.filter((id) => !isPackageId(id)))],
             ["Replaces", names(plan.replaces)],
+            [
+              "Packages",
+              plan.packages.length > 0 && (
+                <ul>
+                  {[...new Set(plan.packages)].map((source) => {
+                    const { name, version } = packageParts(source);
+                    return <li key={source}>{`${name} ${version}`}</li>;
+                  })}
+                </ul>
+              ),
+            ],
             ["Same", names(plan.unchanged)],
             [
               "Skipped",

@@ -80,10 +80,7 @@ describe("Add to library", () => {
       "writing",
     );
     await user.click(screen.getByRole("radio", { name: /^Package/ }));
-    await user.type(
-      screen.getByLabelText("Package and version"),
-      "@scope/name@1.2.3",
-    );
+    await user.type(screen.getByLabelText("Package"), "@scope/name@1.2.3");
     await user.click(await button("Add to library"));
     const shown = await dialog("Add to the library?");
     const add = shown.getByRole("button", { name: "Add to library" });
@@ -98,6 +95,84 @@ describe("Add to library", () => {
         ],
       ]),
     );
+  });
+
+  test("takes a package for an extension, and shows its version", async () => {
+    const { user, called } = await showApp({ screen: "add-resource" });
+    await screen.findByRole("option", { name: "coding" });
+    await user.click(screen.getByRole("radio", { name: /^Extension/ }));
+    await user.type(screen.getByLabelText("Package, or path"), "@scope/name");
+    await user.click(await button("Add to library"));
+    const shown = await dialog("Add to the library?");
+    expect(await shown.findByText("@scope/name 0.27.0")).toBeTruthy();
+    expect(shown.getByText(/^Pi installs these in the sandbox/)).toBeTruthy();
+    await user.click(shown.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(called("approve")).toHaveLength(1));
+    expect(called("approve")[0]?.[1]).toEqual([
+      ...["resource", "add", "@scope/name"],
+      ...["--use-case", "coding", "--type", "extension"],
+    ]);
+  });
+
+  test("keeps what was typed when the type changes", async () => {
+    const { user } = await showApp({ screen: "add-resource" });
+    await user.type(screen.getByLabelText("Path"), "~/plan-mode");
+    await user.click(screen.getByRole("radio", { name: /^Extension/ }));
+    expect(screen.getByLabelText("Package, or path")).toHaveProperty(
+      "value",
+      "~/plan-mode",
+    );
+  });
+
+  test("chooses a file or a folder for an extension", async () => {
+    const { user, called } = await showApp({ screen: "add-resource" });
+    await user.click(screen.getByRole("radio", { name: /^Extension/ }));
+    const field = screen.getByLabelText("Package, or path");
+    await user.click(await button("Choose folder…"));
+    await waitFor(() =>
+      expect(field).toHaveProperty("value", "~/code/shop-api"),
+    );
+    await user.click(await button("Choose file…"));
+    await waitFor(() =>
+      expect(field).toHaveProperty("value", "~/skills/release-notes"),
+    );
+    expect(called("choose")).toEqual([
+      ["choose", "folder"],
+      ["choose", "file"],
+    ]);
+  });
+
+  test("asks what a dropped file is if rho can't tell", async () => {
+    const { plan } = demoData();
+    const { rho, user, called } = await showApp(
+      { screen: "add-resource" },
+      {
+        plan: (operation) => {
+          if (operation.args.includes("--type")) return plan(operation);
+          throw new RhoError("rho can't tell what this is.", "other");
+        },
+      },
+    );
+    await screen.findByRole("option", { name: "coding" });
+    rho.emit("tauri://drag-drop", { paths: ["/Users/ada/plan-mode.ts"] });
+    const failed = await dialog("rho can’t add this");
+    await user.click(failed.getByRole("button", { name: "Say what it is" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByLabelText("Path")).toHaveProperty(
+      "value",
+      "~/plan-mode.ts",
+    );
+    await user.click(screen.getByRole("radio", { name: /^Extension/ }));
+    await user.click(await button("Add to library"));
+    const shown = await dialog("Add to the library?");
+    const add = shown.getByRole("button", { name: "Add to library" });
+    await waitFor(() => enabled(add));
+    await user.click(add);
+    await waitFor(() => expect(called("approve")).toHaveLength(1));
+    expect(called("approve")[0]?.[1]).toEqual([
+      ...["resource", "add", "/Users/ada/plan-mode.ts"],
+      ...["--use-case", "coding", "--type", "extension"],
+    ]);
   });
 });
 

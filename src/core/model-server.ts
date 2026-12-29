@@ -1,4 +1,5 @@
-import { errorCode, UserError } from "./errors.ts";
+import { UserError } from "./errors.ts";
+import { readText, reason, UnreachableError } from "./http.ts";
 import { isObject } from "./json.ts";
 import { stripControl } from "./sessions.ts";
 
@@ -19,16 +20,8 @@ export interface ServerAccess {
 }
 
 const TIMEOUT = 10_000;
-const MAX_BYTES = 5_000_000;
 
 class NotFoundError extends UserError {}
-
-/** The server gave no answer at all. */
-export class UnreachableError extends UserError {
-  constructor(message: string) {
-    super(message, "unreachable");
-  }
-}
 
 /** The server refused, as it does without an API key. */
 export class NeedsKeyError extends UserError {
@@ -156,25 +149,6 @@ function fromThisMachine(sandboxUrl: string): string {
   const url = new URL(sandboxUrl);
   if (url.hostname === HOST_MACHINE) url.hostname = "localhost";
   return url.href;
-}
-
-/** Resolves to undefined if the response is too long. */
-async function readText(response: Response): Promise<string | undefined> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body ?? []) {
-    size += chunk.length;
-    if (size > MAX_BYTES) return undefined;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-function reason(error: unknown, timeout: number): string {
-  const { name, message, cause } = error as Error;
-  if (name === "TimeoutError") return `no answer in ${timeout / 1000} seconds`;
-  if (!(cause instanceof Error)) return message;
-  return errorCode(cause) ?? cause.message;
 }
 
 /** Skips entries that make no sense. Undefined if it isn't a list of models. */

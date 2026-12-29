@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readLibrary } from "../core/library.ts";
 import {
+  fakeNpm,
   fakeSandboxes,
   tempHome,
   write,
@@ -18,17 +19,19 @@ beforeEach(() => {
   home = tempHome();
   libraryDir = join(home, ".config", "rho", "library");
   vi.stubEnv("HOME", home);
+  fakeNpm({ "@a/b": "2.0.0" });
   writeUseCase(home);
   write(home, "my skills/think/SKILL.md");
   write(home, "plan-mode/index.ts");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   rmSync(home, { recursive: true });
 });
 
 async function add(answers: Answer[] | undefined, options = "") {
-  const { ui, asked, said, left } = fakeUi(answers);
+  const { ui, asked, said, printed, left } = fakeUi(answers);
   const program = createProgram("1.2.3", [], {} as Actions, {
     cwd: home,
     home,
@@ -40,7 +43,7 @@ async function add(answers: Answer[] | undefined, options = "") {
     () => undefined,
     (error: Error) => error.message,
   );
-  return { asked, said: said.join("\n"), error, left };
+  return { asked, said: said.join("\n"), printed, error, left };
 }
 const ids = async () => (await readLibrary(libraryDir)).map(({ id }) => id);
 
@@ -88,15 +91,29 @@ test("takes a package or a path for an extension", async () => {
   ]);
 });
 
+test("looks up the version of a package, and asks before adding it", async () => {
+  const options = "--use-case work --type extension";
+  const refused = await add(["@a/b", false], options);
+  expect(refused.asked.map(({ message }) => message)).toEqual([
+    "Package, or a path",
+    "npm's current version of @a/b is 2.0.0. Add it?",
+  ]);
+  expect(refused.printed).toEqual(["Nothing was added."]);
+  expect(await ids()).toEqual([]);
+  const { printed } = await add(["@a/b", true], options);
+  expect(printed).toEqual(["Added:", "  work/packages/@a/b 2.0.0"]);
+});
+
 test("explains a bad answer and asks again", async () => {
   mkdirSync(join(home, "empty"));
   const { said, error, left } = await add(
-    ["", "@a/b", "pi-tools@latest", "missing", "empty", "plan-mode"],
+    ["", "@a/none", "pi-tools@latest", "missing", "empty", "plan-mode"],
     "--use-case work --type extension",
   );
   expect({ error, left }).toEqual({ error: undefined, left: [] });
   expect(said).toContain("Type an answer");
-  expect(said.match(/needs an exact version/g)).toHaveLength(2);
+  expect(said).toContain("no public package named @a/none");
+  expect(said.match(/needs an exact version/g)).toHaveLength(1);
   expect(said).toContain("missing doesn't exist");
   expect(said).toContain("empty isn't an extension");
   expect(await ids()).toEqual(["work/extensions/plan-mode"]);

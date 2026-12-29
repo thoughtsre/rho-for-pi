@@ -11,6 +11,7 @@ import {
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, readJson, writeJson } from "./json.ts";
+import { latestVersion } from "./npm.ts";
 import { type Approve, hashTrees } from "./plan.ts";
 import {
   assertGroupName,
@@ -19,11 +20,13 @@ import {
   PACKAGE_FOLDER,
   PACKAGE_TYPE,
   type PackageSource,
+  packageSource,
   parsePackage,
   parsePackages,
   RESOURCE_TYPES,
   type ResourceType,
   type Scope,
+  unpinnedName,
 } from "./resources.ts";
 
 interface ResourceBase {
@@ -98,11 +101,14 @@ export async function readLibrary(libraryDir: string): Promise<Resource[]> {
 
 export interface AddOptions {
   libraryDir: string;
-  /** Files, folders and `npm:` packages. Paths are relative to `cwd`. */
+  /** Files, folders and npm packages. Paths are relative to `cwd`. */
   sources: string[];
   cwd: string;
   useCase?: string | undefined;
-  /** The type of a single resource, if its path doesn't show it. */
+  /**
+   * The type of a single resource, if its path doesn't show it. An extension can
+   * be a package too.
+   */
   type?: string | undefined;
   /** Keep the library's resources where they differ, without asking. */
   keepExisting?: boolean | undefined;
@@ -118,12 +124,22 @@ export interface AddResult {
   kept: string[];
   /** Parts of an imported folder that rho didn't read, and why. */
   skipped: string[];
+  /** The versions of the packages that were added or replaced, by resource. */
+  versions: Map<string, string>;
 }
 
 /** Something to put in the library: a tree of files, or a package. */
 type Incoming =
   | { key: string; useCase: string; tree: FileTree; scope?: Scope }
-  | { key: string; useCase: string; package: PackageSource };
+  | IncomingPackage;
+
+interface IncomingPackage {
+  key: string;
+  useCase: string;
+  package: PackageSource;
+  /** The user gave no version, so this is npm's current one. */
+  lookedUp?: boolean;
+}
 
 /** Refuse a source that can't be added, without adding it. */
 export async function assertCanAdd(
@@ -168,19 +184,34 @@ export async function addResources(options: AddOptions): Promise<AddResult> {
     else if (await isSame(item, existing)) unchanged.push(item);
     else changed.push(item);
   }
+  // A changed one is in the next question, with its version.
+  const lookedUp = added.filter(isPackageItem).filter((item) => item.lookedUp);
+  if (
+    lookedUp.length > 0 &&
+    !(await options.confirm(versionQuestion(lookedUp)))
+  ) {
+    return {
+      ...{ added: [], replaced: [], unchanged: [], kept: [], skipped },
+      versions: new Map(),
+    };
+  }
   const replace =
     changed.length > 0 &&
     !options.keepExisting &&
     (await options.confirm(
-      `These are already in the library, but differ:\n${bullets(changed.map(idOf))}\nReplace them?`,
+      `These are already in the library, but differ:\n${bullets(changed.map(describe))}\nReplace them?`,
     ));
   const accepted = replace ? [...added, ...changed] : added;
+  const packages = accepted.filter(isPackageItem);
   const result = {
     added: added.map(idOf),
     replaced: replace ? changed.map(idOf) : [],
     unchanged: unchanged.map(idOf),
     kept: replace ? [] : changed.map(idOf),
     skipped,
+    versions: new Map(
+      packages.map((item) => [idOf(item), item.package.version]),
+    ),
   };
   await options.approve?.({
     kind: "addResources",
@@ -188,6 +219,7 @@ export async function addResources(options: AddOptions): Promise<AddResult> {
     replaces: result.replaced,
     keeps: result.kept,
     unchanged: result.unchanged,
+    packages: packages.map((item) => item.package.source),
     skipped,
     contents: hashTrees(
       accepted.map((item) => [
@@ -223,6 +255,28 @@ export async function removeResource(
 
 function idOf({ useCase, key }: Incoming): string {
   return `${useCase}/${key}`;
+}
+
+function isPackageItem(item: Incoming): item is IncomingPackage {
+  return "package" in item;
+}
+
+/** A package's new version matters as much as its name. */
+function describe(item: Incoming): string {
+  return isPackageItem(item)
+    ? `${idOf(item)} (new version: ${item.package.version})`
+    : idOf(item);
+}
+
+function versionQuestion(items: IncomingPackage[]): string {
+  const [first, ...others] = items.map((item) => item.package);
+  if (first && others.length === 0) {
+    return `npm's current version of ${first.name} is ${first.version}. Add it?`;
+  }
+  const lines = items.map(({ package: { name, version } }) => {
+    return `${name} ${version}`;
+  });
+  return `These are npm's current versions:\n${bullets(lines)}\nAdd them?`;
 }
 
 export function bullets(lines: string[]): string {
@@ -311,17 +365,18 @@ async function readSource(
 ): Promise<Incoming[]> {
   const { useCase } = options;
   if (useCase) assertGroupName("use-case", useCase);
-  if (/^(npm|git|https?|ssh):/.test(source)) {
-    const parsed = parsePackage(source);
-    if (options.type && options.type !== PACKAGE_TYPE) {
-      throw new UserError(`${source} is a package, not a ${options.type}.`);
-    }
-    const key = `${PACKAGE_FOLDER}/${parsed.name}`;
-    return [{ key, useCase: needUseCase(source, useCase), package: parsed }];
-  }
   const path = resolve(options.cwd, source);
   const kind = await entryKind(path);
-  if (!kind) throw new UserError(`${path} doesn't exist.`);
+  const wanted = packageSource(source, options.type);
+  // Text without npm: can be a path too, unless the user said it's a package.
+  if (wanted && (wanted === source || options.type === PACKAGE_TYPE || !kind)) {
+    return [await readPackage(wanted, options)];
+  }
+  if (!kind) {
+    throw new UserError(
+      `${path} doesn't exist.${suggestPackage(source, options.type)}`,
+    );
+  }
   await refuseSymlink(path);
   const type = await findType(path, options.type);
   if (!type) {
@@ -342,6 +397,35 @@ async function readSource(
       tree: await readTree(path),
     },
   ];
+}
+
+async function readPackage(
+  source: string,
+  { type, useCase }: Pick<AddOptions, "useCase" | "type">,
+): Promise<IncomingPackage> {
+  const name = unpinnedName(source);
+  // Refuse what is wrong before asking npm.
+  if (name === undefined) parsePackage(source);
+  if (type && type !== PACKAGE_TYPE && type !== "extension") {
+    throw new UserError(`${source} is a package, not ${article(type)}.`);
+  }
+  const group = needUseCase(source, useCase);
+  const lookedUp = name !== undefined;
+  const found = lookedUp ? await latestVersion(name) : parsePackage(source);
+  return {
+    key: `${PACKAGE_FOLDER}/${found.name}`,
+    useCase: group,
+    package: found,
+    lookedUp,
+  };
+}
+
+/** What to type instead, if a missing path could be the name of a package. */
+function suggestPackage(source: string, type: string | undefined): string {
+  const isName = unpinnedName(`npm:${source}`) !== undefined;
+  const isFile = /\.(ts|js|md)$/.test(source);
+  if (!isName || isFile || (type && type !== "extension")) return "";
+  return ` For a package on npm, use npm:${source}.`;
 }
 
 function typeNames(): string {
@@ -374,7 +458,7 @@ async function findType(
     const type = RESOURCE_TYPES.find(({ name }) => name === typeName);
     if (!type) {
       throw new UserError(
-        `There is no resource type "${typeName}". Use one of: ${typeNames()}.`,
+        `There is no resource type "${typeName}". Use one of: ${typeNames()}, ${PACKAGE_TYPE}.`,
       );
     }
     if (!(await type.matches(path))) {

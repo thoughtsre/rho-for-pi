@@ -66,6 +66,10 @@ While `rho wizard` is open, `~/.cache/rho/wizard/` holds the draft that Pi works
 
 The JSON files are defined in [file formats](../specs/file-formats.md).
 
+### Looking up a package's version
+
+When the user adds a package without a version, rho asks npm for the current one. The request comes from the host. It sends only the package's name, and rho downloads nothing else. rho treats the answer as untrusted, and accepts only an exact version.
+
 ## Launch sequence
 
 1. Find the project, and stop if there is none. In Git, it is the repo's project. Outside Git, it is the nearest parent folder that is a project. The user can also name or choose one.

@@ -1,4 +1,5 @@
 import { errorCode, UserError } from "./errors.ts";
+import { UnreachableError } from "./http.ts";
 import {
   assertMounts,
   findTarget,
@@ -7,12 +8,7 @@ import {
 } from "./launch.ts";
 import type { Machine } from "./machine.ts";
 import { keyCommand, plainHttpNote } from "./model-keys.ts";
-import {
-  fetchModels,
-  modelsUrl,
-  NeedsKeyError,
-  UnreachableError,
-} from "./model-server.ts";
+import { fetchModels, modelsUrl, NeedsKeyError } from "./model-server.ts";
 import {
   type ModelSelection,
   type Provider,

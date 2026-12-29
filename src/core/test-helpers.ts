@@ -13,6 +13,7 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { vi } from "vitest";
 import type { StoredKey } from "./model-keys.ts";
 import type { Diagnosis, Sandboxes, SandboxInfo } from "./sandbox.ts";
 
@@ -58,6 +59,27 @@ export async function startServer(
       server.closeAllConnections();
     },
   };
+}
+
+/**
+ * Answers for npm instead of the real one, until `vi.unstubAllGlobals()`. The
+ * test can change the current versions.
+ */
+export function fakeNpm(current: Record<string, string> = {}) {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const name = /^https:\/\/registry\.npmjs\.org\/-\/package\/([^/]+)\//.exec(
+      url,
+    );
+    if (!name?.[1]) throw new Error(`A test asked for ${url}`);
+    const decoded = decodeURIComponent(name[1]);
+    asked.push(decoded);
+    const latest = current[decoded];
+    return latest
+      ? new Response(JSON.stringify({ latest }))
+      : new Response('"Not Found"', { status: 404 });
+  });
+  return { current, asked };
 }
 
 /** Records each call instead of running `sbx`. */

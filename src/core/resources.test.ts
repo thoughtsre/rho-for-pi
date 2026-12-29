@@ -5,9 +5,11 @@ import {
   assertGroupName,
   assertNoDependencies,
   isResourceName,
+  packageSource,
   parsePackage,
   parsePackages,
   RESOURCE_TYPES,
+  unpinnedName,
 } from "./resources.ts";
 import { tempHome, write } from "./test-helpers.ts";
 
@@ -38,6 +40,43 @@ test.each(["git:github.com/a/b@v1", "./local", 3, { source: "npm:ms@2.1.3" }])(
     expect(() => parsePackage(source)).toThrow("isn't supported");
   },
 );
+
+test.each([
+  ["@a/b", "npm:@a/b"],
+  ["@a/b@1.2.3", "npm:@a/b@1.2.3"],
+  ["b@1.2.3", "npm:b@1.2.3"],
+  ["b@latest", "npm:b@latest"],
+  ["npm:b", "npm:b"],
+  ["npm:@a/b@1.2.3", "npm:@a/b@1.2.3"],
+  ["git:github.com/a/b@v1", "git:github.com/a/b@v1"],
+  ["b", undefined],
+  ["./b@1.2.3", undefined],
+  ["~/b@1.2.3", undefined],
+  ["/x/b@1.2.3", undefined],
+  ["x/b@1.2.3", undefined],
+  ["@a", undefined],
+  ["@a/b/index.ts", undefined],
+])("takes %s for an extension as %s", (text, source) => {
+  expect(packageSource(text, "extension")).toBe(source);
+  expect(packageSource(text, undefined)).toBe(source);
+});
+
+test("takes any name for a package only if the user says it is one", () => {
+  expect(packageSource("b", "package")).toBe("npm:b");
+  expect(packageSource("@a/b", "package")).toBe("npm:@a/b");
+  expect(packageSource("@a/b", "skill")).toBeUndefined();
+});
+
+test("finds the name of a package without a version", () => {
+  expect(unpinnedName("npm:@a/b")).toBe("@a/b");
+  expect(unpinnedName("npm:b")).toBe("b");
+  for (const source of ["npm:b@1.2.3", "npm:b@latest", "npm:b@", "npm:@a"]) {
+    expect(unpinnedName(source)).toBeUndefined();
+  }
+  for (const source of ["npm:../b", "npm:b --global", "npm:", "b"]) {
+    expect(unpinnedName(source)).toBeUndefined();
+  }
+});
 
 test("refuses two versions of one package", () => {
   expect(parsePackages(undefined)).toEqual([]);

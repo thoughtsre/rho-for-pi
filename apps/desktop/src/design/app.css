@@ -249,7 +249,7 @@ body {
 }
 .pick-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s3);
 }
 .pick-row > :first-child {

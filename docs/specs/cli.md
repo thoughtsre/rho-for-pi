@@ -67,7 +67,8 @@ With `--json`, `--preview`, `--approve` or `--json-input`, an error also goes to
 | `sbx-missing` | `sbx` isn't installed |
 | `no-model` | `models.json` doesn't exist |
 | `no-allowed-model` | `models.json` has no model that this project may use |
-| `unreachable`, `needs-key` | The model server gives no answer, or wants an API key |
+| `unreachable` | The model server or npm gives no answer |
+| `needs-key` | The model server wants an API key |
 | `name-taken` | Another provider has this name |
 | `in-use` | A profile still uses the resource |
 | `npm-dependencies` | The extension needs npm packages |
@@ -202,15 +203,29 @@ These commands manage the library. Existing projects keep their copies.
 | --- | --- |
 | `rho resource add` | Ask what to add: the use-case, the type, then the path or package |
 | `rho resource add <path>... [--use-case <name>] [--type <type>]` | Copy one resource, or a whole use-case folder, into the library |
-| `rho resource add npm:<package>@<version> --use-case <name>` | Record a published Pi package. Nothing is downloaded on the host. |
+| `rho resource add <package> --use-case <name>` | Record a [published Pi package](#adding-a-package). The host doesn't download it. |
 | `rho resource list` | List the library |
 | `rho resource remove [resource]` | Remove a resource, named as in the list |
 
 - Without a path or package, `rho resource add` needs a terminal. It lists the use-cases, and can create one. For an extension, it takes a published package or a path. It adds one resource at a time.
 - A use-case folder gets its own name as the use-case, unless `--use-case` gives another. See [what is imported](file-formats.md#importing-a-use-case-folder).
-- `--type` is needed only when neither the resource's folder nor its shape shows its type.
+- `--type` is needed only when neither the resource's folder nor its shape shows its type. An extension can be a file, a folder or a package.
 - Adding something again refreshes it. rho asks before replacing resources that changed, and never removes ones that are gone from the source.
 - `rho resource remove` refuses while a profile uses the resource, and names the profile.
+
+### Adding a package
+
+| What the user types | With this `--type` | What rho takes it for |
+| --- | --- | --- |
+| `npm:<name>`, with or without `@<version>` | `extension`, `package` or none | A package |
+| `@scope/name`, `@scope/name@<version>` or `name@<version>` | `extension` or none | A package, unless a file or folder has that path |
+| `name` | `extension` or none | A path |
+| Any of these | `package` | A package |
+
+- Without a version, rho asks npm for the current one, and asks the user before adding it. `--yes` agrees.
+- rho sends npm only the package's name.
+- The library always has an exact version. rho refuses tags and ranges, such as `@latest` or `@^1`.
+- In a preview, `packages` lists the packages that would be added or replaced, with their versions. If npm's current version changes before `--approve`, the command stops with the code `changed`.
 
 ## Profiles
 

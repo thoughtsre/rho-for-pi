@@ -98,6 +98,35 @@ export interface PackageSource {
   version: string;
 }
 
+const PACKAGE_NAME = "(?:@[a-z0-9~_-][a-z0-9._~-]*/)?[a-z0-9~_-][a-z0-9._~-]*";
+const UNPINNED = new RegExp(`^npm:(${PACKAGE_NAME})$`);
+const PINNED = new RegExp(
+  `^npm:(${PACKAGE_NAME})@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)$`,
+);
+
+/**
+ * The package source that the user means by some text, or undefined if it is a
+ * path. The version can be missing or wrong. A type is what the user said it is.
+ */
+export function packageSource(
+  text: string,
+  type: string | undefined,
+): string | undefined {
+  if (/^(npm|git|https?|ssh):/.test(text)) return text;
+  if (type === PACKAGE_TYPE) return `npm:${text}`;
+  if (type !== undefined && type !== "extension") return undefined;
+  // A name on its own could as well be a path.
+  const isPackage = /^(@[^/\s]+\/[^/\s]+|[^@/~.\s][^@/\s]*@[^/\s]*)$/.test(
+    text,
+  );
+  return isPackage ? `npm:${text}` : undefined;
+}
+
+/** The name in a package source without a version. Undefined for any other. */
+export function unpinnedName(source: string): string | undefined {
+  return UNPINNED.exec(source)?.[1];
+}
+
 /** Parse a package source. Refuses any that isn't npm with an exact version. */
 export function parsePackage(source: unknown): PackageSource {
   if (typeof source !== "string" || !source.startsWith("npm:")) {
@@ -105,10 +134,7 @@ export function parsePackage(source: unknown): PackageSource {
       `Package ${JSON.stringify(source)} isn't supported. Use npm:<package>@<version>.`,
     );
   }
-  const match =
-    /^npm:((?:@[a-z0-9~_-][a-z0-9._~-]*\/)?[a-z0-9~_-][a-z0-9._~-]*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(
-      source,
-    );
+  const match = PINNED.exec(source);
   if (!match?.[1] || !match[2]) {
     throw new UserError(
       `Package "${source}" needs an exact version, such as npm:my-package@1.2.3.`,

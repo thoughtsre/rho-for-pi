@@ -47,6 +47,11 @@ export interface AddResourcesPlan {
   /** Resources that differ from the library's, which stay. */
   keeps: string[];
   unchanged: string[];
+  /**
+   * The packages among what is added or replaced, with exact versions, such as
+   * `npm:@scope/name@1.2.3`.
+   */
+  packages: string[];
   skipped: string[];
   /** Changes if anything that would be written does. */
   contents: string;
