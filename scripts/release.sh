@@ -29,11 +29,12 @@ repo=$PWD
 
 identity=$(security find-identity -v -p codesigning |
   sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)
+unsigned="The app isn't signed for other Macs, because your keychain has no Developer ID Application certificate.
+macOS blocks it if a user downloads it in a browser, but not if install.sh installs it. See docs/setup/releasing.md."
+[[ -n $identity ]] || printf 'warning: %s\n\n' "$unsigned" >&2
 if ! $dry_run; then
-  # macOS refuses to open a downloaded app without these.
-  [[ -n $identity ]] ||
-    fail "there is no Developer ID Application certificate in your keychain. See docs/setup/releasing.md."
-  xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1 ||
+  [[ -z $identity ]] ||
+    xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1 ||
     fail "Apple didn't accept the notarisation credentials \"$profile\". See docs/setup/releasing.md."
   [[ $(git branch --show-current) == main ]] || fail "switch to main first."
   [[ -z $(git status --porcelain) ]] || fail "commit or stash your changes first."
@@ -89,7 +90,7 @@ codesign --verify --deep --strict "$built/macos/rho.app"
   fail "the app has the wrong version."
 mv "$built"/dmg/*.dmg "$tmp/files/$app"
 cd "$tmp/files"
-if ! $dry_run; then
+if [[ -n $identity ]] && ! $dry_run; then
   # Apple checks the app, and the .dmg then carries the result.
   xcrun notarytool submit "$app" --keychain-profile "$profile" --wait
   xcrun stapler staple "$app" || fail "Apple didn't notarise the app, so nothing was released."
@@ -99,8 +100,8 @@ fi
 shasum -a 256 "$app" >"$app.sha256"
 
 printf '\n%s has these changes:\n%s\n\n' "$tag" "$notes"
+[[ -n $identity ]] || printf 'warning: %s\n\n' "$unsigned" >&2
 if $dry_run; then
-  [[ -n $identity ]] || echo "The app isn't signed for other Macs, because there is no certificate."
   echo "This was a dry run, so nothing was released."
   exit
 fi

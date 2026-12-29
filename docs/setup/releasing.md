@@ -4,13 +4,28 @@ rho is distributed through [GitHub releases](https://github.com/thoughtsre/rho-f
 
 ## Install or update the app
 
-Download `rho.dmg` from the [latest release](https://github.com/thoughtsre/rho-for-pi/releases/latest), open it, and drag rho to Applications.
+```bash
+curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.sh | sh -s -- --app
+```
+
+`install.sh` downloads `rho.dmg` from the latest release, checks its checksum, and copies rho to `/Applications`. If you can't write there, it uses `~/Applications`.
 
 - The app has its own Node.js and its own copy of rho. It needs only Git and `sbx`.
-- To update, do the same again. The app doesn't update itself.
+- To update, quit rho and run the command again. The app doesn't update itself.
+- To install a certain release, put its version before `sh`, such as `RHO_VERSION=0.2.0 sh -s -- --app`.
 - To uninstall, quit rho from the menu bar and delete the app. This keeps `~/.config/rho`.
 
 The app and the command line work on their own or together, because both use `~/.config/rho`.
+
+### Install the app from a browser
+
+1. Download `rho.dmg` from the [latest release](https://github.com/thoughtsre/rho-for-pi/releases/latest), open it, and drag rho to Applications.
+2. Open rho. If the release isn't notarised by Apple, macOS says that it can't verify the app. Choose **Done**, not **Move to Trash**.
+3. Open System Settings > Privacy & Security, and choose **Open Anyway** next to the message about rho.
+
+A Mac that a company manages may not allow step 3. The command above avoids this, because macOS doesn't check apps that `curl` downloaded in this way.
+
+After an update of an app that isn't notarised, macOS may ask again whether rho can control iTerm.
 
 ## Install or update the command line
 
@@ -27,9 +42,9 @@ curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.
 - Run `rho doctor` after installing or updating, to check that everything works together.
 - To uninstall, run `npm rm --global rho-for-pi`. This keeps `~/.config/rho`.
 
-## Prepare this Mac for releasing
+## Sign the app for other Macs
 
-macOS refuses to open a downloaded app unless Apple has checked it. This needs a paid Apple Developer account, once for each Mac that makes releases:
+This is optional. With it, macOS opens an app from a browser without the extra steps, and keeps its permissions after an update. It needs a paid Apple Developer account, once for each Mac that makes releases:
 
 1. In Xcode, open Settings > Accounts > Manage Certificates, and add a **Developer ID Application** certificate.
 2. Make an app-specific password at [account.apple.com](https://account.apple.com).
@@ -39,9 +54,9 @@ macOS refuses to open a downloaded app unless Apple has checked it. This needs a
    xcrun notarytool store-credentials rho-notary --apple-id <your Apple ID> --team-id <your team ID>
    ```
 
-`scripts/release.sh` stops at the start if either is missing. A dry run works without them.
+`scripts/release.sh` signs and notarises the app if your keychain has the certificate. Without a certificate it warns you and goes on. With a certificate but no working credentials, it stops at the start.
 
-To build only the app, run `scripts/build-app.sh --dmg`. Without a certificate, the result opens only on the Mac that built it.
+To build only the app, run `scripts/build-app.sh --dmg`. To sign it, set `APPLE_SIGNING_IDENTITY` to the name of the certificate.
 
 ## Release
 
@@ -66,7 +81,7 @@ The script does these steps:
 1. Clone the repo into a temporary folder, and run `npm audit` and `npm run check` there, for rho and the app.
 2. Update the version in `package.json` and `package-lock.json`, commit it, and tag it. The app takes its version from `package.json`.
 3. Build the package, and check that it installs and runs.
-4. Build and sign the app, check that its copy of rho runs, and let Apple notarise it.
+4. Build the app, and check that its copy of rho runs. With a certificate, sign it and let Apple notarise it.
 5. List the commits since the last release, and ask before going on.
 6. Push `main` and the tag, then create the GitHub release with that list as its notes.
 

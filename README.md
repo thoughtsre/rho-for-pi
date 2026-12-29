@@ -20,7 +20,13 @@ There is a macOS app and a command line. Use either, or both together.
 
 ## Install
 
-**The app:** download `rho.dmg` from the [latest release](https://github.com/thoughtsre/rho-for-pi/releases/latest), and drag rho to Applications. It opens Pi in iTerm if you have it, and otherwise in Terminal.
+**The app:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.sh | sh -s -- --app
+```
+
+It opens Pi in iTerm if you have it, and otherwise in Terminal. You can also [download it in a browser](docs/setup/releasing.md#install-the-app-from-a-browser), but macOS may block it the first time.
 
 **The command line:**
 
@@ -28,7 +34,7 @@ There is a macOS app and a command line. Use either, or both together.
 curl -fsSL https://raw.githubusercontent.com/thoughtsre/rho-for-pi/main/install.sh | sh
 ```
 
-To update either one, do the same again. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
+To update either one, run its command again. See [install and release](docs/setup/releasing.md) for other versions and how to uninstall.
 
 ## Get started
 
