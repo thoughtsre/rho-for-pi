@@ -1,3 +1,5 @@
+<img src="apps/desktop/src-tauri/icons/icon.svg" width="96" height="96" alt="The rho icon">
+
 # rho
 
 rho runs the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) in a Docker sandbox, with skills, extensions and settings for each project.
