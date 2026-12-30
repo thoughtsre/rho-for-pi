@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   useEffect,
   useRef,
@@ -210,6 +211,49 @@ export function Row({ title, note, leading, action }: RowProps) {
         {note && <div className="t-cap rho-cut">{note}</div>}
       </div>
       {action}
+    </li>
+  );
+}
+
+/** Holds cards, in as many columns as fit. */
+export function CardGrid({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <ul className="rho-cards" aria-label={label}>
+      {children}
+    </ul>
+  );
+}
+
+export interface CardProps {
+  title: string;
+  /** How much is inside. Leave out zeros, and keep the same order on every card. */
+  counts: { count: number; label: string }[];
+  onClick: () => void;
+}
+
+/** A group that opens its own page. Put cards in a `CardGrid`. */
+export function Card({ title, counts, onClick }: CardProps) {
+  // The spaces keep the words apart in the button's name.
+  return (
+    <li>
+      <button type="button" className="rho-card" onClick={onClick}>
+        <span className="t-head">{title}</span>{" "}
+        <span className="rho-card-counts">
+          {counts.map(({ count, label }) => (
+            <Fragment key={label}>
+              <span>
+                <b>{count}</b> {label}
+              </span>{" "}
+            </Fragment>
+          ))}
+        </span>
+      </button>
     </li>
   );
 }

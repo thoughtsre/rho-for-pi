@@ -14,20 +14,75 @@ import {
 const row = async (name: RegExp) =>
   within(await screen.findByRole("row", { name }));
 
+/** The names in all the tables. */
+const rows = () =>
+  screen.getAllByRole("rowheader").map((cell) => cell.textContent);
+
 describe("Library", () => {
-  test("groups resources, and finds one", async () => {
+  test("has a card for each use-case, which opens its page", async () => {
     const { user } = await showApp({ screen: "library" });
-    await heading("coding");
-    await user.type(screen.getByRole("searchbox"), "paper");
+    const cards = within(
+      await screen.findByRole("list", { name: "Use-cases" }),
+    );
+    expect(cards.getAllByRole("listitem")).toHaveLength(2);
     expect(
-      screen.getAllByRole("rowheader").map((cell) => cell.textContent),
-    ).toEqual(["read-paper"]);
-    await user.type(screen.getByRole("searchbox"), "xyz");
-    expect(screen.getByText(/Nothing in the library matches/)).toBeTruthy();
+      cards.getByRole("button", {
+        name: "coding 3 skills 2 agents 1 workflow 1 package",
+      }),
+    ).toBeTruthy();
+    await user.click(
+      cards.getByRole("button", {
+        name: "research 1 skill 1 prompt 1 extension",
+      }),
+    );
+    await heading("research");
+    expect(screen.getByText("3 resources")).toBeTruthy();
+    expect(rows()).toEqual(["web-search", "read-paper", "summarise"]);
+    await user.click(within(screen.getByRole("main")).getByText("Library"));
+    await screen.findByRole("list", { name: "Use-cases" });
+  });
+
+  test("finds resources in every use-case", async () => {
+    const { user } = await showApp({ screen: "library" });
+    await screen.findByRole("list", { name: "Use-cases" });
+    const search = screen.getByRole("searchbox", { name: "Find a resource" });
+    await user.type(search, "re");
+    expect(screen.queryByRole("list", { name: "Use-cases" })).toBeNull();
+    // It finds everything in research, by the name of the use-case.
+    expect(screen.getByRole("status").textContent).toBe(
+      "5 resources in 2 use-cases",
+    );
+    expect(rows()).toEqual([
+      ...["review", "reviewer"],
+      ...["web-search", "read-paper", "summarise"],
+    ]);
+    await user.type(search, "xyz");
+    expect(screen.getByRole("status").textContent).toBe(
+      "Nothing matches. Try a shorter name.",
+    );
+    await user.clear(search);
+    await screen.findByRole("list", { name: "Use-cases" });
+  });
+
+  test("finds only what is in the use-case that is open", async () => {
+    const { user } = await showApp({ screen: "library", useCase: "research" });
+    const search = await screen.findByRole("searchbox", {
+      name: "Find in research",
+    });
+    await user.type(search, "re");
+    expect(screen.getByRole("status").textContent).toBe("1 resource");
+    expect(rows()).toEqual(["read-paper"]);
+    await user.clear(search);
+    await user.type(search, "commit");
+    expect(screen.getByRole("status").textContent).toMatch(/^Nothing matches/);
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   test("asks before it removes something", async () => {
-    const { user, called } = await showApp({ screen: "library" });
+    const { user, called } = await showApp({
+      screen: "library",
+      useCase: "coding",
+    });
     await user.click(await button("More for commit"));
     await user.click(await screen.findByRole("menuitem", { name: "Remove…" }));
     const shown = await dialog("Remove commit from the library?");
@@ -45,9 +100,58 @@ describe("Library", () => {
     );
   });
 
+  test("opens the cards after removing the last resource", async () => {
+    const { rho, user } = await showApp({
+      screen: "library",
+      useCase: "research",
+    });
+    await user.click(await button("More for read-paper"));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove…" }));
+    const shown = await dialog("Remove read-paper from the library?");
+    const remove = shown.getByRole("button", { name: "Remove from library" });
+    await waitFor(() => enabled(remove));
+    rho.data.resources = rho.data.resources.filter(
+      ({ useCase }) => useCase !== "research",
+    );
+    await user.click(remove);
+    const cards = await screen.findByRole("list", { name: "Use-cases" });
+    expect(within(cards).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("takes nothing that is dropped on it", async () => {
+    const { rho } = await showApp({ screen: "library", useCase: "coding" });
+    await button("More for commit");
+    rho.emit("tauri://drag-drop", { paths: ["/Users/ada/plan-mode.ts"] });
+    await expect(screen.findByRole("dialog")).rejects.toThrow();
+  });
+});
+
+describe("Add to library", () => {
+  test("starts on the use-case that the user came from, and returns to it", async () => {
+    const { user } = await showApp({ screen: "library", useCase: "research" });
+    await heading("research");
+    await user.click(await button("Add to library"));
+    await screen.findByRole("option", { name: "research" });
+    expect(screen.getByLabelText("Use-case")).toHaveProperty(
+      "value",
+      "research",
+    );
+    await user.click(await button("Cancel"));
+    await heading("research");
+    await user.click(await button("Add to library"));
+    await user.type(await screen.findByLabelText("Path"), "~/skills/cite");
+    await user.click(await button("Add to library"));
+    const shown = await dialog("Add to the library?");
+    const add = shown.getByRole("button", { name: "Add to library" });
+    await waitFor(() => enabled(add));
+    await user.click(add);
+    await heading("research");
+  });
+
   test("shows what a dropped folder has before it adds it", async () => {
-    const { rho, user, called } = await showApp({ screen: "library" });
-    await heading("coding");
+    const { rho, user, called } = await showApp({ screen: "add-resource" });
+    await screen.findByRole("option", { name: "coding" });
     rho.emit("tauri://drag-drop", {
       paths: ["/Users/ada/skills/release-notes"],
     });
@@ -65,9 +169,7 @@ describe("Library", () => {
       ]),
     );
   });
-});
 
-describe("Add to library", () => {
   test("adds a package to a new use-case", async () => {
     const { user, called } = await showApp({ screen: "add-resource" });
     await screen.findByRole("option", { name: "coding" });

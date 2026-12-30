@@ -68,7 +68,7 @@ To continue an earlier session, choose **Resume** next to it. If the sandbox is 
 | --- | --- |
 | **Projects** | Launch Pi, resume sessions, apply a profile, or delete a project |
 | **Ask Pi** | Tell Pi what to change in your library, profiles or models. You check the changes before rho saves them. |
-| **Library** | Add skills, extensions and other resources. You can drag them in from Finder. |
+| **Library** | See your skills, extensions and other resources by use-case. To add some, choose **Add to library**, or drag them onto that screen from Finder. |
 | **Profiles** | Pick the resources and Pi settings for a kind of work |
 | **Models** | Add providers, and see the models that Pi can use |
 | **Sandboxes** | Reset, delete or clean up sandboxes |

@@ -1,7 +1,12 @@
 import { isOpenAi } from "../../../../src/core/model-keys.ts";
 import { oneLine } from "../../../../src/core/text.ts";
 import type { SandboxStatus } from "../design/index.ts";
-import type { ListedProject, ListedProvider, ListedSandbox } from "./client.ts";
+import type {
+  ListedProject,
+  ListedProvider,
+  ListedResource,
+  ListedSandbox,
+} from "./client.ts";
 
 /** The last part of a path, safe to show. A sandbox can name a worktree. */
 export function folderName(path: string): string {
@@ -52,6 +57,26 @@ export function packageParts(source: string): {
 /** Such as `3 skills`. */
 export function count(number: number, one: string, many = `${one}s`): string {
   return `${number} ${number === 1 ? one : many}`;
+}
+
+const COUNTED = [
+  "skill",
+  "prompt",
+  "extension",
+  "agent",
+  "workflow",
+  "script",
+  "package",
+];
+
+/** How many resources of each type there are, without the types that have none. */
+export function typeCounts(
+  resources: Pick<ListedResource, "type">[],
+): { count: number; label: string }[] {
+  return COUNTED.map((type) => {
+    const count = resources.filter((resource) => resource.type === type).length;
+    return { count, label: count === 1 ? type : `${type}s` };
+  }).filter(({ count }) => count > 0);
 }
 
 /** Such as `6 resources, 1 package and 2 settings`. */

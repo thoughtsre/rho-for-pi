@@ -18,12 +18,18 @@ export type Route =
   | { screen: "project"; id: string; apply?: true }
   | { screen: "launch"; id: string; folder: string }
   | { screen: "ask" }
-  | { screen: "library" }
+  /** Without a use-case, a card for each of them. */
+  | { screen: "library"; useCase?: string | undefined }
   /**
-   * `forProject` is there if the "New project" screen asked for a profile. The
-   * app goes back to that form afterwards.
+   * `useCase` is the one whose page the user came from. `forProject` is there if
+   * the "New project" screen asked for a profile. The app goes back to that page
+   * or form afterwards.
    */
-  | { screen: "add-resource"; path?: string; forProject?: NewProjectForm }
+  | {
+      screen: "add-resource";
+      useCase?: string | undefined;
+      forProject?: NewProjectForm;
+    }
   | { screen: "profiles" }
   /**
    * Without a name, a new profile. `choose` opens the dialog that chooses its

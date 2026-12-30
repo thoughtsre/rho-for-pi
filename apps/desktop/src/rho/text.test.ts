@@ -6,6 +6,7 @@ import {
   list,
   packageParts,
   resourceName,
+  typeCounts,
   when,
 } from "./text.ts";
 
@@ -26,6 +27,18 @@ test("resources have short names", () => {
     name: "@scope/name",
     version: "1.2.3",
   });
+});
+
+test("resources are counted by type, always in the same order", () => {
+  const types = ["package", "script", "agent", "skill", "prompt", "skill"];
+  expect(typeCounts(types.map((type) => ({ type })))).toEqual([
+    { count: 2, label: "skills" },
+    { count: 1, label: "prompt" },
+    { count: 1, label: "agent" },
+    { count: 1, label: "script" },
+    { count: 1, label: "package" },
+  ]);
+  expect(typeCounts([])).toEqual([]);
 });
 
 test("sentences", () => {

@@ -480,8 +480,7 @@ body {
   background: var(--well);
   text-align: center;
 }
-.is-dropping .drop,
-.is-dropping .drop-notice .rho-notice {
+.is-dropping .drop {
   outline: 2px solid var(--ink);
 }
 

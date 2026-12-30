@@ -82,6 +82,7 @@ export const DEMOS: Record<string, Demo> = {
     }),
   },
   Library: { route: { screen: "library" } },
+  LibraryUseCase: { route: { screen: "library", useCase: "coding" } },
   AddResource: { route: { screen: "add-resource" } },
   Profiles: { route: { screen: "profiles" } },
   ProfilesOpenAI: {

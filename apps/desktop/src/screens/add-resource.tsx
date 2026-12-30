@@ -64,10 +64,11 @@ interface Adding {
 }
 
 export function AddResource({
-  path: given,
+  useCase: from,
   forProject,
 }: {
-  path?: string | undefined;
+  /** The use-case whose page the user came from. */
+  useCase?: string | undefined;
   forProject?: NewProjectForm | undefined;
 }) {
   const rho = useRho();
@@ -79,7 +80,7 @@ export function AddResource({
   const [picked, setPicked] = useState<string>();
   const [newName, setNewName] = useState("");
   const [type, setType] = useState("skill");
-  const [source, setSource] = useState(given ? short(given) : "");
+  const [source, setSource] = useState("");
   const [adding, setAdding] = useState<Adding>();
   const addUnknown = (paths: string[]) =>
     setAdding({
@@ -90,7 +91,8 @@ export function AddResource({
 
   const isPackage = type === "package";
   const named = PACKAGES[type];
-  const choice = picked ?? useCases[0] ?? NEW;
+  const start = useCases.find((name) => name === from) ?? useCases[0];
+  const choice = picked ?? start ?? NEW;
   const useCase = choice === NEW ? newName.trim() : choice;
   const add = () => {
     const text = source.trim();
@@ -127,7 +129,9 @@ export function AddResource({
     );
   const back = () =>
     open(
-      forProject ? { screen: "profile", forProject } : { screen: "library" },
+      forProject
+        ? { screen: "profile", forProject }
+        : { screen: "library", useCase: from },
     );
 
   return (
@@ -135,7 +139,7 @@ export function AddResource({
       <Sheet
         title="Add to library"
         parent={{
-          label: forProject ? "New profile" : "Library",
+          label: forProject ? "New profile" : (from ?? "Library"),
           open: back,
         }}
         gap={24}
@@ -239,29 +243,6 @@ export function AddResource({
         />
       )}
     </div>
-  );
-}
-
-/** Add what the user dropped. If rho can't tell what it is, ask. */
-export function AddFolder({
-  paths,
-  onClose,
-}: {
-  paths: string[];
-  onClose: () => void;
-}) {
-  const open = useOpen();
-  const [first] = paths;
-  return (
-    <Confirm
-      operation={operations.addResources(paths, {})}
-      onClose={onClose}
-      onDone={onClose}
-      {...(paths.length === 1 &&
-        first && {
-          onAsk: () => open({ screen: "add-resource", path: first }),
-        })}
-    />
   );
 }
 

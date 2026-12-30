@@ -202,12 +202,12 @@ function Screen({ route }: { route: Route }): ReactNode {
     case "ask":
       return <AskPi />;
     case "library":
-      return <Library />;
+      return <Library key={route.useCase} useCase={route.useCase} />;
     case "add-resource":
       return (
         <AddResource
-          key={route.path}
-          path={route.path}
+          key={route.useCase}
+          useCase={route.useCase}
           forProject={route.forProject}
         />
       );
