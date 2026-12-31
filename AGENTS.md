@@ -31,6 +31,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [system-overview.md](docs/architecture/system-overview.md) — components, storage, launch sequence and trust boundary
   - [key-concepts.md](docs/architecture/key-concepts.md) — vocabulary
   - [tech-stack.md](docs/architecture/tech-stack.md) — technology choices
+  - [mcp-and-service-keys.md](docs/architecture/mcp-and-service-keys.md) — [Not built] MCP servers, and API keys for other services
 - `docs/specs/` — formats and interfaces
   - [file-formats.md](docs/specs/file-formats.md) — `models.json`, use-cases, profiles and `project.json`
   - [cli.md](docs/specs/cli.md) — commands
@@ -162,6 +163,7 @@ Ask before building anything that depends on one of these. Remove an item once i
 
 - **Tighter network access:** the machine-wide `sbx` policy lets sandboxes reach more than the model server. The first version accepts this. How to restrict it is undecided.
 - **ChatGPT plan login:** planned for v0.2. A test with Pi passed, but the login gives access to the whole ChatGPT account, and token expiry is untested. [Issue #1](https://github.com/thoughtsre/rho-for-pi/issues/1) has the results and the steps.
+- **MCP servers and service keys:** designed in [mcp-and-service-keys.md](docs/architecture/mcp-and-service-keys.md), but not built. [Issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3) has the tests and decisions that come first.
 - **Keeping sessions:** whether rho should copy sessions to the host, so that they outlast the sandbox.
 - **Git in linked worktrees:** Git doesn't work there, because the main `.git` isn't mounted. If it is ever mounted, `git worktree prune` can disconnect other worktrees. See ADR-004.
 - **Returning skill edits:** whether changes Pi makes to a copied skill should reach the project's fork.

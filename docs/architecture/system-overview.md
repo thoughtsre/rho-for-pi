@@ -76,7 +76,7 @@ When the user adds a package without a version, rho asks npm for the current one
 2. Choose the workspace to mount: the top of the current Git repo or worktree. Outside Git, or for a project that the user named or chose, it is the project's folder.
 3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
 4. Read `models.json`, and choose the models that the project may use. Stop if there is none. Stop too if an extension needs npm packages.
-5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist.
+5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist. A new sandbox starts without MCP servers.
 6. Replace `models.json`, with only the project's models in it, and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
 7. Merge the project's packages and settings into Pi's `settings.json`.
 8. Block every provider that needs an API key and isn't the project's. Then allow the addresses of the project's models.
@@ -133,4 +133,5 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **An API key never enters the sandbox, but code there can use it.** In a project that lists a model with a key, anything in the sandbox can call that server and spend money. The block covers a whole server, not single models.
+- **Code in a new sandbox can't attach MCP servers.** By default, it could attach any server registered with `sbx`, and use its login. Network rules don't limit this traffic. Sandboxes from rho 0.1.2 or earlier stay open until they are reset. See [MCP servers and service keys](mcp-and-service-keys.md).
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.
