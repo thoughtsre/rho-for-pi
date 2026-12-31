@@ -1,7 +1,6 @@
 import { UserError } from "./errors.ts";
 import { isObject, readJson, writeJson } from "./json.ts";
 import { isServicePlaceholder } from "./model-keys.ts";
-import type { Provider } from "./models.ts";
 import { listProfiles } from "./profile.ts";
 import { listProjects } from "./project.ts";
 import { assertKeyName, parseHeader, parseKeyHost } from "./service-names.ts";
@@ -64,36 +63,6 @@ function parseServiceKey(value: unknown): ServiceKey {
     hosts: hosts.map(parseKeyHost),
     ...(header !== undefined && { header: parseHeader(header) }),
   };
-}
-
-/** Whether a key's host, which can have a wildcard, covers a host. */
-function covers(pattern: string, host: string): boolean {
-  const [, stars, domain] = /^(\*\*?)\.(.*)$/.exec(pattern) ?? [];
-  if (domain === undefined) return pattern === host;
-  if (!host.endsWith(`.${domain}`)) return false;
-  const rest = host.slice(0, -domain.length - 1);
-  return stars === "**" || !rest.includes(".");
-}
-
-/**
- * Refuse a host whose key is a model's. A project may use that server only if
- * it lists the server's models.
- */
-export function assertNotModelHost(
-  hosts: string[],
-  providers: Provider[],
-): void {
-  const keyed = [
-    "api.openai.com",
-    ...providers
-      .filter(({ needsKey }) => needsKey)
-      .map(({ host }) => host.replace(/:\d+$/, "")),
-  ];
-  const found = keyed.find((host) => hosts.some((item) => covers(item, host)));
-  if (found === undefined) return;
-  throw new UserError(
-    `${found} is a model server, so rho manages its key in another way. Use "rho model add" and "rho key set".`,
-  );
 }
 
 /** Record a key, or replace the one with this name. */

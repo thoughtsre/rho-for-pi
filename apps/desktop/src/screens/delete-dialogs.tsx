@@ -26,10 +26,21 @@ import {
 import {
   toRhoError,
   useAbout,
+  useKeys,
+  useMcpServers,
   useModels,
+  useProfiles,
+  useProjects,
   useRho,
   useShortPath,
+  useTask,
 } from "../rho/context.tsx";
+import {
+  changeService,
+  listsService,
+  type ServiceRef,
+  usableNames,
+} from "../rho/services.ts";
 import {
   count,
   folderName,
@@ -37,8 +48,8 @@ import {
   sandboxStatus,
   serverName,
 } from "../rho/text.ts";
-import { KEY_CHECK } from "./enter-key.tsx";
 import { Changed, DeleteActions, Problem } from "./parts.tsx";
+import { TERMINAL_CHECK } from "./terminal-wait.tsx";
 
 interface DialogProps {
   onClose: () => void;
@@ -280,7 +291,7 @@ function useKeyRemoval(provider: string) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<RhoError>();
   const { data: servers, loading } = useModels({
-    every: asking ? KEY_CHECK : undefined,
+    every: asking ? TERMINAL_CHECK : undefined,
   });
   const server = servers?.find((item) => item.provider === provider);
   const ask = async () => {
@@ -304,7 +315,13 @@ function useKeyRemoval(provider: string) {
 }
 
 /** rho can't see a no in the terminal, so the user has to say it here too. */
-function KeyQuestion({ asking }: { asking: boolean }) {
+function KeyQuestion({
+  asking,
+  question = "whether to delete the key",
+}: {
+  asking: boolean;
+  question?: string;
+}) {
   const rho = useRho();
   const { terminal } = useAbout();
   if (!asking) return null;
@@ -320,8 +337,8 @@ function KeyQuestion({ asking }: { asking: boolean }) {
         </Button>
       }
     >
-      sbx is asking in {terminal} whether to delete the key. If you say no
-      there, choose Keep it here.
+      sbx is asking in {terminal} {question}. If you say no there, choose Keep
+      it here.
     </Notice>
   );
 }
@@ -356,6 +373,156 @@ export function DeleteKey({
     >
       <Problem error={error} title={`rho couldn’t open ${terminal}`} />
       <KeyQuestion asking={asking} />
+    </Dialog>
+  );
+}
+
+/**
+ * Let rho remove an API key or a remote MCP server in the terminal. The profiles
+ * change only once it is gone, because the user can still say no there.
+ */
+export function RemoveService({
+  service,
+  onClose,
+  onDone = onClose,
+}: DialogProps & { service: ServiceRef }) {
+  const rho = useRho();
+  const { terminal } = useAbout();
+  const { type } = service;
+  const isKey = type === "key";
+  const name = oneLine(service.name);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<RhoError>();
+  const saving = useTask();
+  const [removed, setRemoved] = useState(false);
+  const every = asking && !removed ? TERMINAL_CHECK : undefined;
+  const keys = useKeys(isKey ? { every } : {});
+  const servers = useMcpServers(isKey ? {} : { every });
+  const { data: profiles } = useProfiles();
+  const { data: projects } = useProjects();
+  // Those that listed it when the dialog opened.
+  const users = (profiles ?? []).filter((item) => listsService(item, service));
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const ticked = users.filter((profile) => !kept.has(profile.name));
+
+  const usable = usableNames(type, keys.data, servers.data);
+  const isLoading = isKey ? keys.loading : servers.loading;
+  const isListed = isKey
+    ? keys.data?.some(({ variable }) => variable === service.name)
+    : servers.data?.some((server) => server.name === service.name);
+  const gone = asking && !isLoading && isListed === false;
+
+  const ask = async () => {
+    setError(undefined);
+    setAsking(true);
+    try {
+      await (isKey
+        ? rho.removeKey(service.name)
+        : rho.removeMcpServer(service.name));
+    } catch (caught) {
+      setError(toRhoError(caught));
+      setAsking(false);
+    }
+  };
+  const finish = async () => {
+    const saved = await saving.run(async () => {
+      for (const profile of ticked) {
+        const changes = changeService(profile, service, false, usable ?? []);
+        await rho.saveProfile("edit", profile.name, changes);
+      }
+    });
+    if (saved) onDone();
+  };
+  const latest = useRef(finish);
+  latest.current = finish;
+  useEffect(() => {
+    if (gone) setRemoved(true);
+  }, [gone]);
+  useEffect(() => {
+    if (removed) latest.current();
+  }, [removed]);
+
+  const applied = (projects ?? []).filter(({ profile }) =>
+    users.some((user) => user.name === profile),
+  ).length;
+  return (
+    <Dialog
+      title={`Remove ${name}?`}
+      text={
+        isKey
+          ? `rho forgets it, and sbx asks you in ${terminal} to confirm deleting the key.`
+          : `sbx asks you to confirm in ${terminal}. Then it forgets the server, with your login or key. Nothing changes in ${name} itself.`
+      }
+      onClose={onClose}
+      actions={
+        removed && saving.error ? (
+          <Button onClick={onClose}>Close</Button>
+        ) : (
+          <DeleteActions
+            keep="Keep it"
+            remove={isKey ? "Remove key" : "Remove server"}
+            ready={profiles !== undefined && usable !== undefined}
+            working={
+              saving.running
+                ? "Changing profiles…"
+                : asking && `Waiting for ${terminal}…`
+            }
+            onClose={onClose}
+            onDelete={ask}
+          />
+        )
+      }
+    >
+      <Problem error={error} title={`rho couldn’t open ${terminal}`} />
+      <Problem
+        error={saving.error}
+        title={`${name} is gone, but rho couldn’t change every profile`}
+      />
+      {users.length > 0 && (
+        <div className="stack-2">
+          {users.map((profile) => {
+            const uses = (projects ?? []).filter(
+              (project) => project.profile === profile.name,
+            ).length;
+            return (
+              <Checkbox
+                key={profile.name}
+                className="is-top"
+                checked={!kept.has(profile.name)}
+                disabled={asking}
+                onChange={(event) => {
+                  const after = new Set(kept);
+                  if (event.target.checked) after.delete(profile.name);
+                  else after.add(profile.name);
+                  setKept(after);
+                }}
+                note={
+                  uses > 0
+                    ? `${profile.name} was last applied to ${count(uses, "project")}.`
+                    : "No project uses it yet."
+                }
+              >
+                <span className="step-title">
+                  Take it out of the {profile.name} profile too
+                </span>
+              </Checkbox>
+            );
+          })}
+        </div>
+      )}
+      <Notice tone={applied > 0 ? "warn" : "info"}>
+        <p>
+          Projects that got it from a profile can’t launch until you apply a
+          profile without it, with Reset.
+        </p>
+        {!isKey && <p>A sandbox that has it keeps it until its next launch.</p>}
+      </Notice>
+      <KeyQuestion
+        asking={asking && !removed}
+        question={
+          isKey ? "whether to delete the key" : `whether to remove ${name}`
+        }
+      />
     </Dialog>
   );
 }

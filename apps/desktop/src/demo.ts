@@ -133,6 +133,42 @@ export const DEMOS: Record<string, Demo> = {
     }),
   },
   KeyStored: { route: { screen: "key-users", provider: "openai-api" } },
+  Services: { route: { screen: "services" } },
+  ServicesEmpty: {
+    route: { screen: "services" },
+    data: () => ({ serviceKeys: [], mcpServers: [] }),
+  },
+  AddServiceKey: {
+    route: { screen: "add-service-key", name: "FIRECRAWL_API_KEY" },
+    data: () => ({ serviceKeys: [] }),
+  },
+  ServiceKeyPrompt: {
+    route: {
+      screen: "enter-service",
+      ask: { is: "set-key", name: "SENTRY_AUTH_TOKEN" },
+    },
+  },
+  McpSignIn: {
+    route: {
+      screen: "enter-service",
+      ask: { is: "sign-in", name: "notion" },
+    },
+  },
+  ServiceUsers: {
+    route: {
+      ...{ screen: "service-users", signedIn: true },
+      service: { type: "server", name: "linear" },
+    },
+  },
+  ServiceUsersKey: {
+    route: {
+      screen: "service-users",
+      service: { type: "key", name: "GITHUB_TOKEN" },
+    },
+  },
+  ProfileServices: {
+    route: { screen: "profile", name: "coding", choose: "services" },
+  },
   Sandboxes: { route: { screen: "sandboxes" } },
   CheckSetup: { route: { screen: "check" } },
   AskPi: { route: { screen: "ask" } },

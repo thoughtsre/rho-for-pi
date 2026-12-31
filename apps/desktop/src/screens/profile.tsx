@@ -19,7 +19,7 @@ import {
   useRho,
   useTask,
 } from "../rho/context.tsx";
-import { capital, packageParts, resourceName, THINKING } from "../rho/text.ts";
+import { packageParts, resourceName, THINKING, typeName } from "../rho/text.ts";
 import { matches, ResourceName, useCases } from "./library.tsx";
 import { Problem } from "./parts.tsx";
 import {
@@ -30,20 +30,33 @@ import {
   itemsOf,
 } from "./profile-draft.ts";
 import { ModelsOf, ProfileModels } from "./profile-models.tsx";
-import { type NewProjectForm, type Route, useOpen } from "./route.tsx";
+import {
+  AddVariable,
+  needsOf,
+  ProfileServices,
+  ServicesOf,
+} from "./profile-services.tsx";
+import {
+  type NewProjectForm,
+  type Route,
+  type UnsavedProfile,
+  useOpen,
+} from "./route.tsx";
 
 export function ProfileScreen({
   name,
   forProject,
-  choose = false,
+  choose,
   back,
+  unsaved,
 }: {
   name?: string | undefined;
   forProject?: NewProjectForm | undefined;
-  /** Open the dialog that chooses its models. */
-  choose?: boolean | undefined;
+  /** Open the dialog that chooses its models or services. */
+  choose?: true | "services" | undefined;
   /** Where to go afterwards, instead of the list of profiles. */
   back?: Route | undefined;
+  unsaved?: UnsavedProfile | undefined;
 }) {
   const rho = useRho();
   const open = useOpen();
@@ -83,8 +96,21 @@ export function ProfileScreen({
       resources={resources}
       parent={parent}
       choose={choose}
+      unsaved={unsaved}
       onAddResource={() =>
         open({ screen: "add-resource", ...(forProject && { forProject }) })
+      }
+      onAddKey={(key, unsaved) =>
+        open({
+          screen: "add-service-key",
+          ...(key && { name: key }),
+          back: {
+            screen: "profile",
+            ...(name && { name }),
+            ...(forProject && { forProject }),
+            ...{ choose: "services", back, unsaved },
+          },
+        })
       }
       onSaved={saved}
     />
@@ -96,29 +122,36 @@ function Editor({
   resources,
   parent,
   choose,
+  unsaved,
   onAddResource,
+  onAddKey,
   onSaved,
 }: {
   profile: ListedProfile | undefined;
   resources: ListedResource[];
   parent: { label: string; open: () => void };
-  choose: boolean;
+  choose: true | "services" | undefined;
+  unsaved: UnsavedProfile | undefined;
   onAddResource: () => void;
+  /** Add an API key, and come back to what isn't saved yet. */
+  onAddKey: (key: string | undefined, unsaved: UnsavedProfile) => void;
   onSaved: (name: string) => void;
 }) {
   const rho = useRho();
   const task = useTask();
   const { data: servers } = useModels();
-  const [choosing, setChoosing] = useState(choose);
-  const [name, setName] = useState("");
+  const [choosing, setChoosing] = useState<Dialogs>(
+    choose === true ? "models" : choose,
+  );
+  const [name, setName] = useState(unsaved?.name ?? "");
   const [query, setQuery] = useState("");
   const items = useMemo(
     () => itemsOf(resources, profile),
     [resources, profile],
   );
   const saved = useMemo(() => draftOf(items, profile), [items, profile]);
-  const [draft, setDraft] = useState<Draft>(saved);
-  const untouched = useRef(true);
+  const [draft, setDraft] = useState<Draft>(unsaved?.draft ?? saved);
+  const untouched = useRef(!unsaved);
   // Follow the saved profile until the user changes something here.
   useEffect(() => {
     if (untouched.current) setDraft(saved);
@@ -155,6 +188,17 @@ function Editor({
       rho.saveProfile(profile ? "edit" : "create", saving, changes),
     );
     if (done) onSaved(saving);
+  };
+  const title = profile?.name ?? (name.trim() || "the new profile");
+  const close = () => setChoosing(undefined);
+  const addKey = (key?: string) => onAddKey(key, { name, draft });
+  const addToKeys = (key: string) => {
+    if (!draft.keys.includes(key)) change({ keys: [...draft.keys, key] });
+    close();
+  };
+  const setVariable = (key: string, value: string | undefined) => {
+    const { [key]: _, ...others } = draft.env;
+    change({ env: value === undefined ? others : { ...others, [key]: value } });
   };
   const undo = () => {
     untouched.current = true;
@@ -278,27 +322,71 @@ function Editor({
           <ModelsOf
             models={draft.models}
             servers={servers}
-            onChoose={() => setChoosing(true)}
+            onChoose={() => setChoosing("models")}
+          />
+          <ServicesOf
+            keys={draft.keys}
+            mcpServers={draft.mcpServers}
+            needs={needsOf(resources, draft)}
+            onChoose={() => setChoosing("services")}
+            onUseKey={addToKeys}
+            onAddKey={addKey}
+            onAddVariable={(variable) => setChoosing({ variable })}
           />
           <Settings settings={draft.settings} onSet={setSetting} />
+          <Variables
+            env={draft.env}
+            onRemove={(variable) => setVariable(variable, undefined)}
+            onAdd={() => setChoosing({ variable: "" })}
+          />
         </section>
       </div>
-      {choosing && servers && (
+      {choosing === "models" && servers && (
         <ProfileModels
-          profile={profile?.name ?? (name.trim() || "the new profile")}
+          profile={title}
           models={draft.models}
           servers={servers}
-          choosing={choose}
+          choosing={choose === true}
           onUse={(models) => {
             change({ models });
-            setChoosing(false);
+            close();
           }}
-          onClose={() => setChoosing(false)}
+          onClose={close}
+        />
+      )}
+      {choosing === "services" && (
+        <ProfileServices
+          profile={title}
+          keys={draft.keys}
+          mcpServers={draft.mcpServers}
+          onUse={(lists) => {
+            change(lists);
+            close();
+          }}
+          onAddKey={() => addKey()}
+          onClose={close}
+        />
+      )}
+      {typeof choosing === "object" && (
+        <AddVariable
+          profile={title}
+          name={choosing.variable}
+          taken={[...Object.keys(draft.env), ...draft.keys]}
+          onAdd={(variable, value) => {
+            setVariable(variable, value);
+            close();
+          }}
+          onUseKey={addToKeys}
+          onAddKey={addKey}
+          onClose={close}
         />
       )}
     </Sheet>
   );
 }
+
+/** Which dialog is open. A variable can have a name already. */
+type Dialogs = "models" | "services" | { variable: string } | undefined;
 
 function UseCase({
   name,
@@ -352,7 +440,7 @@ function UseCase({
               ) : (
                 <PackageName id={id} item={resource} />
               )}
-              <span className="dim">{resource && capital(resource.type)}</span>
+              <span className="dim">{resource && typeName(resource.type)}</span>
             </span>
           </Checkbox>
           {resource &&
@@ -461,6 +549,42 @@ function Settings({
             </Button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function Variables({
+  env,
+  onRemove,
+  onAdd,
+}: {
+  env: Record<string, string>;
+  onRemove: (name: string) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="section">
+      <h2 className="t-head">Variables</h2>
+      {Object.entries(env).map(([name, value]) => (
+        <div key={name} className="setting">
+          <div className="rho-grow mono">
+            <div className="rho-cut">{name}</div>
+            <div className="dim rho-cut">{value}</div>
+          </div>
+          <Button
+            size="sm"
+            kind="quiet"
+            icon="cross"
+            label={`Remove ${name}`}
+            onClick={() => onRemove(name)}
+          />
+        </div>
+      ))}
+      <div>
+        <Button size="sm" icon="plus" onClick={onAdd}>
+          Add a variable
+        </Button>
       </div>
     </div>
   );

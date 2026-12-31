@@ -30,7 +30,6 @@ import { listProfiles, type Profile } from "../core/profile.ts";
 import { isServerKey } from "../core/remote-servers.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import {
-  assertNotModelHost,
   readServiceKeys,
   removeServiceKey,
   type ServiceKey,
@@ -39,6 +38,7 @@ import {
 } from "../core/service-keys.ts";
 import {
   assertKeyName,
+  assertNotModelHost,
   parseHeader,
   parseKeyHost,
 } from "../core/service-names.ts";

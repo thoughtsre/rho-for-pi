@@ -28,9 +28,11 @@ import {
 import { AddModels } from "./add-models.tsx";
 import { AddResource } from "./add-resource.tsx";
 import { AddServer } from "./add-server.tsx";
+import { AddServiceKey } from "./add-service-key.tsx";
 import { AskPi } from "./ask-pi.tsx";
 import { CheckSetup } from "./check-setup.tsx";
 import { EnterKey } from "./enter-key.tsx";
+import { EnterService } from "./enter-service.tsx";
 import { KeyUsers } from "./key-users.tsx";
 import { LaunchScreen } from "./launch.tsx";
 import { Library } from "./library.tsx";
@@ -43,6 +45,8 @@ import { Project } from "./project.tsx";
 import { type Route, RouteProvider } from "./route.tsx";
 import { Sandboxes } from "./sandboxes.tsx";
 import { ServerModels } from "./server-models.tsx";
+import { ServiceUsers } from "./service-users.tsx";
+import { Services } from "./services.tsx";
 import { Welcome } from "./welcome.tsx";
 
 type ScreenName = Route["screen"];
@@ -52,6 +56,7 @@ const SETUP: (SidebarItem & { screen: ScreenName })[] = [
   { id: "library", screen: "library", label: "Library", icon: "library" },
   { id: "profiles", screen: "profiles", label: "Profiles", icon: "profiles" },
   { id: "models", screen: "models", label: "Models", icon: "models" },
+  { id: "services", screen: "services", label: "Services", icon: "services" },
   { id: "sandboxes", screen: "sandboxes", label: "Sandboxes", icon: "sandbox" },
   { id: "check", screen: "check", label: "Check setup", icon: "pulse" },
 ];
@@ -64,6 +69,9 @@ const BELONGS: Partial<Record<ScreenName, string>> = {
   "add-server": "models",
   "enter-key": "models",
   "key-users": "models",
+  "add-service-key": "services",
+  "enter-service": "services",
+  "service-users": "services",
 };
 
 /** The main window. */
@@ -221,6 +229,7 @@ function Screen({ route }: { route: Route }): ReactNode {
           forProject={route.forProject}
           choose={route.choose}
           back={route.back}
+          unsaved={route.unsaved}
         />
       );
     case "models":
@@ -249,6 +258,20 @@ function Screen({ route }: { route: Route }): ReactNode {
       );
     case "key-users":
       return <KeyUsers provider={route.provider} />;
+    case "services":
+      return <Services />;
+    case "add-service-key":
+      return <AddServiceKey name={route.name} back={route.back} />;
+    case "enter-service":
+      return (
+        <EnterService
+          ask={route.ask}
+          back={route.back}
+          terminal={route.terminal}
+        />
+      );
+    case "service-users":
+      return <ServiceUsers service={route.service} signedIn={route.signedIn} />;
     case "sandboxes":
       return <Sandboxes />;
     case "check":

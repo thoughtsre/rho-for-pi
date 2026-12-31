@@ -1,4 +1,9 @@
 import { createContext, useContext } from "react";
+import type { ServiceRef } from "../rho/services.ts";
+import type { Ask } from "./enter-service.tsx";
+import type { Draft } from "./profile-draft.ts";
+
+export type { ServiceRef };
 
 /** What the user filled in on the "New project" screen. */
 export interface NewProjectForm {
@@ -6,6 +11,13 @@ export interface NewProjectForm {
   folder?: string;
   /** Null for no profile, and undefined if the user didn't pick. */
   profile?: string | null | undefined;
+}
+
+/** What the user changed in a profile, and hasn't saved. */
+export interface UnsavedProfile {
+  /** As the user typed it, for a new profile. */
+  name: string;
+  draft: Draft;
 }
 
 /** The screens of the main window. */
@@ -33,14 +45,16 @@ export type Route =
   | { screen: "profiles" }
   /**
    * Without a name, a new profile. `choose` opens the dialog that chooses its
-   * models. The app goes to `back` afterwards.
+   * models or services. The app goes to `back` afterwards. `unsaved` is there if
+   * the user left the profile to add something for it.
    */
   | {
       screen: "profile";
       name?: string;
       forProject?: NewProjectForm;
-      choose?: true;
-      back?: Route;
+      choose?: true | "services";
+      back?: Route | undefined;
+      unsaved?: UnsavedProfile;
     }
   | { screen: "models" }
   /** All of one server's models. */
@@ -60,6 +74,19 @@ export type Route =
     }
   /** Which profiles can use a server that needs an API key. */
   | { screen: "key-users"; provider: string }
+  | { screen: "services" }
+  /** `back` is where to go afterwards, instead of choosing who can use the key. */
+  | { screen: "add-service-key"; name?: string; back?: Route | undefined }
+  /** Waits for `sbx` in the terminal. Open it with `useEnterService`. */
+  | {
+      screen: "enter-service";
+      ask: Ask;
+      back?: Route | undefined;
+      /** Settles when the terminal is open, or didn't open. */
+      terminal?: Promise<void>;
+    }
+  /** Which profiles list a key or a remote MCP server. */
+  | { screen: "service-users"; service: ServiceRef; signedIn?: true }
   | { screen: "sandboxes" }
   | { screen: "check" };
 

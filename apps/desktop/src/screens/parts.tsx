@@ -24,6 +24,16 @@ export function Problem({
   );
 }
 
+/** What a check of the core says about something in a form, if it isn't right. */
+export function problemWith(check: () => unknown): string | undefined {
+  try {
+    check();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /**
  * Why only a profile can give a project a model that needs an API key. For one
  * server, or for all that need a key.

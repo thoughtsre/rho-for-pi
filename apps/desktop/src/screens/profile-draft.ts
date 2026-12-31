@@ -20,6 +20,12 @@ export interface Draft {
   settings: JsonObject;
   /** With the one that Pi starts with first. Undefined for all that need no key. */
   models: string[] | undefined;
+  /** The variables of API keys for services. */
+  keys: string[];
+  /** Plain variables. */
+  env: Record<string, string>;
+  /** The names of remote MCP servers. */
+  mcpServers: string[];
 }
 
 const packageName = (source: string) => packageParts(source).name;
@@ -61,6 +67,9 @@ export function draftOf(
     scopes: files,
     settings: profile?.settings ?? {},
     models: profile?.models,
+    keys: profile?.keys ?? [],
+    env: profile?.env ?? {},
+    mcpServers: profile?.mcpServers ?? [],
   };
 }
 
@@ -97,9 +106,23 @@ export function changesOf(
   const unset = Object.keys(before.settings).filter(
     (key) => !(key in after.settings),
   );
-  const others = JSON.stringify(after.models) !== JSON.stringify(before.models);
+  const env = Object.fromEntries(
+    Object.entries(after.env).filter(
+      ([name, value]) => value !== before.env[name],
+    ),
+  );
+  const unsetEnv = Object.keys(before.env).filter(
+    (name) => !Object.hasOwn(after.env, name),
+  );
+  const differs = (field: "models" | "keys" | "mcpServers") =>
+    JSON.stringify(after[field]) !== JSON.stringify(before[field]);
+  const others = differs("models");
   const count =
     Number(others) +
+    Number(differs("keys")) +
+    Number(differs("mcpServers")) +
+    Object.keys(env).length +
+    unsetEnv.length +
     add.length +
     remove.length +
     moved.length +
@@ -115,5 +138,9 @@ export function changesOf(
     unset,
     ...(others &&
       (after.models ? { models: after.models } : { defaultModels: true })),
+    ...(differs("keys") && { keys: after.keys }),
+    ...(differs("mcpServers") && { mcpServers: after.mcpServers }),
+    ...(Object.keys(env).length > 0 && { env }),
+    ...(unsetEnv.length > 0 && { unsetEnv }),
   };
 }

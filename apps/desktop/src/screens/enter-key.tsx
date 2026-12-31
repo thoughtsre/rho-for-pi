@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
-import { Button, Icon, Notice, Sheet } from "../design/index.ts";
-import type { ListedProvider, RhoError } from "../rho/client.ts";
-import { toRhoError, useAbout, useModels, useRho } from "../rho/context.tsx";
+import { useEffect } from "react";
+import type { ListedProvider } from "../rho/client.ts";
+import { useAbout, useModels, useRho } from "../rho/context.tsx";
 import { serverName } from "../rho/text.ts";
-import { Problem, useTerminalQuestion } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
-
-/** How often to ask whether `sbx` has the key, in milliseconds. */
-export const KEY_CHECK = 3000;
+import {
+  openTerminal,
+  TERMINAL_CHECK,
+  TerminalWait,
+} from "./terminal-wait.tsx";
 
 /**
  * Let `sbx` ask for a server's key in the terminal, and wait for it on the next
@@ -35,13 +35,6 @@ export function useEnterKey() {
   };
 }
 
-/** The screen reports an error, but it might not be there yet. */
-function openTerminal(run: () => Promise<void>): Promise<void> {
-  const terminal = run();
-  terminal.catch(() => {});
-  return terminal;
-}
-
 export function EnterKey({
   provider,
   replaces,
@@ -54,29 +47,8 @@ export function EnterKey({
   const rho = useRho();
   const open = useOpen();
   const { terminal } = useAbout();
-  const [opening, setOpening] = useState(first);
-  const [error, setError] = useState<RhoError>();
-  const { data: servers, loading } = useModels({ every: KEY_CHECK });
+  const { data: servers, loading } = useModels({ every: TERMINAL_CHECK });
   const server = servers?.find((item) => item.provider === provider);
-  const question = useTerminalQuestion(
-    opening !== undefined,
-    "sbx asks for the key there",
-  );
-
-  useEffect(() => {
-    let current = true;
-    opening?.then(
-      () => current && setOpening(undefined),
-      (caught) => {
-        if (!current) return;
-        setOpening(undefined);
-        setError(toRhoError(caught));
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [opening]);
 
   // sbx says only whether it has a key, so rho can't tell when one is replaced.
   const canTell = !replaces && server?.keyStored !== undefined;
@@ -86,55 +58,23 @@ export function EnterKey({
     if (stored) open({ screen: "key-users", provider });
   }, [stored, open, provider]);
 
-  const again = () => {
-    setError(undefined);
-    setOpening(openTerminal(() => rho.setKey(provider)));
-  };
+  const leave = () => open({ screen: "models" });
   const name = server ? serverName(server) : provider;
   return (
-    <Sheet centred>
-      <div className="message">
-        <Icon name="key" size={88} />
-        <div className="stack-2" role="status">
-          <h1 className="t-title">Enter the key in {terminal}</h1>
-          <p className="mid balance">
-            sbx is asking for your {name} key there. It keeps the key on this
-            Mac, and rho never sees it.{" "}
-            {canTell || !server
-              ? "This screen moves on when it’s done."
-              : "Come back here when it’s done."}
-          </p>
-        </div>
-        <Problem
-          error={error}
-          title={`rho couldn’t open ${terminal}`}
-          action={
-            <Button size="sm" onClick={again}>
-              Try again
-            </Button>
-          }
-        />
-        {question && <Notice>{question}</Notice>}
-        <div className="line">
-          {server && !canTell && (
-            <Button kind="main" onClick={() => open({ screen: "models" })}>
-              Done
-            </Button>
-          )}
-          <Button onClick={() => rho.host.showTerminal().catch(console.error)}>
-            Show {terminal}
-          </Button>
-          {canTell && (
-            <Button kind="quiet" onClick={() => open({ screen: "models" })}>
-              Later
-            </Button>
-          )}
-        </div>
-        <p className="t-cap balance">
-          If you close it, choose {replaces ? "Replace key" : "Enter key"} in
-          Models to try again.
-        </p>
-      </div>
-    </Sheet>
+    <TerminalWait
+      title={`Enter the key in ${terminal}`}
+      question="sbx asks for the key there"
+      hint={`If you close it, choose ${replaces ? "Replace key" : "Enter key"} in Models to try again.`}
+      terminal={first}
+      run={() => rho.setKey(provider)}
+      onDone={server && !canTell ? leave : undefined}
+      onLater={canTell ? leave : undefined}
+    >
+      sbx is asking for your {name} key there. It keeps the key on this Mac, and
+      rho never sees it.{" "}
+      {canTell || !server
+        ? "This screen moves on when it’s done."
+        : "Come back here when it’s done."}
+    </TerminalWait>
   );
 }
