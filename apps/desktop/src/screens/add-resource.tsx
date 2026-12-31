@@ -3,6 +3,7 @@ import {
   Button,
   Dialog,
   Icon,
+  Notice,
   Radio,
   Select,
   Sheet,
@@ -13,6 +14,13 @@ import { type Operation, operations, type Preview } from "../rho/client.ts";
 import { useAbout, useLoaded, useRho, useShortPath } from "../rho/context.tsx";
 import { useDrops } from "../rho/drops.ts";
 import { packageParts, resourceName } from "../rho/text.ts";
+import {
+  AboutLocalServers,
+  addLocalServer,
+  EMPTY_SERVER,
+  LocalServerFields,
+  type LocalServerForm,
+} from "./local-server.tsx";
 import { Changed, Facts, Problem } from "./parts.tsx";
 import { type NewProjectForm, useOpen } from "./route.tsx";
 
@@ -41,6 +49,11 @@ const TYPES = [
     label: "Package",
     shape: "A published Pi package, from npm",
   },
+  {
+    id: "mcp",
+    label: "MCP server",
+    shape: "Gives Pi tools, and runs in the sandbox",
+  },
 ];
 const NEW = "";
 
@@ -66,10 +79,13 @@ interface Adding {
 export function AddResource({
   useCase: from,
   forProject,
+  server: givenServer,
 }: {
   /** The use-case whose page the user came from. */
   useCase?: string | undefined;
   forProject?: NewProjectForm | undefined;
+  /** Start with an MCP server. */
+  server?: LocalServerForm | undefined;
 }) {
   const rho = useRho();
   const open = useOpen();
@@ -79,7 +95,8 @@ export function AddResource({
   const useCases = [...new Set(resources?.map(({ useCase }) => useCase))];
   const [picked, setPicked] = useState<string>();
   const [newName, setNewName] = useState("");
-  const [type, setType] = useState("skill");
+  const [type, setType] = useState(givenServer ? "mcp" : "skill");
+  const [server, setServer] = useState(givenServer ?? EMPTY_SERVER);
   const [source, setSource] = useState("");
   const [adding, setAdding] = useState<Adding>();
   const addUnknown = (paths: string[]) =>
@@ -90,11 +107,22 @@ export function AddResource({
   const over = useDrops(addUnknown);
 
   const isPackage = type === "package";
+  const isServer = type === "mcp";
   const named = PACKAGES[type];
   const start = useCases.find((name) => name === from) ?? useCases[0];
   const choice = picked ?? start ?? NEW;
   const useCase = choice === NEW ? newName.trim() : choice;
+  const pickType = (id: string) => {
+    setType(id);
+    // Keep what the user typed already.
+    if (id === "mcp" && !server.source) setServer({ ...server, source });
+  };
+  const serverOperation = addLocalServer(server, useCase, home);
   const add = () => {
+    if (isServer) {
+      if (serverOperation) setAdding({ operation: serverOperation });
+      return;
+    }
     const text = source.trim();
     const from = isPackage
       ? `npm:${text.replace(/^npm:/, "")}`
@@ -108,7 +136,9 @@ export function AddResource({
   };
   const choose = async (kind: "file" | "folder") => {
     const path = await rho.host.choose(kind, "Choose what to add");
-    if (path) setSource(short(path));
+    if (!path) return;
+    if (isServer) setServer((before) => ({ ...before, source: short(path) }));
+    else setSource(short(path));
   };
   const chooseFolder = async () => {
     const path = await rho.host.choose("folder", "Choose a use-case folder");
@@ -177,7 +207,7 @@ export function AddResource({
                     className="is-row is-snug"
                     name="type"
                     checked={type === id}
-                    onChange={() => setType(id)}
+                    onChange={() => pickType(id)}
                   >
                     <span className="pick-row">
                       <span>{label}</span>
@@ -187,21 +217,55 @@ export function AddResource({
                 ))}
               </div>
             </div>
-            <TextField
-              label={named?.label ?? "Path"}
-              mono
-              placeholder={named ? "@scope/name" : "~/path/to/it"}
-              value={source}
-              onChange={(event) => setSource(event.target.value)}
-              hint={
-                named?.hint ?? "rho copies it. Nothing in it runs on this Mac."
-              }
-              action={chooseButtons}
-            />
+            {isServer ? (
+              <>
+                <Notice
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={() => open({ screen: "services" })}
+                    >
+                      Open Services
+                    </Button>
+                  }
+                >
+                  A server on the web, such as Linear’s, belongs in Services.
+                </Notice>
+                <LocalServerFields
+                  form={server}
+                  onChange={setServer}
+                  onChoose={() => choose("file")}
+                  onAddKey={() =>
+                    open({
+                      screen: "add-service-key",
+                      back: {
+                        screen: "add-resource",
+                        ...{ useCase: choice || from, forProject, server },
+                      },
+                    })
+                  }
+                />
+              </>
+            ) : (
+              <TextField
+                label={named?.label ?? "Path"}
+                mono
+                placeholder={named ? "@scope/name" : "~/path/to/it"}
+                value={source}
+                onChange={(event) => setSource(event.target.value)}
+                hint={
+                  named?.hint ??
+                  "rho copies it. Nothing in it runs on this Mac."
+                }
+                action={chooseButtons}
+              />
+            )}
             <div className="line">
               <Button
                 kind="main"
-                disabled={!source.trim() || !useCase}
+                disabled={
+                  isServer ? !serverOperation : !source.trim() || !useCase
+                }
                 onClick={add}
               >
                 Add to library
@@ -212,6 +276,7 @@ export function AddResource({
             </div>
           </section>
           <section className="stack side-column">
+            {isServer && <AboutLocalServers />}
             <div className="drop">
               <Icon name="import" size={28} />
               <div>
@@ -257,6 +322,8 @@ function whatHappens({
   packages,
 }: Preview<"addResources">): string {
   const copies = [...adds, ...replaces].some((id) => !isPackageId(id));
+  if ([...adds, ...replaces].every((id) => id.split("/")[1] === "mcp"))
+    return "Pi starts it inside the sandbox.";
   if (packages.length === 0) return "rho copies these.";
   return copies
     ? "rho copies the files, and Pi installs the packages in the sandbox."

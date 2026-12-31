@@ -219,6 +219,91 @@ describe("Add to library", () => {
     ]);
   });
 
+  describe("an MCP server", () => {
+    const pickServer = async () => {
+      const app = await showApp({ screen: "add-resource" });
+      await screen.findByRole("option", { name: "coding" });
+      await app.user.click(screen.getByRole("radio", { name: /^MCP server/ }));
+      return app;
+    };
+
+    test("comes from a package with an exact version", async () => {
+      const { user, called } = await pickServer();
+      const add = await button("Add to library");
+      const source = screen.getByLabelText("Package and version");
+      await user.type(source, "@acme/firecrawl-mcp");
+      await screen.findByText(/^Add an exact version/);
+      disabled(add);
+      await user.type(source, "@3.2.1");
+      const name = screen.getByLabelText("Name");
+      expect(name).toHaveProperty("value", "firecrawl");
+      await user.clear(name);
+      await user.type(name, "mcp-gateway");
+      await screen.findByText(/is the sandbox's own server/);
+      disabled(add);
+      await user.clear(name);
+      await user.type(name, "crawler");
+      await user.click(
+        await screen.findByRole("checkbox", { name: /^FIRECRAWL_API_KEY/ }),
+      );
+      await user.click(add);
+      const shown = await dialog("Add to the library?");
+      await shown.findByText(/^Pi starts it inside the sandbox/);
+      await user.click(shown.getByRole("button", { name: "Add to library" }));
+      await waitFor(() => expect(called("approve")).toHaveLength(1));
+      expect(called("approve")[0]?.[1]).toEqual([
+        ...["resource", "add", "npm:@acme/firecrawl-mcp@3.2.1"],
+        ...["--use-case", "coding", "--type", "mcp", "--name", "crawler"],
+        ...["--keys", "FIRECRAWL_API_KEY"],
+      ]);
+    });
+
+    test("comes from a file, which has its own name and keys", async () => {
+      const { user, called } = await pickServer();
+      await user.click(await button("Choose a file…"));
+      await waitFor(() =>
+        expect(screen.queryByText("API keys it needs")).toBeNull(),
+      );
+      await user.click(await button("Add to library"));
+      const shown = await dialog("Add to the library?");
+      const add = shown.getByRole("button", { name: "Add to library" });
+      await waitFor(() => enabled(add));
+      await user.click(add);
+      await waitFor(() => expect(called("approve")).toHaveLength(1));
+      expect(called("approve")[0]?.[1]).toEqual([
+        ...["resource", "add", "/Users/ada/skills/release-notes"],
+        ...["--use-case", "coding", "--type", "mcp"],
+      ]);
+    });
+
+    test("keeps the form while the user adds a key", async () => {
+      const { rho, user } = await pickServer();
+      await user.selectOptions(screen.getByLabelText("Use-case"), "research");
+      await user.type(
+        screen.getByLabelText("Package and version"),
+        "acme-mcp@1.0.0",
+      );
+      await user.click(await button("Add a key"));
+      await heading("Add an API key");
+      await user.type(screen.getByLabelText("Name"), "ACME_KEY");
+      await user.type(screen.getByLabelText("Send it only to"), "acme.com");
+      await user.click(await button("Add and enter key…"));
+      await heading("Enter the key in Terminal");
+      rho.answerService("key", "ACME_KEY", "ready");
+      window.dispatchEvent(new Event("focus"));
+      await heading("Add to library");
+      expect(screen.getByLabelText("Package and version")).toHaveProperty(
+        "value",
+        "acme-mcp@1.0.0",
+      );
+      expect(screen.getByLabelText("Use-case")).toHaveProperty(
+        "value",
+        "research",
+      );
+      await screen.findByRole("checkbox", { name: /^ACME_KEY/ });
+    });
+  });
+
   test("keeps what was typed when the type changes", async () => {
     const { user } = await showApp({ screen: "add-resource" });
     await user.type(screen.getByLabelText("Path"), "~/plan-mode");

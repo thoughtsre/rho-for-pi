@@ -7,7 +7,11 @@ import {
   LOCAL_SERVER_FOLDER,
   type PackageSource,
 } from "./resources.ts";
-import { assertKeyName, looksSecret } from "./service-names.ts";
+import {
+  assertKeyName,
+  assertLocalServerName,
+  looksSecret,
+} from "./service-names.ts";
 
 /** An MCP server that Pi starts in the sandbox, as Pi's mcp.json has it. */
 export interface LocalServer extends JsonObject {
@@ -15,9 +19,6 @@ export interface LocalServer extends JsonObject {
   args?: string[];
   env?: Record<string, string>;
 }
-
-/** What the image calls the servers that `sbx` connects to. */
-const GATEWAY = "mcp-gateway";
 
 /** Runners that would download whatever version is current. */
 const RUNNERS = ["npx", "bunx", "uvx"];
@@ -52,19 +53,6 @@ export function packageServer(
     args: ["-y", `${name}@${version}`],
     ...(env.length > 0 && { env: Object.fromEntries(env) }),
   });
-}
-
-/** Refuse a name that a local server can't have. */
-export function assertLocalServerName(name: string): void {
-  if (!/^[A-Za-z0-9_-]+$/.test(name)) {
-    throw new UserError(
-      "the name of a server can have only letters, digits, dashes and underscores",
-    );
-  }
-  // Pi takes a dash and an underscore for the same.
-  if (name.toLowerCase().replaceAll("_", "-") === GATEWAY) {
-    throw new UserError(`${GATEWAY} is the sandbox's own server`);
-  }
 }
 
 /** Read and check the file of one local server. */

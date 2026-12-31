@@ -700,6 +700,17 @@ function demoPlan(
           .map(planned),
       };
     case "addResources": {
+      const optionOf = (option: string) =>
+        args.includes(option) ? args[args.indexOf(option) + 1] : undefined;
+      if (optionOf("--type") === "mcp") {
+        const name = optionOf("--name") ?? "from-file";
+        return {
+          kind,
+          adds: [`${optionOf("--use-case")}/mcp/${name}.json`],
+          ...{ replaces: [], keeps: [], unchanged: [] },
+          ...{ packages: [], skipped: [], contents: "" },
+        };
+      }
       const found = demoPackage(args);
       return {
         kind,

@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { ServiceRef } from "../rho/services.ts";
 import type { Ask } from "./enter-service.tsx";
+import type { LocalServerForm } from "./local-server.tsx";
 import type { Draft } from "./profile-draft.ts";
 
 export type { ServiceRef };
@@ -35,12 +36,13 @@ export type Route =
   /**
    * `useCase` is the one whose page the user came from. `forProject` is there if
    * the "New project" screen asked for a profile. The app goes back to that page
-   * or form afterwards.
+   * or form afterwards. `server` starts with an MCP server.
    */
   | {
       screen: "add-resource";
       useCase?: string | undefined;
-      forProject?: NewProjectForm;
+      forProject?: NewProjectForm | undefined;
+      server?: LocalServerForm;
     }
   | { screen: "profiles" }
   /**

@@ -11,11 +11,7 @@ import {
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, readJson, writeJson } from "./json.ts";
-import {
-  assertLocalServerName,
-  packageServer,
-  readLocalServer,
-} from "./local-servers.ts";
+import { packageServer, readLocalServer } from "./local-servers.ts";
 import { latestVersion } from "./npm.ts";
 import { type Approve, hashTrees } from "./plan.ts";
 import {
@@ -37,6 +33,7 @@ import {
   USER_ONLY,
   unpinnedName,
 } from "./resources.ts";
+import { assertLocalServerName } from "./service-names.ts";
 
 interface ResourceBase {
   /** Its path in the library, such as `coding/skills/commit`. */

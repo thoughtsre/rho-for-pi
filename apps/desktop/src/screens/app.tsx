@@ -217,6 +217,7 @@ function Screen({ route }: { route: Route }): ReactNode {
           key={route.useCase}
           useCase={route.useCase}
           forProject={route.forProject}
+          server={route.server}
         />
       );
     case "profiles":

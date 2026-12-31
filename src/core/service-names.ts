@@ -45,6 +45,22 @@ export function assertServerName(name: string): void {
   );
 }
 
+/** What the image calls the servers that `sbx` connects to. */
+const GATEWAY = "mcp-gateway";
+
+/** Refuse a name that an MCP server in the library can't have. */
+export function assertLocalServerName(name: string): void {
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+    throw new UserError(
+      "the name of a server can have only letters, digits, dashes and underscores",
+    );
+  }
+  // Pi takes a dash and an underscore for the same.
+  if (name.toLowerCase().replaceAll("_", "-") === GATEWAY) {
+    throw new UserError(`${GATEWAY} is the sandbox's own server`);
+  }
+}
+
 function assertNotReserved(name: string): void {
   if (!RESERVED.test(name)) return;
   throw new UserError(`rho can't set ${name}, because the sandbox needs it.`);
