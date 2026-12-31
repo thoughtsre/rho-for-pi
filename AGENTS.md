@@ -48,6 +48,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
   - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
   - [011](docs/decisions/011-profiles-choose-models.md) — [Accepted] profiles choose models, and `sbx` holds the API keys
+  - [012](docs/decisions/012-chatgpt-plan-logins.md) — [Proposed] a project can use a ChatGPT plan through a login that `sbx` holds
   - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, partly superseded by 014] profiles choose MCP servers and keys for other services
   - [014](docs/decisions/014-rho-adds-remote-mcp-servers.md) — [Accepted] rho adds, signs in to and removes remote MCP servers
 - `docs/setup/` — runbooks
@@ -170,7 +171,7 @@ Out of scope: subscription logins such as a ChatGPT plan (planned for v0.2), ris
 Ask before building anything that depends on one of these. Remove an item once it is designed.
 
 - **Tighter network access:** the machine-wide `sbx` policy lets sandboxes reach more than the model server. The first version accepts this. How to restrict it is undecided.
-- **ChatGPT plan login:** planned for v0.2. A test with Pi passed, but the login gives access to the whole ChatGPT account, and token expiry is untested. [Issue #1](https://github.com/thoughtsre/rho-for-pi/issues/1) has the results and the steps.
+- **ChatGPT plan login:** planned for v0.2. [ADR-012](docs/decisions/012-chatgpt-plan-logins.md) has the design. Don't build it until the login is shown to survive its token's expiry, in a check due around 10 January 2027.
 - **Keeping sessions:** whether rho should copy sessions to the host, so that they outlast the sandbox.
 - **Git in linked worktrees:** Git doesn't work there, because the main `.git` isn't mounted. If it is ever mounted, `git worktree prune` can disconnect other worktrees. See ADR-004.
 - **Returning skill edits:** whether changes Pi makes to a copied skill should reach the project's fork.
