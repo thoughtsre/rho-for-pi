@@ -114,3 +114,17 @@ test("can list a model with a key in a profile, but not add one", async () => {
   const { out } = await rho("profile show research --json");
   expect(JSON.parse(out).models).toEqual(["paid/p"]);
 });
+
+test("can list keys and servers in a profile, but not add them", async () => {
+  await rho(
+    "profile create research --keys SEARCH_API_KEY --mcp-servers notion",
+  );
+  const { out } = await rho("profile show research --json");
+  expect(JSON.parse(out)).toMatchObject({
+    keys: ["SEARCH_API_KEY"],
+    mcpServers: ["notion"],
+  });
+  for (const command of ["key add A_KEY --host a.example", "mcp list"]) {
+    expect((await rho(command)).error).toContain("after they exit Pi");
+  }
+});

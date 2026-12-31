@@ -47,8 +47,8 @@ function provider(port = server.port, credentials = "") {
 const writeModels = (providers: object) =>
   write(home, MODELS, JSON.stringify({ providers }));
 
-function addProject() {
-  const project = { schemaVersion: 1, id: "app", folder: work };
+function addProject(more: object = {}) {
+  const project = { schemaVersion: 1, id: "app", folder: work, ...more };
   write(home, ".config/rho/projects/app/project.json", JSON.stringify(project));
 }
 function addSandbox(mounts = [work]) {
@@ -425,4 +425,57 @@ test("reports a project's models that are gone", async () => {
   expect(find(checks, "Project's models")?.status).toBe("fail");
   expect(checks.at(-1)?.status).toBe("warn");
   paid.close();
+});
+
+const inSandboxGroup = (checks: Check[]) =>
+  checks
+    .filter(({ group, provider }) => group === "sandbox" && !provider)
+    .map(({ name, status, message }) => `${status} ${name}: ${message}`);
+
+test("checks the keys and servers that the project lists", async () => {
+  addSandbox();
+  addProject({
+    keys: ["A_KEY", "B_KEY", "GONE_KEY"],
+    mcpServers: ["notion", "linear", "gone"],
+  });
+  const key = (name: string, digit: string) => ({
+    ...{ name, placeholder: `sbx-rho-${digit.repeat(32)}` },
+    hosts: ["a.example"],
+  });
+  const keys = [key("A_KEY", "a"), key("B_KEY", "b")];
+  const data = JSON.stringify({ schemaVersion: 1, keys });
+  write(home, ".config/rho/keys.json", data);
+  fake.keys.push({ name: key("", "a").placeholder, hosts: ["a.example"] });
+  fake.mcp.registered = [
+    { name: "notion", status: "ready", onHost: false },
+    { name: "linear", status: "needs-login", onHost: false },
+  ];
+  expect(inSandboxGroup(await run())).toEqual([
+    "warn Project's keys: sbx doesn't have B_KEY. Store it with: rho key set B_KEY",
+    "fail Project's keys: rho has no key GONE_KEY, so a launch stops. Add it with: rho key add GONE_KEY --host <host>",
+    "warn Project's MCP servers: linear needs you to sign in, with: sbx mcp auth linear",
+    expect.stringContaining(
+      'fail Project\'s MCP servers: sbx has no MCP server "gone"',
+    ),
+  ]);
+
+  addProject({ keys: ["A_KEY"], mcpServers: ["notion"] });
+  expect(inSandboxGroup(await run())).toEqual([
+    "pass Project's keys: sbx has A_KEY.",
+    "pass Project's MCP servers: notion can be used.",
+  ]);
+  // It says so before the first launch too.
+  fake.existing.length = 0;
+  expect(inSandboxGroup(await run())).toHaveLength(3);
+});
+
+test("reports a sandbox that could attach any server", async () => {
+  addSandbox();
+  fake.mcp.open = true;
+  const [none] = inSandboxGroup(await run({ noStart: true }));
+  expect(none).toMatch(/^warn MCP access: .*still launches.*sandbox reset/);
+  fake.mcp.registered = [{ name: "notion", status: "ready", onHost: false }];
+  const [some] = inSandboxGroup(await run({ noStart: true }));
+  expect(some).toMatch(/^fail MCP access: .*\(notion\), so a launch stops/);
+  expect(fake.calls).toEqual([]);
 });

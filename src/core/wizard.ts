@@ -29,6 +29,7 @@ import { type ModelSelection, readSelection } from "./models.ts";
 import { WIZARD_SANDBOX as SANDBOX } from "./names.ts";
 import { storagePaths } from "./paths.ts";
 import { type Copy, PI_FOLDER, type Sandboxes } from "./sandbox.ts";
+import { readServiceKeys } from "./service-keys.ts";
 import { oneLine } from "./text.ts";
 import { wizardPrompt } from "./wizard-prompt.ts";
 import { assertSafeToMount } from "./workspace.ts";
@@ -87,7 +88,7 @@ export async function wizard(options: WizardOptions): Promise<WizardResult> {
     const code = await runInSandbox(places, before, models, options);
     try {
       const outcome = await reviewDraft(
-        { home, draftHome },
+        { home, draftHome, sandboxes: options.sandboxes },
         before,
         async ({ changes, diff, save }) => {
           if (changes.length === 0) return "unchanged";
@@ -294,7 +295,7 @@ async function withDraft<T>(
       );
     }
     const before = await readSettings(beforeHome);
-    return await reviewDraft({ home, draftHome }, before, (review) =>
+    return await reviewDraft({ home, draftHome, sandboxes }, before, (review) =>
       use(places, review),
     );
   } finally {
@@ -456,7 +457,7 @@ async function stage(
   staging: string,
   draftHome: string,
   models: ModelSelection,
-  { entry: given, help }: WizardOptions,
+  { home, entry: given, help, sandboxes }: WizardOptions,
 ): Promise<Copy[]> {
   const entry = await realpath(given);
   const root = await packageRoot(entry);
@@ -467,7 +468,13 @@ async function stage(
   const at = (name: string) => join(staging, name);
   await mkdir(at("work"));
   await writeFile(at("rho"), command, { mode: 0o755 });
-  await writeFile(at("prompt"), wizardPrompt({ draft, work: WORK }, help));
+  // Only names and hosts. This sandbox gets no placeholders, and no servers.
+  const known = {
+    keys: await readServiceKeys(storagePaths(home).keysFile),
+    servers: (await sandboxes.registeredServers()).filter((s) => !s.onHost),
+  };
+  const prompt = wizardPrompt({ draft, work: WORK }, known, help);
+  await writeFile(at("prompt"), prompt);
   await writeFile(at("models"), JSON.stringify(models.data, null, 2));
   const [code = ""] = relative(root, entry).split("/");
   return [

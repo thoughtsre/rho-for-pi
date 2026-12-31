@@ -7,7 +7,7 @@ import {
   type Target,
 } from "./launch.ts";
 import type { Machine } from "./machine.ts";
-import { keyCommand, plainHttpNote } from "./model-keys.ts";
+import { hasServiceKey, keyCommand, plainHttpNote } from "./model-keys.ts";
 import { fetchModels, modelsUrl, NeedsKeyError } from "./model-server.ts";
 import {
   type ModelSelection,
@@ -18,7 +18,10 @@ import {
 } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
+import type { Project } from "./project.ts";
+import { loginCommand, serverProblem } from "./remote-servers.ts";
 import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
+import { readServiceKeys } from "./service-keys.ts";
 
 export type CheckGroup = "machine" | "models" | "sandbox";
 
@@ -231,25 +234,29 @@ async function checkSandbox(
   const name = "Sandbox";
   let sandbox: string;
   let list: string[] | undefined;
+  const checks: Result[] = [];
   try {
     const { projectsDir } = storagePaths(home);
     const target = await findTarget(projectsDir, cwd, projectId);
     const found = await findSandbox(sandboxes, target);
+    checks.push(...(await checkServices(home, target.project, sandboxes)));
     if (!found) {
       return [
+        ...checks,
         skip(name, 'There is none for this folder. "rho launch" creates it.'),
       ];
     }
+    checks.push(...(await checkMode(sandboxes, found.name)));
     if (noStart && !found.running) {
-      return [skip(name, "It is stopped, so rho didn't look inside.")];
+      const message = "It is stopped, so rho didn't look inside.";
+      return [...checks, skip(name, message)];
     }
     sandbox = found.name;
     list = target.project.models;
   } catch (error) {
     if (error instanceof NoProjectError) return [skip(name, error.message)];
-    return [fail(name, explain(error))];
+    return [...checks, fail(name, explain(error))];
   }
-  const checks: Result[] = [];
   let selection: ModelSelection | undefined;
   try {
     selection = await readSelection(storagePaths(home).modelsFile, list);
@@ -275,6 +282,82 @@ async function checkSandbox(
     checks.push({ ...check, provider: provider.name });
   }
   return checks;
+}
+
+/** Check the keys and remote MCP servers that the project lists. */
+async function checkServices(
+  home: string,
+  { keys: names = [], mcpServers = [] }: Project,
+  sandboxes: Sandboxes,
+): Promise<Result[]> {
+  const checks: Result[] = [];
+  if (names.length > 0) {
+    const name = "Project's keys";
+    try {
+      const keys = await readServiceKeys(storagePaths(home).keysFile);
+      const stored = await sandboxes.storedKeys();
+      for (const item of names) {
+        const key = keys.find((key) => key.name === item);
+        if (!key) {
+          const hint = `Add it with: rho key add ${item} --host <host>`;
+          const message = `rho has no key ${item}, so a launch stops. ${hint}`;
+          checks.push(fail(name, message));
+        } else if (!hasServiceKey(key, stored)) {
+          const message = `sbx doesn't have ${item}. Store it with: rho key set ${item}`;
+          checks.push(check(name, "warn", message));
+        }
+      }
+      if (checks.length === 0) {
+        checks.push(pass(name, `sbx has ${names.join(", ")}.`));
+      }
+    } catch (error) {
+      checks.push(fail(name, explain(error)));
+    }
+  }
+  if (mcpServers.length > 0) {
+    const name = "Project's MCP servers";
+    try {
+      const registered = await sandboxes.registeredServers();
+      const found = mcpServers.flatMap((server): Result[] => {
+        const problem = serverProblem(server, registered);
+        if (problem) return [fail(name, problem.message)];
+        const status = registered.find((r) => r.name === server)?.status;
+        if (status === "ready") return [];
+        const message =
+          status === "needs-login"
+            ? `${server} needs you to sign in, with: ${loginCommand(server)}`
+            : `${server} isn't ready. "sbx mcp ls" says what it needs.`;
+        return [check(name, "warn", message)];
+      });
+      const ready = pass(name, `${mcpServers.join(", ")} can be used.`);
+      checks.push(...(found.length > 0 ? found : [ready]));
+    } catch (error) {
+      checks.push(fail(name, explain(error)));
+    }
+  }
+  return checks;
+}
+
+/** Report a sandbox that could attach any MCP server itself. */
+async function checkMode(
+  sandboxes: Sandboxes,
+  sandbox: string,
+): Promise<Result[]> {
+  const name = "MCP access";
+  if (!(await sandboxes.mcpServers(sandbox)).open) return [];
+  const servers = (await sandboxes.registeredServers()).map((s) => s.name);
+  const why =
+    "This sandbox is from an older rho, and code in it can use every MCP server that is registered with sbx";
+  const fix = '"rho sandbox reset" replaces it, and deletes its sessions.';
+  return [
+    servers.length > 0
+      ? fail(name, `${why} (${servers.join(", ")}), so a launch stops. ${fix}`)
+      : check(
+          name,
+          "warn",
+          `${why}. There are none now, so it still launches. ${fix}`,
+        ),
+  ];
 }
 
 /** Check a server that the project doesn't use. */

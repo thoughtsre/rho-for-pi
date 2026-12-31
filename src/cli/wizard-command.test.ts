@@ -78,7 +78,7 @@ test("decides nothing if cancelled, and needs a terminal", async () => {
 test("puts risky changes first, and one change on each line", () => {
   expect(describeChanges(changes)).toEqual([
     "",
-    "Check these servers. Pi sends them your prompts and code:",
+    "Check these first. They choose where prompts and code go, or who can use your keys and logins:",
     "  added    server address of new",
     "             now https://new.example/v1 (new.example)",
     "",
@@ -95,7 +95,13 @@ test("Pi's prompt names only commands that exist", () => {
   const { ui } = fakeUi();
   const wizard = createWizardProgram("1.2.3", context(ui));
   const places = { draft: "/draft", work: "/work" };
-  const prompt = wizardPrompt(places, commandHelp(wizard));
+  const known = {
+    keys: [{ name: "SEARCH_API_KEY", hosts: ["a.example", "b.example"] }],
+    servers: [],
+  };
+  const prompt = wizardPrompt(places, known, commandHelp(wizard));
+  expect(prompt).toContain("  - SEARCH_API_KEY: a.example, b.example\n");
+  expect(prompt).toContain("Remote MCP servers:\n  - none\n");
   const full = createProgram("1.2.3", [], {} as Actions, context(ui));
   // Its own text puts each command in backticks, and can wrap after a word.
   const mentioned = [...prompt.matchAll(/`rho\s+([a-z][^`]*)`/g)].map(

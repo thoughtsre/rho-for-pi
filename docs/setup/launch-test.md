@@ -114,6 +114,17 @@ sbx run --name rho-demo -- --model "local/$MODEL_ID" --continue
 - [ ] An extension with npm dependencies installs and loads inside the sandbox.
 - [ ] A blocked website is refused, and allowing it works for this sandbox only.
 
+## Keys and MCP servers
+
+This part uses rho itself. Take a key that you can revoke, or a fake one and a service that shows what it received. Make two projects, and let only the first one's profile list the key and the servers.
+
+- [ ] A script in the first project gets an answer that needs the key. `echo $NAME` there shows only the placeholder.
+- [ ] The same script in the second project has no variable, and reaches the service without the key.
+- [ ] Pi in the first project can call a tool of the remote server. In the second, `pi mcp list` doesn't show it.
+- [ ] A local MCP server runs in the sandbox, and `pgrep` finds none on the Mac.
+- [ ] After `rho init --reset` with a profile that lists neither, the next launch of the first project has no variable and no servers.
+- [ ] The key is in no file of `~/.config/rho`, and nowhere in the sandbox.
+
 ## If something fails
 
 - **The sandbox can't reach a Tailscale hostname:** if the server runs on this Mac, use the `localhost` case. Otherwise try forwarding a `localhost` port on the Mac to the server.

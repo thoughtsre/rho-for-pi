@@ -67,7 +67,13 @@ function profile(name: string, resources: string[], more: object = {}) {
 }
 
 const review = <T>(use: (review: Review) => Promise<T>) =>
-  reviewDraft({ home, draftHome }, before, use);
+  reviewDraft({ home, draftHome, sandboxes }, before, use);
+const sandboxes = {
+  registeredServers: async () => [
+    { name: "notion", status: "ready" as const, onHost: false },
+    { name: "files", status: "ready" as const, onHost: true },
+  ],
+};
 const changes = () => review(async ({ changes }) => changes);
 const save = () => review(({ save }) => save());
 const read = (root: string, path: string) =>
@@ -417,4 +423,80 @@ test("refuses a draft with another server that needs a key", async () => {
     if (providers.paid) providers.paid.baseUrl = "https://elsewhere.example";
   });
   await expect(changes()).rejects.toThrow("elsewhere.example:443");
+});
+
+const PLACEHOLDER = `sbx-rho-${"0".repeat(32)}`;
+const draftProfile = (more: object) =>
+  write(draft, PROFILE, profile("research", ["coding/skills/commit"], more));
+
+/** Gives the user a key that the draft doesn't have. */
+function addKey(name: string) {
+  const key = { name, placeholder: PLACEHOLDER, hosts: ["api.search.example"] };
+  const keys = JSON.stringify({ schemaVersion: 1, keys: [key] });
+  write(settings, "keys.json", keys);
+}
+
+test("shows first that a profile gets a key or a server", async () => {
+  addKey("SEARCH_API_KEY");
+  expect([...(await readSettings(home)).keys()]).not.toContain("keys.json");
+  draftProfile({
+    keys: ["SEARCH_API_KEY"],
+    env: { LOG_LEVEL: "debug" },
+    mcpServers: ["notion"],
+  });
+  expect(await risky()).toEqual([
+    [
+      "changed | profile research",
+      "may use your key SEARCH_API_KEY at api.search.example",
+      "may use the MCP server notion, with your login or key for it",
+      'sets the variable LOG_LEVEL to "debug"',
+    ].join(" | "),
+  ]);
+
+  await save();
+  before = await readSettings(home);
+  draftProfile({});
+  expect(await risky()).toEqual([]);
+  expect((await changes())[0]?.details).toEqual([
+    "no longer sets the variable LOG_LEVEL",
+    "may no longer use the key SEARCH_API_KEY",
+    "may no longer use the MCP server notion",
+  ]);
+});
+
+test.each([
+  [{ keys: ["NEW_API_KEY"] }, "rho key add NEW_API_KEY"],
+  [{ mcpServers: ["nope"] }, 'sbx has no MCP server "nope"'],
+  [{ mcpServers: ["files"] }, "on this Mac"],
+])("refuses a draft with %j", async (more, message) => {
+  addKey("SEARCH_API_KEY");
+  draftProfile(more);
+  await expect(changes()).rejects.toMatchObject({
+    code: "bad-draft",
+    message: expect.stringContaining(message),
+  });
+});
+
+test("doesn't refuse a draft for a key that was gone before", async () => {
+  write(settings, PROFILE, profile("research", [], { keys: ["GONE_KEY"] }));
+  before = await readSettings(home);
+  draftProfile({ keys: ["GONE_KEY"] });
+  expect(await changes()).toHaveLength(1);
+});
+
+test("shows what a local MCP server runs, and checks it", async () => {
+  const file = "library/use-cases/coding/mcp/search.json";
+  const server = { command: "npx", args: ["-y", "search-mcp@1.2.3"] };
+  write(draft, file, JSON.stringify(server));
+  expect(await changes()).toEqual([
+    {
+      action: "added",
+      name: "mcp coding/mcp/search.json",
+      path: file,
+      details: ['runs "npx" "-y" "search-mcp@1.2.3"'],
+      risk: "code",
+    },
+  ]);
+  write(draft, file, JSON.stringify({ ...server, args: ["search-mcp"] }));
+  await expect(changes()).rejects.toThrow("exact version");
 });

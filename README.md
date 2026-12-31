@@ -129,6 +129,19 @@ Pi works on a draft in its own sandbox. You review the changes before rho saves 
 
 If the folder is a project already, `rho init` asks how to apply the profile. A project gets its own copies, so later changes to the library or the profile don't affect it until you run `rho init` there again.
 
+### Give Pi other services
+
+A profile can give its projects API keys and MCP servers. `sbx` keeps the keys and logins, and rho never sees them.
+
+```bash
+rho key add FIRECRAWL_API_KEY --host api.firecrawl.dev
+sbx mcp add notion --url https://mcp.notion.com/mcp
+sbx mcp auth notion
+rho profile edit coding --keys FIRECRAWL_API_KEY --mcp-servers notion
+```
+
+Then run `rho init` in the project to apply the profile again. Anything in that project's sandbox can use the services, so list only what it needs. The app can't manage these yet.
+
 ### Commands
 
 Run `rho` on its own for a menu, or add `--help` to any command.
@@ -143,6 +156,8 @@ Run `rho` on its own for a menu, or add `--help` to any command.
 | `rho resource` | Manage the library |
 | `rho profile` | Manage profiles |
 | `rho model` | Manage the models that Pi can use |
+| `rho key` | Manage API keys, for models and for other services |
+| `rho mcp list` | See the remote MCP servers that profiles can use |
 | `rho wizard` | Tell Pi what to change in the library, profiles or models |
 | `rho doctor` | Check this Mac, `sbx` and the model servers |
 

@@ -503,6 +503,7 @@ A skill, script or program in the sandbox then reads the variable, and sends it 
 - Anything in the sandbox can use the key at its hosts. Prefer a key with few permissions and a budget.
 - `--header` is needed only if the service reads the key from an unusual header. Without it, `sbx` answers with a 403 that names the header.
 - The key works in request headers, including Basic authentication. It doesn't work in a URL, in a request's body or for signed requests.
+- After a project drops a key, its sandbox may still reach the key's hosts, without the key. `rho sandbox reset` removes that access too.
 - A project that dropped a key could have kept its placeholder. To shut it out, remove the key with `rho key remove`, and add it again.
 - `rho key remove` names the profiles and projects that list the key. Those projects can't launch until it is back, or until their list changes.
 - rho refuses a key for a model server that needs one, such as `api.openai.com`. Use `rho model add` for that.
@@ -556,13 +557,17 @@ What Pi can do:
 
 - Pi has the `resource`, `profile` and `model` commands. For any other command, it can only tell the user what to run.
 - Pi can write or change a resource, such as a skill. rho has no special support for that.
+- Pi can give a profile the keys and remote MCP servers that the user already has. It knows only their names, and where each key works. It can't add one, or choose a key's hosts.
 - Pi can't see the user's projects or other files, so it can't import from them.
 
 The review:
 
-- New or changed server addresses come first, because Pi sends prompts and code there. So do a profile's new models that need an API key, and a placeholder that was removed or changed. Extensions, workflows, scripts and packages come next, because they run in later sandboxes.
+- New or changed server addresses come first, because Pi sends prompts and code there. So does a placeholder that was removed or changed.
+- With them are the profiles that get a model with an API key, another key or a remote MCP server.
+- Extensions, workflows, scripts, local MCP servers and packages come next, because they run in later sandboxes.
 - Control and invisible characters are shown as codes, such as `<U+202E>`.
 - rho refuses a draft that adds a provider with an API key, because nothing has blocked it yet.
+- rho refuses a draft that gives a profile a key or remote MCP server which the user doesn't have.
 - rho refuses a draft with a symlink, a file that belongs to nothing, or a file that rho can't read.
 - If the user changed the same resource, profile or file meanwhile, rho saves nothing.
 - The library's Git history has the earlier version of each file. The previous `models.json` is kept as `models.json.bak`, which replaces any older one.
@@ -587,6 +592,9 @@ It makes these checks, in this order:
 | `sbx` | It is missing, it can't list its sandboxes, `sbx diagnose` reports a failure, or rho can't read its report | |
 | Models | `models.json` is missing, invalid or has no model | |
 | Each model server, from this Mac | It gives no valid list of models, or no longer offers a model in the file | Models failed |
+| The project's keys | `keys.json` doesn't have one. It warns if `sbx` doesn't have the key. | The project lists none |
+| The project's MCP servers | One isn't registered, or runs on this Mac. It warns if one needs a login or a key. | The project lists none |
+| MCP access | The sandbox could attach any MCP server itself, and `sbx` has one. Without any, it warns. | The sandbox is newer than rho 0.1.2 |
 | Each model server, from this folder's sandbox | The sandbox has the wrong mounts, or the server doesn't answer it with a 2xx status | See below |
 
 The sandbox check is skipped if:

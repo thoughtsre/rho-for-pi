@@ -77,9 +77,9 @@ When the user adds a package without a version, rho asks npm for the current one
 2. Choose the workspace to mount: the top of the current Git repo or worktree. Outside Git, or for a project that the user named or chose, it is the project's folder.
 3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
 4. Read `models.json`, and choose the models that the project may use. Stop if there is none. Stop too if an extension needs npm packages, or if `keys.json` lacks a key that the project lists. Stop if a remote MCP server that it lists isn't registered with `sbx`, or runs on the host.
-5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist. A new sandbox starts without MCP servers.
+5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Refuse one that could attach any MCP server itself, if `sbx` has any. Create it if it doesn't exist. A new sandbox starts without MCP servers.
 6. Replace `models.json`, with only the project's models in it, and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
-7. Merge the project's packages and settings into Pi's `settings.json`.
+7. Merge the project's packages and settings into Pi's `settings.json`, and its local MCP servers into Pi's `mcp.json`.
 8. Allow the hosts of the project's service keys. Then block every provider that needs an API key and isn't the project's, and allow the addresses of the project's models. Last, attach the project's remote MCP servers, detach all others, and check the result.
 9. Run Pi attached to the current terminal, using the project's first model, or a resumed session's own model. Pass the project's variables and the placeholders of its keys, for this session only. Pi first installs any package that is missing or has another version.
 
@@ -91,7 +91,7 @@ Only the workspace is mounted. See [ADR-005](../decisions/005-mount-only-the-wor
 
 Step 7 runs a small Node script inside the sandbox, because the host doesn't read the sandbox's settings. The script keeps the image's own settings, including project trust.
 
-It records what it set in `rho-state.json`, next to `settings.json`. At the next launch it takes back whatever the project no longer has: settings, packages and scripts. It leaves a setting that was changed inside the sandbox, unless the project still sets it.
+It records what it set in `rho-state.json`, next to `settings.json`. At the next launch it takes back whatever the project no longer has: settings, packages and scripts. It leaves a setting that was changed inside the sandbox, unless the project still sets it. It always takes back a local MCP server.
 
 ### Listing sessions
 

@@ -4,6 +4,7 @@ import { isPackage, type Resource } from "./library.ts";
 import { removeKeyCommand } from "./model-keys.ts";
 import { modelName, parseModelConfig, parseProviders } from "./models.ts";
 import type { Profile } from "./profile.ts";
+import type { ServiceKey } from "./service-keys.ts";
 
 /** Settings that rho has read, and the files that they came from. */
 export interface Settings {
@@ -36,17 +37,24 @@ export const MODELS = "models.json";
 /** Types that run code in the sandboxes of the projects that get them. */
 const CODE_TYPES = ["extension", "workflow", "script", "mcp", "package"];
 
-/** Everything that changed, with what the user should look at first in front. */
-export function findChanges(before: Settings, after: Settings): Change[] {
+/**
+ * Everything that changed, with what the user should look at first in front.
+ * `keys` are the ones that the user has, to say where each one works.
+ */
+export function findChanges(
+  before: Settings,
+  after: Settings,
+  keys: ServiceKey[] = [],
+): Change[] {
   const addresses = addressChanges(before.models, after.models);
   const resources = resourceChanges(before, after);
   const models = modelChanges(before, after);
-  const keys = keyChanges(before.models, after.models);
+  const modelKeys = keyChanges(before.models, after.models);
   const changes = [
     ...addresses,
-    ...keys,
+    ...modelKeys,
     ...resources,
-    ...profileChanges(before, after),
+    ...profileChanges(before, after, keys),
     ...models,
   ];
   // Say so if a file changed in a way that nothing above covers.
@@ -200,6 +208,9 @@ function resourceChanges(before: Settings, after: Settings): Change[] {
     if (b && isPackage(b)) {
       details.push(a && isPackage(a) ? `${a.source} → ${b.source}` : b.source);
     }
+    if (b && type === "mcp") {
+      details.push(...serverCommand(after.files.get(resourcePath(b))?.data));
+    }
     if (a && b && !isPackage(a) && !isPackage(b) && a.scope !== b.scope) {
       details.push(`profiles now make it ${b.scope}-level at first`);
     }
@@ -212,6 +223,15 @@ function resourceChanges(before: Settings, after: Settings): Change[] {
   });
 }
 
+/** What a local MCP server runs in the sandbox. */
+function serverCommand(data: Buffer | undefined): string[] {
+  const server = data && JSON.parse(data.toString("utf8"));
+  if (!isObject(server)) return [];
+  const { command, args } = server;
+  const line = [command, ...(Array.isArray(args) ? args : [])];
+  return [`runs ${line.map((part) => JSON.stringify(part)).join(" ")}`];
+}
+
 /** A package has no files of its own, only a line in its use-case. */
 function resourcePath(item: Resource): string {
   const { id, useCase } = item;
@@ -220,7 +240,11 @@ function resourcePath(item: Resource): string {
     : `library/use-cases/${id}`;
 }
 
-function profileChanges(before: Settings, after: Settings): Change[] {
+function profileChanges(
+  before: Settings,
+  after: Settings,
+  keys: ServiceKey[],
+): Change[] {
   const byName = ({ profiles }: Settings) =>
     new Map(profiles.map((item) => [item.name, item]));
   const empty = { resources: [], packages: [], settings: {} };
@@ -242,13 +266,23 @@ function profileChanges(before: Settings, after: Settings): Change[] {
           ? []
           : [`sends prompts and code to ${host}, with your API key`];
       });
+      const access = [...new Set(paid)];
+      for (const key of addedTo(a?.keys, b?.keys)) {
+        const hosts = keys.find((item) => item.name === key)?.hosts ?? [];
+        access.push(`may use your key ${key} at ${hosts.join(", ")}`);
+      }
+      for (const server of addedTo(a?.mcpServers, b?.mcpServers)) {
+        access.push(
+          `may use the MCP server ${server}, with your login or key for it`,
+        );
+      }
       return {
         name: `profile ${name}`,
         path: `library/profiles/${name}.json`,
         details: b
-          ? [...new Set(paid), ...profileDetails({ name, ...empty, ...a }, b)]
+          ? [...access, ...profileDetails({ name, ...empty, ...a }, b)]
           : [],
-        ...(paid.length > 0 && { risk: "server" }),
+        ...(access.length > 0 && { risk: "server" }),
       };
     },
   );
@@ -271,6 +305,11 @@ function profileChanges(before: Settings, after: Settings): Change[] {
   return changes;
 }
 
+/** The names in a profile's list that weren't there before. */
+export function addedTo(before: string[] = [], after: string[] = []): string[] {
+  return after.filter((name) => !before.includes(name));
+}
+
 function profileDetails(before: Profile, after: Profile): string[] {
   const picks = ({ resources, packages }: Profile) =>
     new Map([
@@ -279,10 +318,12 @@ function profileDetails(before: Profile, after: Profile): string[] {
       ),
       ...packages.map(({ name, version }) => [name, version] as const),
     ]);
-  const values = ({ settings }: Profile) =>
+  const texts = (entries: object) =>
     new Map(
-      Object.entries(settings).map(([key, v]) => [key, JSON.stringify(v)]),
+      Object.entries(entries).map(([key, v]) => [key, JSON.stringify(v)]),
     );
+  const values = ({ settings }: Profile) => texts(settings);
+  const variables = ({ env = {} }: Profile) => texts(env);
   const words = { added: "picks", removed: "no longer picks", changed: "has" };
   const models = after.models
     ? `may use only ${after.models.join(", ")}`
@@ -301,6 +342,18 @@ function profileDetails(before: Profile, after: Profile): string[] {
     ...compare(values(before), values(after), same, describe).map(
       ({ name, details: [value] }) =>
         value ? `sets ${name} to ${value}` : `no longer sets ${name}`,
+    ),
+    ...compare(variables(before), variables(after), same, describe).map(
+      ({ name, details: [value] }) =>
+        value
+          ? `sets the variable ${name} to ${value}`
+          : `no longer sets the variable ${name}`,
+    ),
+    ...addedTo(after.keys, before.keys).map(
+      (name) => `may no longer use the key ${name}`,
+    ),
+    ...addedTo(after.mcpServers, before.mcpServers).map(
+      (name) => `may no longer use the MCP server ${name}`,
     ),
     ...(sameJson(before.models, after.models) ? [] : [models]),
   ];

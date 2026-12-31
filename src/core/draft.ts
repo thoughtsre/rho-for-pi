@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
+  addedTo,
   type Change,
   findChanges,
   MODELS,
@@ -25,12 +26,15 @@ import { parseProviders, readModelConfig, replaceModels } from "./models.ts";
 import { storagePaths } from "./paths.ts";
 import { hashTrees } from "./plan.ts";
 import { listProfiles } from "./profile.ts";
+import { assertUsableServers } from "./remote-servers.ts";
 import {
   assertGroupName,
   assertNoDependencies,
   isResourceName,
   isUserOnly,
 } from "./resources.ts";
+import type { Sandboxes } from "./sandbox.ts";
+import { readServiceKeys, type ServiceKey } from "./service-keys.ts";
 import { oneLine, showHidden } from "./text.ts";
 
 const run = promisify(execFile);
@@ -136,11 +140,21 @@ export interface Review {
  * until `use` ends.
  */
 export async function reviewDraft<T>(
-  { home, draftHome }: { home: string; draftHome: string },
+  {
+    home,
+    draftHome,
+    sandboxes,
+  }: {
+    home: string;
+    draftHome: string;
+    sandboxes: Pick<Sandboxes, "registeredServers">;
+  },
   before: FileTree,
   use: (review: Review) => Promise<T>,
 ): Promise<T> {
   const after = await readDraft(draftHome, before);
+  // From the user's own settings, because the draft can't have these.
+  const keys = await readServiceKeys(storagePaths(home).keysFile);
   const copies = await mkdtemp(join(tmpdir(), "rho-wizard-"));
   try {
     const old = await checkedCopy(join(copies, "old"), before);
@@ -149,6 +163,7 @@ export async function reviewDraft<T>(
     const draft = await checkedCopy(copy, after)
       .then(async (draft) => {
         await assertExpected(changed, old, draft);
+        await assertKnownServices(old, draft, keys, sandboxes);
         return draft;
       })
       .catch((error) => {
@@ -163,7 +178,7 @@ export async function reviewDraft<T>(
     ];
     return await use({
       id: hashTrees(trees),
-      changes: findChanges(old, draft),
+      changes: findChanges(old, draft, keys),
       files: () => diffFiles(copies, before, after, changed),
       conflict: async () => {
         const current = await readSettings(home).catch((error) => {
@@ -267,6 +282,29 @@ function assertNoNewKeys(before: unknown, after: unknown): void {
   throw new UserError(
     `Provider "${added.name}" in the draft needs an API key for ${added.host}. The wizard can't add that. Use "rho model add --key" yourself.`,
   );
+}
+
+/** Refuse a profile that gets a key or server which the user doesn't have. */
+async function assertKnownServices(
+  before: Settings,
+  after: Settings,
+  keys: ServiceKey[],
+  sandboxes: Pick<Sandboxes, "registeredServers">,
+): Promise<void> {
+  for (const profile of after.profiles) {
+    const old = before.profiles.find(({ name }) => name === profile.name);
+    const unknown = addedTo(old?.keys, profile.keys).find(
+      (name) => !keys.some((key) => key.name === name),
+    );
+    if (unknown !== undefined) {
+      throw new UserError(
+        `Profile "${profile.name}" in the draft lists the key ${unknown}, which rho doesn't have. The wizard can't add it. Use "rho key add ${unknown} --host <host>" yourself.`,
+      );
+    }
+    const servers = addedTo(old?.mcpServers, profile.mcpServers);
+    if (servers.length === 0) continue;
+    assertUsableServers(servers, await sandboxes.registeredServers());
+  }
 }
 
 /** Where a resource is in the tree of the user's settings. */

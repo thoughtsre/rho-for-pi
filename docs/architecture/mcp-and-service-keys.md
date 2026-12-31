@@ -1,6 +1,6 @@
 # MCP servers and service keys
 
-**Status:** designed, not built. The formats, commands and launch steps below don't exist yet. Only one part is in place: rho creates sandboxes with `--static-mcp none`. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) has the decisions, and [issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3) the build steps.
+**Status:** built in the CLI. The app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4), and isn't built yet. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) has the decisions.
 
 ## Goal
 
@@ -70,63 +70,17 @@ The gateway's requests don't pass through the sandbox's network rules. In a test
 
 A sandbox without the placeholder can reach the service, but can't use the key. This is weaker than the [block for model servers](../decisions/011-profiles-choose-models.md#blocking): a sandbox that saved the placeholder can use the key until the user replaces it. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) accepts this.
 
-## Proposed formats
+## Formats, commands and launch steps
 
-A profile and a project get three optional fields:
+- [File formats](../specs/file-formats.md) has `keys.json`, the profile's `keys`, `env` and `mcpServers`, and the file of a local server.
+- [CLI](../specs/cli.md) has [`rho key`](../specs/cli.md#keys-for-other-services) and [`rho mcp`](../specs/cli.md#remote-mcp-servers).
+- The [launch sequence](system-overview.md#launch-sequence) shows when rho checks and enforces the profile's choice.
 
-```json
-{
-  "mcpServers": ["linear"],
-  "keys": ["FIRECRAWL_API_KEY"],
-  "env": { "LOG_LEVEL": "debug" }
-}
-```
+Other resource types are folders that rho copies. A local server is merged into Pi's `mcp.json` instead:
 
-- `mcpServers` lists remote servers by the name that they have in `sbx`.
-- `keys` lists keys by the name of their variable.
-- `env` holds plain values. rho refuses names that look like keys, such as `*_KEY` and `*_TOKEN`, because Git keeps the history of profiles.
-
-A local server is a library resource, such as `mcp/firecrawl.json`. A profile picks it under `resources`. The file holds one entry in Pi's own format:
-
-```json
-{
-  "command": "npx",
-  "args": ["-y", "firecrawl-mcp@VERSION"],
-  "env": { "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}" }
-}
-```
-
-Other resource types are folders that rho copies. This one is merged into a single file, so it needs its own code. Servers at repo level would need a merge into the workspace's `.pi/mcp.json`, and can come later.
-
-A new file, `~/.config/rho/keys.json`, holds each key's name, placeholder and hosts. It never holds the key. rho doesn't copy it into a sandbox or the wizard's draft.
-
-## Proposed commands
-
-```bash
-rho key add FIRECRAWL_API_KEY --host api.firecrawl.dev
-rho profile edit research --keys FIRECRAWL_API_KEY --mcp-servers linear
-```
-
-- `rho key add` chooses the placeholder and starts `sbx secret set-custom`, which asks for the key.
-- `--header` names the request header, if it isn't one that `sbx` replaces by default.
-- `rho key list` and `rho key remove` cover these keys as well as model keys.
-- The user registers a remote server with `sbx mcp add`. `rho mcp list` shows them.
-
-## Changes to the launch sequence
-
-The numbers are the steps in the [system overview](system-overview.md#launch-sequence).
-
-| Step | Change |
-| --- | --- |
-| 4 | Also read the project's servers and keys. Stop if a server isn't registered or a key isn't in `keys.json`. |
-| 5 | Create the sandbox with `--static-mcp none`. This part is built. |
-| 7 | Merge the local servers into Pi's `mcp.json`. |
-| 8 | Detach the servers that aren't the project's, and attach the ones that are. Check the result with `sbx inspect`. Allow the hosts of the project's keys. |
-| 9 | Pass `env` and the placeholders with `sbx run -e`. |
-
-- If rho can't detach a server, it doesn't start Pi.
-- The merge must keep the image's `mcp-gateway` entry. It records what it added, as the merge of `settings.json` does, so that a later launch can remove it.
-- `rho launch --prepared` repeats step 8, as it repeats the blocks for model servers.
+- The merge keeps the image's `mcp-gateway` entry, and whatever else rho didn't add.
+- It records what it added, so that a later launch can remove it.
+- Servers at repo level would need a merge into the workspace's `.pi/mcp.json`, and can come later.
 
 ## What won't work
 
@@ -169,7 +123,7 @@ Tested on 30 and 31 December 2026, with `sbx` 0.57.0, Pi 1.12.0 and DeepWiki, a 
 | Calling the gateway without Pi and without a token | Works for every attached server |
 | Calling a server whose host is blocked for the sandbox | Fails directly, but works through the gateway |
 
-`sbx inspect` shows a mode for each sandbox. It stays `static` for a sandbox created with `none`. It changes to `dynamic` when a server that was named at creation is detached, although the sandbox still can't attach servers. So rho should check the list of servers, not the mode.
+`sbx inspect` shows a mode for each sandbox. It stays `static` for a sandbox created with `none`. It changes to `dynamic` when a server that was named at creation is detached, although the sandbox still can't attach servers. rho never names a server at creation, so for its sandboxes the mode is reliable. It still checks the list of servers after each change.
 
 The later tests, of keys, logins and local servers, are in [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md#test-results).
 

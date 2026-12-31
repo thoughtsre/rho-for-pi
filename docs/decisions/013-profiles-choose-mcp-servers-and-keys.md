@@ -4,7 +4,7 @@
 **Status history**:
 - 2026-12-31 — Accepted. Number 012 is reserved for [subscription logins](https://github.com/thoughtsre/rho-for-pi/issues/1).
 
-**Implementation**: not built yet. The CLI is [issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3), and the app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4).
+**Implementation**: built in the CLI, in [issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3). The app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4), and isn't built yet.
 
 ## Context
 

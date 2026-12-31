@@ -162,7 +162,8 @@ export function addWizardCommand(
 }
 
 const RISKS = {
-  server: "Check these servers. Pi sends them your prompts and code:",
+  server:
+    "Check these first. They choose where prompts and code go, or who can use your keys and logins:",
   code: "Check this code. It will run in the sandboxes of projects that use it:",
 };
 

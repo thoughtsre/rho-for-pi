@@ -32,7 +32,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [system-overview.md](docs/architecture/system-overview.md) — components, storage, launch sequence and trust boundary
   - [key-concepts.md](docs/architecture/key-concepts.md) — vocabulary
   - [tech-stack.md](docs/architecture/tech-stack.md) — technology choices
-  - [mcp-and-service-keys.md](docs/architecture/mcp-and-service-keys.md) — [Not built] MCP servers, and API keys for other services
+  - [mcp-and-service-keys.md](docs/architecture/mcp-and-service-keys.md) — MCP servers, and API keys for other services
 - `docs/specs/` — formats and interfaces
   - [file-formats.md](docs/specs/file-formats.md) — `models.json`, `keys.json`, use-cases, profiles and `project.json`
   - [cli.md](docs/specs/cli.md) — commands
@@ -48,7 +48,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
   - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
   - [011](docs/decisions/011-profiles-choose-models.md) — [Accepted] profiles choose models, and `sbx` holds the API keys
-  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, not built] profiles choose MCP servers and keys for other services
+  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, not built in the app] profiles choose MCP servers and keys for other services
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
