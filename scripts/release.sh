@@ -32,6 +32,7 @@ identity=$(security find-identity -v -p codesigning |
 unsigned="The app isn't signed for other Macs, because your keychain has no Developer ID Application certificate.
 macOS blocks it if a user downloads it in a browser, but not if install.sh installs it. See docs/setup/releasing.md."
 [[ -n $identity ]] || printf 'warning: %s\n\n' "$unsigned" >&2
+claude auth status >/dev/null 2>&1 || fail 'install Claude Code and sign in with "claude auth login" first. It writes the changelog.'
 if ! $dry_run; then
   [[ -z $identity ]] ||
     xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1 ||
@@ -50,6 +51,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git clone --quiet "$repo" "$tmp/repo"
 cd "$tmp/repo"
+github=$(git -C "$repo" remote get-url --push origin)
 git config user.name "$(git -C "$repo" config user.name)"
 git config user.email "$(git -C "$repo" config user.email)"
 
@@ -62,9 +64,27 @@ for folder in . apps/desktop; do
 done
 npm run check
 previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
-notes=$(git log --reverse --format='- %s' "${previous:+$previous..}HEAD")
+# A release that stopped halfway can have left a changelog commit.
+notes=$(git log --reverse --invert-grep --grep='^Update the changelog for v' --format='- %s' "${previous:+$previous..}HEAD")
 [[ -n $notes ]] || fail "nothing changed since $previous."
-tag=$(npm version "$bump" --message "Release v%s")
+
+# Add the release to the changelog, and push that before anything is tagged.
+tag=$(npm version "$bump" --no-git-tag-version)
+git checkout --quiet -- .
+scripts/update-changelog.sh "${tag#v}"
+if ! git diff --quiet; then
+  printf '\n'
+  git --no-pager diff CHANGELOG.md
+  git commit --quiet --message "Update the changelog for $tag" CHANGELOG.md
+  if ! $dry_run; then
+    printf '\n'
+    read -r -p "Push main with this changelog to GitHub, then build $tag? [y/N] " answer
+    [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || fail "nothing was pushed or released."
+    git push --quiet "$github" HEAD:refs/heads/main
+    git -C "$repo" pull --quiet --ff-only origin main
+  fi
+fi
+npm version "$bump" --message "Release v%s" >/dev/null
 
 mkdir "$tmp/files"
 mv "$(npm pack --silent)" "$tmp/files/$package"
@@ -109,7 +129,7 @@ read -r -p "Push main and release $tag on GitHub? [y/N] " answer
 [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || fail "nothing was released."
 
 cd "$repo"
-git -C "$tmp/repo" push --quiet --atomic "$(git remote get-url --push origin)" HEAD:refs/heads/main "$tag"
+git -C "$tmp/repo" push --quiet --atomic "$github" HEAD:refs/heads/main "$tag"
 git pull --quiet --ff-only --tags origin main
 if ! gh release create "$tag" "$tmp/files"/* \
   --verify-tag --title "$tag" --notes "$notes"; then

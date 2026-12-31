@@ -64,7 +64,7 @@ To build only the app, run `scripts/build-app.sh --dmg`. To sign it, set `APPLE_
 
 ## Release
 
-Sign in with `gh auth login`, commit everything on `main`, then run:
+Install [Claude Code](https://code.claude.com/docs), which writes the changelog. Sign in with `gh auth login` and `claude auth login`, commit everything on `main`, then run:
 
 ```bash
 nvm use
@@ -78,17 +78,22 @@ scripts/release.sh
 | `scripts/release.sh major` | 1.0.0 |
 | `scripts/release.sh 0.5.0` | 0.5.0 |
 
-Add `--dry-run` to check and build without releasing.
+Add `--dry-run` to check and build without releasing. It shows the changelog, but doesn't push it.
 
 The script does these steps:
 
 1. Clone the repo into a temporary folder, and run `npm audit` and `npm run check` there, for rho and the app.
-2. Update the version in `package.json` and `package-lock.json`, commit it, and tag it. The app takes its version from `package.json`.
-3. Build the package, and check that it installs and runs.
-4. Build the app, and check that its copy of rho runs. With a certificate, sign it and let Apple notarise it.
-5. List the commits since the last release, and ask before going on.
-6. Push `main` and the tag, then create the GitHub release with that list as its notes.
+2. Have Claude add the version to [CHANGELOG.md](../../CHANGELOG.md), from the commits since the last release. Show the change, ask, then commit it and push `main`.
+3. Update the version in `package.json` and `package-lock.json`, commit it, and tag it. The app takes its version from `package.json`.
+4. Build the package, and check that it installs and runs.
+5. Build the app, and check that its copy of rho runs. With a certificate, sign it and let Apple notarise it.
+6. List the commits since the last release, and ask before going on.
+7. Push `main` and the tag, then create the GitHub release with that list as its notes.
+
+In step 2, Claude can only read and edit files in the temporary clone. The script stops if it changed anything but the changelog. To run only this part, use `scripts/update-changelog.sh <version>`.
 
 The script stops if `npm audit` reports a vulnerability of any severity, including in the development tools. If the fix is too new to install, see the [dependency rules](requirements.md#dependency-rules).
 
-Your repo and GitHub don't change before step 6. That step pushes every commit on `main` that isn't on GitHub yet.
+Your repo and GitHub don't change before you agree in step 2. That step pushes every commit on `main` that isn't on GitHub yet.
+
+If the script stops after step 2, the changelog on GitHub has a version that isn't released. Run the script again for the same version. Claude keeps that section, and adds only what is missing. To change its text yourself, edit it and commit before you run the script.

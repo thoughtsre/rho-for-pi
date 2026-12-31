@@ -133,6 +133,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 | `node scripts/third-party-licenses.ts` | Print the licenses of what the app contains. `build-app.sh` runs it. |
 | `scripts/update-openai-models.sh` | Update the list of OpenAI models from the Pi image. Run it after changing `PI_IMAGE`. |
 | `scripts/release.sh` | Release a new version on GitHub. Only the user runs this. |
+| `scripts/update-changelog.sh <version>` | Have Claude add a version to `CHANGELOG.md`. `release.sh` runs it, so don't edit that file in other changes. |
 
 - Use npm, and the Node version in `.nvmrc`. Tests that start Git ran about ten times slower on Node 26.3.0.
 - To support another resource type, add it to the table in `src/core/resources.ts`.
