@@ -32,6 +32,7 @@ A tick means the command is built.
 | `rho key list` | [API keys](#api-keys) | ✅ |
 | `rho key set` | [API keys](#api-keys) | ✅ |
 | `rho key remove` | [API keys](#api-keys) | ✅ |
+| `rho mcp list` | [Remote MCP servers](#remote-mcp-servers) | ✅ |
 | `rho wizard` | [Wizard](#wizard) | ✅ |
 | `rho doctor` | [Machine](#machine) | ✅ |
 
@@ -69,6 +70,8 @@ With `--json`, `--preview`, `--approve` or `--json-input`, an error also goes to
 | `no-model` | `models.json` doesn't exist |
 | `no-allowed-model` | `models.json` has no model that this project may use |
 | `unknown-key` | The project lists a key that `keys.json` doesn't have |
+| `unknown-server`, `host-server` | A listed MCP server isn't in `sbx`, or runs on this Mac |
+| `open-sandbox` | The sandbox could attach any MCP server itself. `rho sandbox reset` fixes that. |
 | `unreachable` | The model server or npm gives no answer |
 | `needs-key` | The model server wants an API key |
 | `name-taken` | Another provider has this name |
@@ -112,9 +115,10 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - It replaces the sandbox's resources with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
 - It merges the project's packages and settings into Pi's own. Pi installs missing packages when it starts. If that fails, Pi warns and starts without the package.
 - Only `rho launch` accepts options after `--`.
-- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied, and which addresses are allowed (`hosts`) or stay blocked (`blocked`). It names the project's `keys` and `env` variables, if there are any.
+- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied, and which addresses are allowed (`hosts`) or stay blocked (`blocked`). It names the project's `keys`, `env` variables and `mcpServers`, if there are any.
 - `--prepared` doesn't copy anything, so use it right after `--prepare`. It blocks providers that need a key again.
 - Pi gets the project's [keys and variables](file-formats.md#keys-and-variables-in-a-profile) for that session only. A launch stops if rho doesn't have a key that the project lists.
+- A launch attaches the project's [remote MCP servers](#remote-mcp-servers) to the sandbox, and detaches all others.
 - A launch copies only the [models that the project may use](file-formats.md#models-in-a-profile). It blocks every other provider that needs an API key. If it can't, Pi doesn't start.
 
 `rho resume` and `rho sessions` work on the sessions in the current workspace's sandbox:
@@ -171,10 +175,10 @@ If the user moves or renames a project's folder, `rho project move` points the p
 
 If the repo or folder is a project already, `rho init` applies a profile to it. It asks whether to update or reset, unless an option says so:
 
-- **Update** adds the profile's resources, packages, settings, keys and variables, and replaces those that differ. It keeps everything else in the project.
+- **Update** adds the profile's resources, packages, settings, keys, variables and MCP servers, and replaces those that differ. It keeps everything else in the project.
 - **Reset** leaves only what is in the profile. It lists what it will remove, and asks first.
 
-The list of models is replaced as a whole. An update keeps the project's list if the profile has none, and a reset removes it. Plans call the list `models`. They call a key `keys/NAME` and a variable `env/NAME`.
+The list of models is replaced as a whole. An update keeps the project's list if the profile has none, and a reset removes it. Plans call the list `models`. They call a key `keys/NAME`, a variable `env/NAME` and a remote server `mcpServers/NAME`.
 
 Both keep the sandbox and its sessions. `--update` or `--reset` without `--profile` applies the project's last profile again. See [ADR-007](../decisions/007-reapply-a-profile-on-request.md).
 
@@ -251,7 +255,7 @@ Without options, `create` and `edit` show the library as checkboxes in a termina
 
 Without a terminal, `create <name>` saves an empty profile, and `edit` needs an option.
 
-rho then asks which models the profile's projects may use, and which one Pi starts with. It asks only if a model in `models.json` needs an API key, or the profile has a list already. Pick none for every model that needs no key. If you have [keys for other services](#keys-for-other-services), it asks about those too.
+rho then asks which models the profile's projects may use, and which one Pi starts with. It asks only if a model in `models.json` needs an API key, or the profile has a list already. Pick none for every model that needs no key. If you have [keys for other services](#keys-for-other-services), it asks about those too, and about [remote MCP servers](#remote-mcp-servers).
 
 `edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. A resource that left the library is dropped.
 
@@ -282,6 +286,8 @@ With any of these options, rho doesn't show the checkboxes, so no terminal is ne
 | `--no-keys` | Remove the list. Only `edit` has this. |
 | `--env <name=value...>` | Set variables |
 | `--unset-env <name...>` | Remove variables. Only `edit` has this. |
+| `--mcp-servers <name...>` | Replace the whole list of remote MCP servers |
+| `--no-mcp-servers` | Remove the list. Only `edit` has this. |
 | `--default-models` | Remove the list, which allows every model that needs no API key. Only `edit` has this. |
 
 ```bash
@@ -304,7 +310,7 @@ Changes:
 - Only what is named changes. Unlike the checkboxes, options don't update other packages or drop resources that left the library.
 - `create` needs only a name. A profile can have no resources, no models, or neither.
 - `--models` refuses a model that isn't in `models.json`. rho says when a new one sends prompts and code to a provider that needs an API key.
-- `--keys` refuses a key that rho doesn't have. rho says where a new one works.
+- `--keys` refuses a key that rho doesn't have, and `--mcp-servers` a server that a launch would refuse. rho says what a new one gives access to.
 - rho saves nothing if any name matches nothing, or if two options contradict each other.
 - A scope can only be given to a picked resource, and not to a package.
 
@@ -502,6 +508,30 @@ A skill, script or program in the sandbox then reads the variable, and sends it 
 - rho refuses a key for a model server that needs one, such as `api.openai.com`. Use `rho model add` for that.
 - To change a key's hosts or header, remove it and add it again.
 - In `--json`, `variable` and `profiles` appear only for these keys. Their `provider` is null.
+
+## Remote MCP servers
+
+| Command | Purpose |
+| --- | --- |
+| `rho mcp list` | List the servers in `sbx`, whether each is ready, and the profiles that use it |
+
+You register a server with `sbx`, which keeps its key or login. rho only lists the servers, and chooses which projects get them:
+
+```bash
+sbx mcp add notion --url https://mcp.notion.com/mcp
+sbx mcp auth notion
+rho profile edit research --mcp-servers notion
+rho init --profile research --update
+```
+
+- Anything in the sandbox can use an attached server with your login, and not only Pi. Sign in with an account that has few permissions, if the service offers one.
+- A launch attaches the project's servers and detaches all others. If the result isn't right, rho doesn't start Pi.
+- A launch stops if a listed server isn't registered.
+- It also stops if `sbx` runs the server on this Mac, as with `--command` or `--local`. For a server that needs a command, add a [local one](file-formats.md#local-mcp-server-mcpnamejson) to the library.
+- If a server needs a login or a key, the launch says so, and starts Pi without it.
+- A sandbox from rho 0.1.2 or earlier could attach any server itself. While `sbx` has any server, a launch refuses such a sandbox. `rho sandbox reset` replaces it, and deletes its sessions.
+- `sbx` removes a stored key from most answers, but not from an MCP server's. A server that repeats its key would show it to the sandbox.
+- In `--json`, `status` is `ready`, `needs-login`, `needs-key` or `unknown`, and `onHost` is true for a server on this Mac.
 
 ## Wizard
 

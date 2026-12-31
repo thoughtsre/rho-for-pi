@@ -483,3 +483,97 @@ test("says which local server lacks a variable", async () => {
   await expect(runLaunch()).rejects.toThrow("sbx mcp add");
   expect(fake.calls).toEqual([]);
 });
+
+const remote = (name: string, change: object = {}) => ({
+  ...{ name, status: "ready" as const, onHost: false },
+  ...change,
+});
+const mcpCalls = () => fake.calls.filter((call) => /^(at|de)tach /.test(call));
+
+test("attaches a project's servers, and detaches all others", async () => {
+  await withServiceKey(["a.example"], { mcpServers: ["notion", "linear"] });
+  const names = ["notion", "linear", "other"];
+  fake.mcp.registered = names.map((name) => remote(name));
+  fake.mcp.attached = new Set(["other", "gone", "linear"]);
+  await runLaunch();
+  const expected = [
+    "detach other",
+    "detach gone",
+    "attach notion",
+    "attach linear",
+  ];
+  expect(mcpCalls()).toEqual(expected);
+  expect(fake.calls.at(-1)).toMatch(/^pi /);
+
+  // The second half of the app's launch doesn't rely on the first.
+  fake.calls.length = 0;
+  fake.mcp.attached = new Set(["other", "gone", "linear"]);
+  await launch({ ...options(work), piArgs: [], prepared: true });
+  expect(mcpCalls()).toEqual(expected);
+  const { events } = await prepare();
+  expect(events[1]).toMatchObject({ mcpServers: ["notion", "linear"] });
+});
+
+test("a project without a list loses every server", async () => {
+  await withServiceKey(["a.example"], {});
+  fake.mcp.registered = [remote("notion")];
+  fake.mcp.attached = new Set(["notion"]);
+  await runLaunch();
+  expect(mcpCalls()).toEqual(["detach notion"]);
+});
+
+test("doesn't start Pi if a server is still attached", async () => {
+  await withServiceKey(["a.example"], {});
+  fake.mcp.attached = new Set(["notion"]);
+  fake.sandboxes.detachServer = async () => {};
+  for (const prepared of [false, true]) {
+    await expect(
+      launch({ ...options(work), piArgs: [], prepared }),
+    ).rejects.toThrow("But sbx says that it has: notion");
+  }
+  expect(fake.calls.join()).not.toContain("pi --model");
+});
+
+test.each([
+  ["unknown-server", []],
+  ["host-server", [remote("notion", { onHost: true })]],
+])("stops before the sandbox with %s", async (code, registered) => {
+  await withServiceKey(["a.example"], { mcpServers: ["notion"] });
+  fake.mcp.registered = registered;
+  const error = await runLaunch().catch((error: UserError) => error);
+  expect(error).toMatchObject({ code });
+  expect(fake.calls).toEqual([]);
+});
+
+test("refuses an open sandbox while any server is registered", async () => {
+  await withServiceKey(["a.example"], {});
+  fake.mcp.open = true;
+  await runLaunch();
+  expect(fake.calls.at(-1)).toMatch(/^pi /);
+
+  fake.calls.length = 0;
+  fake.mcp.registered = [remote("notion")];
+  for (const prepared of [false, true]) {
+    const error = await launch({
+      ...options(work),
+      ...{ piArgs: [], prepared },
+    }).catch((error: UserError) => error);
+    expect(error).toMatchObject({ code: "open-sandbox" });
+    expect(String(error)).toContain("rho sandbox reset");
+  }
+  expect(fake.calls).toEqual([]);
+});
+
+test("says what a server still needs, and starts Pi anyway", async () => {
+  await withServiceKey(["a.example"], { mcpServers: ["notion", "linear"] });
+  fake.mcp.registered = [
+    remote("notion", { status: "needs-login" }),
+    remote("linear", { status: "needs-key" }),
+    remote("other", { status: "needs-login" }),
+  ];
+  await runLaunch();
+  const said = messages.join("\n");
+  expect(said).toContain('sign in, with "sbx mcp auth notion"');
+  expect(said).toContain("linear needs a key");
+  expect(said).not.toContain("server other");
+});

@@ -19,10 +19,17 @@ import {
   listResources,
   type Project,
 } from "./project.ts";
+import {
+  assertClosed,
+  assertUsableServers,
+  loginCommand,
+  syncServers,
+} from "./remote-servers.ts";
 import { assertNoDependencies, RESOURCE_TYPES } from "./resources.ts";
 import {
   type Copy,
   PI_FOLDER,
+  type RegisteredServer,
   type Sandboxes,
   type SandboxInfo,
 } from "./sandbox.ts";
@@ -59,7 +66,7 @@ export interface LaunchOptions {
 export async function launch(options: LaunchOptions): Promise<number> {
   const { projectsDir } = storagePaths(options.home);
   const target = await findTarget(projectsDir, options.cwd, options.projectId);
-  const allowed = await checkTarget(target, options.home);
+  const allowed = await checkTarget(target, options.home, options.sandboxes);
   const { models, keys } = allowed;
   const name = options.prepared
     ? await findPrepared(target, allowed, options.sandboxes)
@@ -101,6 +108,8 @@ export type LaunchEvent =
       keys?: string[];
       /** The names of the plain variables, if there are any. */
       env?: string[];
+      /** The names of the remote MCP servers, if there are any. */
+      mcpServers?: string[];
     }
   | { type: "started"; step: LaunchStep }
   | {
@@ -122,7 +131,7 @@ export async function prepareLaunch(
   report({ type: "started", step: "folder" });
   const { projectsDir } = storagePaths(home);
   const target = await findTarget(projectsDir, cwd, projectId);
-  const allowed = await checkTarget(target, home);
+  const allowed = await checkTarget(target, home, options.sandboxes);
   const { models } = allowed;
   const { project, folder } = target;
   report({
@@ -137,6 +146,7 @@ export async function prepareLaunch(
     model: models.defaultModel,
     ...(project.keys && { keys: project.keys }),
     ...(project.env && { env: Object.keys(project.env) }),
+    ...(project.mcpServers && { mcpServers: project.mcpServers }),
   });
   report({ type: "done", step: "folder" });
   const sandbox = await prepareSandbox(target, allowed, options);
@@ -146,7 +156,7 @@ export async function prepareLaunch(
 /** Find a sandbox that is set up already, and check what it can see and reach. */
 async function findPrepared(
   { project, folder }: Target,
-  { models }: Allowed,
+  { models, servers, registered }: Allowed,
   sandboxes: Sandboxes,
 ): Promise<string> {
   const name = sandboxName(project.id, folder);
@@ -158,8 +168,10 @@ async function findPrepared(
     );
   }
   assertMounts(existing, folder);
+  await assertClosed(sandboxes, name, registered);
   // Another program ran the setup, or didn't, so don't rely on its blocks.
   for (const host of models.blocked) await sandboxes.blockNetwork(name, host);
+  await syncServers(sandboxes, name, servers);
   return name;
 }
 
@@ -170,12 +182,17 @@ export interface Allowed {
   keys: ServiceKey[];
   /** The MCP servers that Pi starts in the sandbox, by name. */
   localServers: Record<string, LocalServer>;
+  /** The names of its remote MCP servers. */
+  servers: string[];
+  /** All that `sbx` has, whether or not the project may use them. */
+  registered: RegisteredServer[];
 }
 
 /** Check everything that could stop a launch, before touching a sandbox. */
 export async function checkTarget(
   { project, folder }: Target,
   home: string,
+  sandboxes: Sandboxes,
 ): Promise<Allowed> {
   await assertSafeToMount(folder, home);
   const { modelsFile, keysFile } = storagePaths(home);
@@ -186,7 +203,10 @@ export async function checkTarget(
     await assertNoDependencies(join(extensions, extension));
   }
   const localServers = await readLocalServers(project.dir);
-  return { models, keys, localServers };
+  const registered = await sandboxes.registeredServers();
+  const servers = project.mcpServers ?? [];
+  assertUsableServers(servers, registered);
+  return { models, keys, localServers, servers, registered };
 }
 
 /**
@@ -195,7 +215,7 @@ export async function checkTarget(
  */
 export async function prepareSandbox(
   { project, folder, linkedWorktree }: Target,
-  { models, keys, localServers }: Allowed,
+  { models, keys, localServers, servers, registered }: Allowed,
   {
     sandboxes,
     notify,
@@ -206,6 +226,7 @@ export async function prepareSandbox(
 ): Promise<string> {
   report?.({ type: "started", step: "sandbox" });
   const { name, was } = await ensureSandbox(sandboxes, project, folder, notify);
+  await assertClosed(sandboxes, name, registered);
   // Copying would start it too, but this shows how long starting takes.
   if (was === "stopped") await sandboxes.start(name);
   report?.({ type: "done", step: "sandbox", was });
@@ -227,6 +248,19 @@ export async function prepareSandbox(
     notify(
       `The MCP server ${server} won't start, because this project has no key or variable ${unset.join(" or ")}. A profile can list it with --keys or --env.`,
     );
+  }
+
+  for (const { name: server, status } of registered) {
+    if (!servers.includes(server)) continue;
+    if (status === "needs-login") {
+      notify(
+        `The MCP server ${server} needs you to sign in, with "${loginCommand(server)}". Until then, Pi can't use it.`,
+      );
+    } else if (status === "needs-key") {
+      notify(
+        `The MCP server ${server} needs a key, which sbx doesn't have. "sbx mcp ls" shows how to store it.`,
+      );
+    }
   }
 
   // These steps are safe to repeat, so a half-finished setup repairs itself.
@@ -263,6 +297,7 @@ export async function prepareSandbox(
   // They come after the hosts of other keys, because one could have a wildcard.
   for (const host of blocked) await sandboxes.blockNetwork(name, host);
   for (const host of models.hosts) await sandboxes.allowNetwork(name, host);
+  await syncServers(sandboxes, name, servers);
   report?.({ type: "done", step: "network" });
   return name;
 }

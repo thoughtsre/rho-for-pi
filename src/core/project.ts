@@ -72,6 +72,7 @@ export async function saveProject(project: Project): Promise<void> {
     models: project.models,
     keys: project.keys,
     env: project.env,
+    mcpServers: project.mcpServers,
     packages: project.packages.map(({ source }) => source),
     settings: project.settings,
   });

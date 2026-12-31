@@ -2,7 +2,14 @@ import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PI_VERSION } from "./openai-models.ts";
-import { PI_IMAGE, parseDiagnosis, parseList, sbx } from "./sbx.ts";
+import {
+  PI_IMAGE,
+  parseDiagnosis,
+  parseList,
+  parseSandboxServers,
+  parseServers,
+  sbx,
+} from "./sbx.ts";
 import { tempHome, write } from "./test-helpers.ts";
 
 let folder: string;
@@ -53,6 +60,44 @@ test("creates a sandbox without shared skills or MCP servers", async () => {
     PI_IMAGE,
     "/work space",
   ]);
+});
+
+test("reads the MCP servers in sbx, and assumes the worst", () => {
+  const json = JSON.stringify([
+    { name: "a", type: "remote", status: "ready", transport: "remote http" },
+    { name: "b", type: "remote", status: "needs-auth" },
+    { name: "c", type: "remote", status: "needs-secret" },
+    { name: "d", type: "local", status: "ready" },
+    { name: "e", status: "new" },
+  ]);
+  expect(parseServers(json)).toEqual([
+    { name: "a", status: "ready", onHost: false },
+    { name: "b", status: "needs-login", onHost: false },
+    { name: "c", status: "needs-key", onHost: false },
+    { name: "d", status: "ready", onHost: true },
+    { name: "e", status: "unknown", onHost: true },
+  ]);
+  expect(() => parseServers("{}")).toThrow("didn't list its MCP servers");
+});
+
+test.each([
+  [{ mcp_mode: "static", mcp_servers: ["a"] }, false, ["a"]],
+  [{ mcp_mode: "static", mcp_servers: null }, false, []],
+  [{ mcp_mode: "dynamic" }, true, []],
+  [{}, true, []],
+])("reads the servers of a sandbox from %j", (details, open, attached) => {
+  const json = JSON.stringify(details);
+  expect(parseSandboxServers(json)).toEqual({ open, attached });
+});
+
+test("attaches and detaches a server", async () => {
+  const args = join(folder, "args");
+  fakeSbx(`echo "$@" >> '${args}'`);
+  await sbx.attachServer("box", "notion");
+  await sbx.detachServer("box", "notion");
+  expect(readFileSync(args, "utf8")).toBe(
+    "mcp load notion --sandbox box\nmcp unload notion --sandbox box\n",
+  );
 });
 
 test("gives Pi its variables for one session", async () => {

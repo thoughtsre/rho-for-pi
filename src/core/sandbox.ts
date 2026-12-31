@@ -13,6 +13,22 @@ export interface SandboxInfo {
 /** Pi's agent folder in a sandbox. */
 export const PI_FOLDER = "/home/agent/.pi/agent";
 
+/** An MCP server that the user registered with the sandbox tool. */
+export interface RegisteredServer {
+  name: string;
+  status: "ready" | "needs-login" | "needs-key" | "unknown";
+  /** Whether it runs on this machine, outside the sandboxes. */
+  onHost: boolean;
+}
+
+/** The remote MCP servers of one sandbox. */
+export interface SandboxServers {
+  /** Whether code in the sandbox can attach any registered server itself. */
+  open: boolean;
+  /** The names of those that it can use now. */
+  attached: string[];
+}
+
 /** What the sandbox tool reports about its own setup. */
 export interface Diagnosis {
   /** Undefined if it didn't say. */
@@ -106,6 +122,13 @@ export interface Sandboxes {
    * This needs a terminal. Resolves to whether it worked.
    */
   changeKey(args: string[]): Promise<boolean>;
+  /** The MCP servers that any sandbox could get. Leaves out their addresses. */
+  registeredServers(): Promise<RegisteredServer[]>;
+  /** Never starts the sandbox. */
+  mcpServers(name: string): Promise<SandboxServers>;
+  /** Let a sandbox use a registered server, or refresh one that it has. */
+  attachServer(name: string, server: string): Promise<void>;
+  detachServer(name: string, server: string): Promise<void>;
   /**
    * Run Pi attached to the current terminal. `env` has variables for this
    * session only. Resolves to its exit code.

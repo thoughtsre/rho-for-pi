@@ -14,6 +14,7 @@ import {
 import { chooseProject, initQuestions } from "./choose.ts";
 import { addDoctorCommand, type DoctorActions } from "./doctor-command.ts";
 import { addKeyCommand } from "./key-command.ts";
+import { addMcpCommand } from "./mcp-command.ts";
 import { addModelCommand } from "./model-command.ts";
 import { addProfileCommand } from "./profile-command.ts";
 import { addProjectCommand, type ProjectActions } from "./project-command.ts";
@@ -207,7 +208,9 @@ export function createProgram(
   addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
   addSettingsCommands(program, context);
-  addKeyCommand(program, storagePaths(context.home).modelsFile, context);
+  const { modelsFile, libraryDir } = storagePaths(context.home);
+  addKeyCommand(program, modelsFile, context);
+  addMcpCommand(program, { ...context, libraryDir });
   addWizardCommand(program, actions, context);
   addDoctorCommand(program, actions, ui);
   return program;
@@ -233,7 +236,10 @@ export function addSettingsCommands(
   addResourceCommand(program, libraryDir, cwd, ui);
   addProfileCommand(
     program,
-    { libraryDir, modelsFile, keysFile: inSandbox ? undefined : keysFile },
+    {
+      ...{ libraryDir, modelsFile, sandboxes },
+      keysFile: inSandbox ? undefined : keysFile,
+    },
     ui,
   );
   addModelCommand(

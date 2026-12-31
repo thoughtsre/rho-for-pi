@@ -15,7 +15,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { vi } from "vitest";
 import type { StoredKey } from "./model-keys.ts";
-import type { Diagnosis, Sandboxes, SandboxInfo } from "./sandbox.ts";
+import type {
+  Diagnosis,
+  RegisteredServer,
+  Sandboxes,
+  SandboxInfo,
+} from "./sandbox.ts";
 
 /** A temporary home folder with a model set up. */
 export function tempHome(): string {
@@ -106,6 +111,12 @@ export function fakeSandboxes() {
   /** What Pi does until it exits. Resolves to its exit code. */
   const pi = { run: async () => 7 };
   const keys: StoredKey[] = [];
+  /** The MCP servers in `sbx`, and which ones a sandbox has. */
+  const mcp = {
+    registered: [] as RegisteredServer[],
+    attached: new Set<string>(),
+    open: false,
+  };
   const sandboxes: Sandboxes = {
     list: async () => existing,
     create: async (name, folder) => {
@@ -159,6 +170,16 @@ export function fakeSandboxes() {
       calls.push(args.join(" "));
       return true;
     },
+    registeredServers: async () => mcp.registered,
+    mcpServers: async () => ({ open: mcp.open, attached: [...mcp.attached] }),
+    attachServer: async (_name, server) => {
+      calls.push(`attach ${server}`);
+      mcp.attached.add(server);
+    },
+    detachServer: async (_name, server) => {
+      calls.push(`detach ${server}`);
+      mcp.attached.delete(server);
+    },
     runPi: async (_name, args, env = {}) => {
       const names = Object.entries(env).map(
         ([key, value]) => `${key}=${value} `,
@@ -171,6 +192,7 @@ export function fakeSandboxes() {
     sandboxes,
     /** What `sbx` has stored. */
     keys,
+    mcp,
     existing,
     calls,
     attached,

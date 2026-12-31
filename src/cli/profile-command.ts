@@ -26,7 +26,9 @@ import {
   saveProfile,
   withPicks,
 } from "../core/profile.ts";
+import { assertUsableServers, serverProblem } from "../core/remote-servers.ts";
 import { assertGroupName } from "../core/resources.ts";
+import type { RegisteredServer, Sandboxes } from "../core/sandbox.ts";
 import { readServiceKeys, type ServiceKey } from "../core/service-keys.ts";
 import { parseEnvArgs, type Services, servicesOf } from "../core/services.ts";
 import { parseSettingArgs } from "../core/settings.ts";
@@ -55,6 +57,8 @@ interface ChangeOptions {
   keys?: string[] | false;
   env?: string[];
   unsetEnv?: string[];
+  /** False for --no-mcp-servers. */
+  mcpServers?: string[] | false;
   json?: true;
 }
 
@@ -64,6 +68,8 @@ interface Places {
   modelsFile: string;
   /** Undefined in the wizard, where Pi can't see which keys there are. */
   keysFile?: string | undefined;
+  /** Undefined in the wizard too. */
+  sandboxes?: Sandboxes | undefined;
 }
 
 /** Add `rho profile`, which manages profiles. */
@@ -110,6 +116,7 @@ export function addProfileCommand(
     )
     .option("--no-keys", "remove the list of keys")
     .option("--unset-env <name...>", "remove variables from the profile")
+    .option("--no-mcp-servers", "remove the list of remote MCP servers")
     .action(async (given: string | undefined, options: ChangeOptions) => {
       const name = await selectProfile(libraryDir, given, "change", ui);
       const profile = await readProfile(libraryDir, name);
@@ -218,6 +225,10 @@ function addChangeOptions(command: Command): Command {
       "--env <name=value...>",
       "set variables for Pi, such as LOG_LEVEL=debug",
     )
+    .option(
+      "--mcp-servers <name...>",
+      "let its projects use only these remote MCP servers from sbx",
+    )
     .option("--json", "print an error as JSON");
 }
 
@@ -295,14 +306,19 @@ export function describeModels(models: string[] | undefined): string {
   return models?.join(", ") ?? "every model that needs no API key";
 }
 
-/** What those commands say about keys and variables, if there are any. */
-export function describeServices({ keys, env }: Services): string[] {
+/** What those commands say about keys, variables and servers, if there are any. */
+export function describeServices({
+  keys,
+  env,
+  mcpServers,
+}: Services): string[] {
   const variables = Object.entries(env ?? {}).map(
     ([name, value]) => `${name}=${value}`,
   );
   return [
     ...(keys ? [`Keys: ${keys.join(", ")}`] : []),
     ...(env ? [`Variables: ${variables.join(", ")}`] : []),
+    ...(mcpServers ? [`Remote MCP servers: ${mcpServers.join(", ")}`] : []),
   ];
 }
 
@@ -354,7 +370,12 @@ async function changeAndSave(
   }
   const set = options.set && parseSettingArgs(options.set);
   const env = options.env && parseEnvArgs(options.env);
-  const changes = { ...options, set, keys, env };
+  const mcpServers = options.mcpServers === false ? [] : options.mcpServers;
+  if (mcpServers?.length && places.sandboxes) {
+    const registered = await places.sandboxes.registeredServers();
+    assertUsableServers(mcpServers, registered);
+  }
+  const changes = { ...options, set, keys, env, mcpServers };
   const changed = changeProfile(profile, changes, library);
   await saveProfile(libraryDir, changed);
   report(places, profile, changed, providers, serviceKeys, ui);
@@ -384,9 +405,18 @@ async function pickAndSave(
   const models = (await asksForModels(places, profile))
     ? await askModelList(providers, profile.models, ui.prompts)
     : profile.models;
-  const serviceKeys = (await findServiceKeys(places)) ?? [];
-  const keys = await askKeys(serviceKeys, profile.keys, ui.prompts);
-  const changed = { ...withPicks(profile, picked, library), models, keys };
+  const serviceKeys = await findServiceKeys(places);
+  const keys = serviceKeys
+    ? await askKeys(serviceKeys, profile.keys, ui.prompts)
+    : profile.keys;
+  const servers = await findServers(places, ui);
+  const mcpServers = servers
+    ? await askServers(servers, profile.mcpServers, ui.prompts)
+    : profile.mcpServers;
+  const changed = {
+    ...withPicks(profile, picked, library),
+    ...{ models, keys, mcpServers },
+  };
   await saveProfile(libraryDir, changed);
   for (const id of missingResources(profile, library)) {
     ui.notify(`Dropped ${id}, because it isn't in the library any more.`);
@@ -397,10 +427,51 @@ async function pickAndSave(
     ui.notify(`Dropped ${name}, because it isn't in models.json any more.`);
   }
   for (const name of profile.keys ?? []) {
-    if (serviceKeys.some((key) => key.name === name)) continue;
+    if (!serviceKeys || serviceKeys.some((key) => key.name === name)) continue;
     ui.notify(`Dropped ${name}, because rho has no such key any more.`);
   }
+  for (const name of profile.mcpServers ?? []) {
+    const problem = servers && serverProblem(name, servers);
+    if (problem) ui.notify(`Dropped ${name}. ${problem.message}`);
+  }
   report(places, profile, changed, providers, serviceKeys, ui);
+}
+
+/** The servers in `sbx`. Undefined if rho can't know, which it says. */
+async function findServers(
+  { sandboxes }: Places,
+  ui: Ui,
+): Promise<RegisteredServer[] | undefined> {
+  if (!sandboxes) return undefined;
+  try {
+    return await sandboxes.registeredServers();
+  } catch (error) {
+    if (!(error instanceof UserError)) throw error;
+    ui.notify(`rho can't list the remote MCP servers. ${error.message}`);
+    return undefined;
+  }
+}
+
+/** Ask which servers a profile's projects may use, if there are any. */
+async function askServers(
+  registered: RegisteredServer[],
+  current: string[] | undefined,
+  prompts: Prompts,
+): Promise<string[] | undefined> {
+  const servers = registered.filter(({ onHost }) => !onHost);
+  if (servers.length === 0) return undefined;
+  const picked = saved(
+    await prompts.selectMany({
+      message: "Which remote MCP servers may its projects use?",
+      choices: rows(servers, ({ name, status }) => [
+        name,
+        status === "ready" ? "" : status.replace("-", " "),
+      ]),
+      initial: servers.filter(({ name }) => current?.includes(name)),
+      optional: true,
+    }),
+  );
+  return picked.length > 0 ? picked.map(({ name }) => name) : undefined;
 }
 
 /** Ask which keys a profile's projects may use, if there are any. */
@@ -499,6 +570,12 @@ function report(
     const key = serviceKeys?.find((item) => item.name === name);
     ui.notify(
       `Anything in the sandbox of a project with this profile can use ${name}${key ? ` at ${key.hosts.join(", ")}` : ""}.`,
+    );
+  }
+  for (const name of after.mcpServers ?? []) {
+    if (before.mcpServers?.includes(name)) continue;
+    ui.notify(
+      `Anything in the sandbox of a project with this profile can use the MCP server ${name}, with the login or key that sbx has for it.`,
     );
   }
   ui.print(`Saved profile ${after.name}: ${countPicks(after)}`);

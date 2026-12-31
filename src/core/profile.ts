@@ -252,6 +252,8 @@ export interface ProfileChanges {
   /** Adds plain variables, or changes them. */
   env?: Record<string, string> | undefined;
   unsetEnv?: string[] | undefined;
+  /** Replaces the whole list of remote MCP servers. */
+  mcpServers?: string[] | undefined;
 }
 
 /** Change a profile by name. Refuses names that match nothing. */
@@ -269,6 +271,7 @@ export function changeProfile(
     models,
     keys: changes.keys ?? profile.keys,
     env: changeEnv(profile, changes),
+    mcpServers: changes.mcpServers ?? profile.mcpServers,
     resources: changeScopes(picked, changes, library),
     settings: changeSettings(profile, changes),
   };

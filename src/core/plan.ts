@@ -24,8 +24,8 @@ export interface ApplyPlan {
   profile?: string | undefined;
   mode: ApplyMode | "create";
   /**
-   * Such as `skills/commit`, `packages/ms`, `settings/theme`, `env/LOG_LEVEL` or
-   * `keys/LINEAR_API_KEY`. The list of models is just `models`.
+   * Such as `skills/commit`, `packages/ms`, `settings/theme`, `env/LOG_LEVEL`,
+   * `keys/LINEAR_API_KEY` or `mcpServers/notion`. The list of models is just `models`.
    */
   adds: string[];
   replaces: string[];

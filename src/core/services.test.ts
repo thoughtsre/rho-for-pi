@@ -7,9 +7,13 @@ import {
 } from "./services.ts";
 
 test("reads keys and variables, and leaves out empty ones", () => {
-  const services = { keys: ["A_KEY"], env: { LOG_LEVEL: "debug" } };
+  const services = {
+    keys: ["A_KEY"],
+    env: { LOG_LEVEL: "debug" },
+    mcpServers: ["notion"],
+  };
   expect(parseServices({ ...services, name: "x" })).toEqual(services);
-  expect(parseServices({ keys: [], env: {} })).toEqual({});
+  expect(parseServices({ keys: [], env: {}, mcpServers: [] })).toEqual({});
   expect(parseServices({})).toEqual({});
 });
 
@@ -26,6 +30,8 @@ test.each([
   [{ env: { LINEAR_API_KEY: "x" } }, "rho key add LINEAR_API_KEY"],
   [{ env: { DEBUG: true } }, "one line of text"],
   [{ env: { DEBUG: "a\nb" } }, "one line of text"],
+  [{ mcpServers: ["--all"] }, "can't be the name of an MCP server"],
+  [{ mcpServers: ["a", "a"] }, "mcpServers lists a twice"],
   [{ keys: ["DEBUG"], env: { DEBUG: "1" } }, "in both keys and env"],
 ])("refuses %j", (data, message) => {
   expect(() => parseServices(data)).toThrow(message);
@@ -51,11 +57,20 @@ test("reads variables from the command line", () => {
 });
 
 test("adds services, and lets the added ones win", () => {
-  const current = { keys: ["A", "B"], env: { C: "1", D: "1" } };
-  const added = { keys: ["C", "A"], env: { B: "2", D: "2" } };
+  const current = {
+    keys: ["A", "B"],
+    env: { C: "1", D: "1" },
+    mcpServers: ["m"],
+  };
+  const added = {
+    keys: ["C", "A"],
+    env: { B: "2", D: "2" },
+    mcpServers: ["n", "m"],
+  };
   expect(mergeServices(current, added)).toEqual({
     keys: ["A", "C"],
     env: { D: "2", B: "2" },
+    mcpServers: ["m", "n"],
   });
   expect(mergeServices(current, {})).toEqual(current);
 });

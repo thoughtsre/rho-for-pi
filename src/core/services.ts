@@ -7,10 +7,12 @@ export interface Services {
   keys?: string[] | undefined;
   /** Variables with plain values. */
   env?: Record<string, string> | undefined;
+  /** The names of the remote MCP servers in `sbx` that it may use. */
+  mcpServers?: string[] | undefined;
 }
 
 /** The fields of `Services`, as a file has them. */
-export const SERVICE_FIELDS = ["keys", "env"];
+export const SERVICE_FIELDS = ["keys", "env", "mcpServers"];
 
 /** Variables that the sandbox or rho needs as they are. */
 const RESERVED = /^(PATH|HOME|PI_CODING_AGENT_.*|.*_PROXY)$/i;
@@ -23,17 +25,23 @@ const SECRET =
 export function parseServices(data: JsonObject): Services {
   const keys = parseNames("keys", data.keys, assertKeyName);
   const env = parseEnv(data.env);
+  const mcpServers = parseNames("mcpServers", data.mcpServers, assertServer);
   const both = keys.find((name) => Object.hasOwn(env, name));
   if (both) throw new UserError(`${both} is in both keys and env.`);
   return {
     ...(keys.length > 0 && { keys }),
     ...(Object.keys(env).length > 0 && { env }),
+    ...(mcpServers.length > 0 && { mcpServers }),
   };
 }
 
 /** The same fields, without anything else that the object has. */
-export function servicesOf({ keys, env }: Services): Services {
-  return { ...(keys && { keys }), ...(env && { env }) };
+export function servicesOf({ keys, env, mcpServers }: Services): Services {
+  return {
+    ...(keys && { keys }),
+    ...(env && { env }),
+    ...(mcpServers && { mcpServers }),
+  };
 }
 
 function parseNames(
@@ -63,6 +71,14 @@ export function assertKeyName(name: string): void {
     );
   }
   assertNotReserved(name);
+}
+
+/** Refuse text that `sbx` could take for an option. */
+function assertServer(name: string): void {
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return;
+  throw new UserError(
+    `${JSON.stringify(name)} can't be the name of an MCP server.`,
+  );
 }
 
 function parseEnv(value: unknown): Record<string, string> {
@@ -115,12 +131,17 @@ export function parseEnvArgs(args: string[]): Record<string, string> {
 }
 
 /** Each one's value, by what a plan calls it, such as `keys/LINEAR_API_KEY`. */
-export function serviceEntries({ keys, env }: Services): Map<string, string> {
+export function serviceEntries({
+  keys,
+  env,
+  mcpServers,
+}: Services): Map<string, string> {
   return new Map([
     ...(keys ?? []).map((name) => [`keys/${name}`, ""] as const),
     ...Object.entries(env ?? {}).map(
       ([name, value]) => [`env/${name}`, value] as const,
     ),
+    ...(mcpServers ?? []).map((name) => [`mcpServers/${name}`, ""] as const),
   ]);
 }
 
@@ -136,5 +157,8 @@ export function mergeServices(current: Services, added: Services): Services {
   return parseServices({
     keys: [...new Set([...keys, ...(added.keys ?? [])])],
     env: { ...Object.fromEntries(env), ...added.env },
+    mcpServers: [
+      ...new Set([...(current.mcpServers ?? []), ...(added.mcpServers ?? [])]),
+    ],
   });
 }

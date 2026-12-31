@@ -142,6 +142,7 @@ rho refuses:
   "models": ["openai-api/MODEL_ID", "local/MODEL_ID"],
   "keys": ["FIRECRAWL_API_KEY"],
   "env": { "LOG_LEVEL": "debug" },
+  "mcpServers": ["notion"],
   "settings": { "defaultThinkingLevel": "high" }
 }
 ```
@@ -151,6 +152,7 @@ rho refuses:
 - `packages` lists published Pi packages. They don't have to be in the library.
 - `models` is optional. See [models in a profile](#models-in-a-profile).
 - `keys` and `env` are optional. See [keys and variables in a profile](#keys-and-variables-in-a-profile).
+- `mcpServers` is optional. It lists remote MCP servers, by their names in `sbx`. A project gets only those that it lists.
 - `settings` is merged into Pi's own `settings.json`. Each top-level setting replaces Pi's value as a whole.
 - `defaultModel` has no effect in `settings`, because rho always names the model when it starts Pi.
 
@@ -204,7 +206,7 @@ rho refuses a profile with any of these:
 These fields are optional:
 
 - `profile` names the profile that was applied last. Nothing syncs with it.
-- `packages`, `models`, `keys`, `env` and `settings` work as they do in a profile, with the same rules.
+- `packages`, `models`, `keys`, `env`, `mcpServers` and `settings` work as they do in a profile, with the same rules.
 
 ### Resource folders
 

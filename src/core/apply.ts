@@ -203,6 +203,7 @@ export async function applyProfile(
     models: profile.models,
     keys: profile.keys,
     env: profile.env,
+    mcpServers: profile.mcpServers,
     settings: profile.settings,
   };
   if (mode === "update") {
@@ -211,8 +212,8 @@ export async function applyProfile(
     applied.packages = [...others, ...profile.packages];
     applied.models = profile.models ?? project.models;
     applied.settings = { ...project.settings, ...profile.settings };
-    const { keys, env } = mergeServices(project, profile);
-    applied = { ...applied, keys, env };
+    const { keys, env, mcpServers } = mergeServices(project, profile);
+    applied = { ...applied, keys, env, mcpServers };
   }
   await withHistory(project.dir, `Apply profile ${profile.name}`, async () => {
     const replaced =

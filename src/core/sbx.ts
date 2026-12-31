@@ -5,8 +5,10 @@ import type { StoredKey } from "./model-keys.ts";
 import {
   type Diagnosis,
   PI_FOLDER,
+  type RegisteredServer,
   type Sandboxes,
   type SandboxInfo,
+  type SandboxServers,
 } from "./sandbox.ts";
 import {
   SESSION_MODEL_SCRIPT,
@@ -153,6 +155,22 @@ export const sbx: Sandboxes = {
   async changeKey(args) {
     return (await start(args, "inherit")) === 0;
   },
+  async registeredServers() {
+    return parseServers(await capture(["mcp", "ls", "--json"]));
+  },
+
+  async mcpServers(name) {
+    return parseSandboxServers(await capture(["inspect", "--json", name]));
+  },
+
+  async attachServer(name, server) {
+    await capture(["mcp", "load", server, "--sandbox", name]);
+  },
+
+  async detachServer(name, server) {
+    await capture(["mcp", "unload", server, "--sandbox", name]);
+  },
+
   async runPi(name, args, env = {}) {
     // Ctrl+C belongs to Pi while it is running, so it must not stop rho.
     const ignore = () => {};
@@ -216,6 +234,39 @@ export function parseList(json: string): SandboxInfo[] {
     running: item.status === "running",
     ...(item.last_used_at && { lastUsed: item.last_used_at }),
   }));
+}
+
+const SERVER_STATUS: Record<string, RegisteredServer["status"]> = {
+  ready: "ready",
+  "needs-auth": "needs-login",
+  "needs-secret": "needs-key",
+};
+
+/** Read the output of `sbx mcp ls`. */
+export function parseServers(json: string): RegisteredServer[] {
+  const items = parseJson(json);
+  if (!Array.isArray(items)) {
+    throw new UserError("sbx didn't list its MCP servers in a way rho knows.");
+  }
+  return items.filter(isObject).map(({ name, status, type }) => ({
+    name: oneLine(name),
+    status: SERVER_STATUS[String(status)] ?? "unknown",
+    // Treat a type that rho doesn't know as the unsafe one.
+    onHost: type !== "remote",
+  }));
+}
+
+/** Read the MCP part of `sbx inspect`. */
+export function parseSandboxServers(json: string): SandboxServers {
+  const details = parseJson(json);
+  const { mcp_mode: mode, mcp_servers: servers = [] } = isObject(details)
+    ? details
+    : {};
+  if (servers !== null && !Array.isArray(servers)) {
+    throw new UserError("sbx didn't list a sandbox's MCP servers as expected.");
+  }
+  // Without a mode that rho knows, assume the less safe one.
+  return { open: mode !== "static", attached: (servers ?? []).map(String) };
 }
 
 /**

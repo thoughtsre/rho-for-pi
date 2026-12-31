@@ -389,29 +389,44 @@ test("plans say what happens to the models", async () => {
 test("update adds keys and variables, and reset replaces them", async () => {
   const { dir } = await run();
   const file = JSON.parse(read(dir, "project.json"));
-  const own = { keys: ["OWN_KEY", "SWITCHED"], env: { A: "1", B: "1" } };
+  const own = {
+    keys: ["OWN_KEY", "SWITCHED"],
+    env: { A: "1", B: "1" },
+    mcpServers: ["linear"],
+  };
   write(dir, "project.json", JSON.stringify({ ...file, ...own }));
-  await saveCoding({}, { keys: ["NEW_KEY"], env: { B: "2", SWITCHED: "x" } });
+  await saveCoding(
+    {},
+    {
+      keys: ["NEW_KEY"],
+      env: { B: "2", SWITCHED: "x" },
+      mcpServers: ["notion"],
+    },
+  );
   const plans: ApplyPlan[] = [];
   const approve: InitOptions["approve"] = async (plan) => {
     if (plan.kind === "applyProfile") plans.push(plan);
   };
   await apply({ mode: "update", approve });
   expect(plans[0]).toMatchObject({
-    adds: ["keys/NEW_KEY", "env/SWITCHED"],
+    adds: ["keys/NEW_KEY", "env/SWITCHED", "mcpServers/notion"],
     replaces: ["env/B"],
     removes: ["keys/SWITCHED"],
   });
   expect(JSON.parse(read(dir, "project.json"))).toMatchObject({
     keys: ["OWN_KEY", "NEW_KEY"],
     env: { A: "1", B: "2", SWITCHED: "x" },
+    mcpServers: ["linear", "notion"],
   });
 
   await saveCoding({}, { env: { B: "2" } });
   await apply({ mode: "reset", approve });
   expect(plans[1]).toMatchObject({
     adds: [],
-    removes: ["keys/OWN_KEY", "keys/NEW_KEY", "env/A", "env/SWITCHED"],
+    removes: [
+      ...["keys/OWN_KEY", "keys/NEW_KEY", "env/A", "env/SWITCHED"],
+      ...["mcpServers/linear", "mcpServers/notion"],
+    ],
   });
   const after = JSON.parse(read(dir, "project.json"));
   expect(after.env).toEqual({ B: "2" });

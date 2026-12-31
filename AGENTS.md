@@ -17,6 +17,7 @@ These commands are built:
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's, or on one given by name.
 - `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. With `--key`, a provider can need an API key, which `sbx` holds. The user can also edit that file by hand. `rho model probe` shows what a server offers.
 - `rho key add|list|set|remove` manages the API keys that `sbx` holds, for models and for other services. A profile lists the ones that its projects may use.
+- `rho mcp list` shows the remote MCP servers in `sbx`, and the profiles that use them. The user registers them with `sbx mcp add`.
 - `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them. With `--review-later`, `rho wizard status|review|save|discard|finish` do that afterwards.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
@@ -84,7 +85,7 @@ These are settled. Don't change them without asking.
 - In a Git repo, one project covers all the worktrees. Each worktree keeps its own sandbox and reuses it, so identify a sandbox by project and workspace together.
 - A model provider is an OpenAI-compatible endpoint, which the user runs or which is hosted. Don't tie rho to a particular server, and don't require a hosted provider or an API key.
 - A project gets a model that needs an API key only if its profile listed it. Without a list, it gets every model that needs no key.
-- A project gets a service key only if its profile listed it.
+- A project gets a service key or a remote MCP server only if its profile listed it.
 
 ## Safety rules
 
@@ -108,6 +109,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Deleting a sandbox also deletes its network rules. Restore them when recreating it.
 - `sbx` adds a stored key only to HTTPS requests, unless its `secret.allowPlaintextHTTP` setting says otherwise. A custom secret for this machine needs the host `localhost`.
 - Create sandboxes with `--skills=off`, so that `sbx`'s shared skills don't mix with rho's.
+- Never attach an MCP server that `sbx` runs on the host, or register one for the user.
 - Create sandboxes with `--static-mcp none`. Without it, code in a sandbox can attach any MCP server that is registered with `sbx`.
 - Pi loads a repo's `.pi/` files only after project trust is granted. Docker's image grants it in `~/.pi/agent/settings.json` inside the sandbox, so don't replace that file or that folder.
 - Always pass `--model` to Pi. The image sets a placeholder Anthropic key, which can make hosted models look available.

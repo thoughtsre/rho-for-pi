@@ -27,7 +27,7 @@ A group of resources in the library for one kind of work, such as `coding`. A re
 
 ## Profile
 
-A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings. It can also list the models and service keys that its projects may use.
+A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings. It can also list the models, service keys and remote MCP servers that its projects may use.
 
 A profile needs only a name. Without resources, its projects run plain Pi.
 
@@ -70,6 +70,13 @@ The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it,
 An entry in `models.json`: a name, the address of an OpenAI-compatible server, and the models to use from it. It is set once for all projects. A profile can list the models that its projects may use, and must do so for a provider that needs an API key.
 
 A **server** is what answers at a provider's address.
+
+## MCP server
+
+A server that gives Pi more tools, over the Model Context Protocol.
+
+- **Local:** a command that Pi runs in the sandbox. It is a resource in the library.
+- **Remote:** a server on the internet, which the user registers with `sbx`. The sandbox reaches it through the `sbx` **gateway**, which adds the key or login. A project gets only the ones that its profile listed.
 
 ## Service key
 

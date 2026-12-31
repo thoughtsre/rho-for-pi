@@ -10,6 +10,7 @@ import type { Plan } from "./plan.ts";
 import type { Profile } from "./profile.ts";
 import type { Project } from "./project.ts";
 import type { Scope } from "./resources.ts";
+import type { RegisteredServer } from "./sandbox.ts";
 import type { Services } from "./services.ts";
 import type { Session } from "./sessions.ts";
 
@@ -94,11 +95,17 @@ export interface ListedProvider extends Pick<Provider, "baseUrl" | "host"> {
   models: ListedModel[];
 }
 
+/** From `rho mcp list`. */
+export interface ListedServer extends RegisteredServer {
+  /** The names of the profiles that list it. */
+  profiles: string[];
+}
+
 /** From `rho key list`. */
 export interface ListedKey {
   /** What `sbx` calls it: a service, or a placeholder. */
   name: string;
-  /** Null for a key that no provider in models.json uses. */
+  /** Null for a key that isn't for a provider in models.json. */
   provider: string | null;
   /** Where it works. Null for a service that rho doesn't know. */
   host: string | null;
