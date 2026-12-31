@@ -69,8 +69,9 @@ To continue an earlier session, choose **Resume** next to it. If the sandbox is 
 | **Projects** | Launch Pi, resume sessions, apply a profile, or delete a project |
 | **Ask Pi** | Tell Pi what to change in your library, profiles or models. You check the changes before rho saves them. |
 | **Library** | See your skills, extensions and other resources by use-case. To add some, choose **Add to library**, or drag them onto that screen from Finder. |
-| **Profiles** | Pick the resources and Pi settings for a kind of work |
+| **Profiles** | Pick the resources, models, services and Pi settings for a kind of work |
 | **Models** | Add providers, and see the models that Pi can use |
+| **Services** | Add MCP servers and API keys for services such as Linear or GitHub, and choose which profiles can use them |
 | **Sandboxes** | Reset, delete or clean up sandboxes |
 | **Check setup** | Find out why Pi can't start or can't reach its model |
 
@@ -139,7 +140,9 @@ rho mcp add notion --url https://mcp.notion.com/mcp
 rho profile edit coding --keys FIRECRAWL_API_KEY --mcp-servers notion
 ```
 
-Then run `rho init` in the project to apply the profile again. Anything in that project's sandbox can use the services, so list only what it needs. The app can't manage these yet.
+Then run `rho init` in the project to apply the profile again. Anything in that project's sandbox can use the services, so list only what it needs.
+
+In the app, open **Services** to add a key or a server. You enter keys and sign in through your terminal, because `sbx` asks for them there. Then apply the profile again on the project's page.
 
 ### Commands
 

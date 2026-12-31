@@ -1,6 +1,6 @@
 # MCP servers and service keys
 
-**Status:** built in the CLI. The app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4), and isn't built yet. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) and [ADR-014](../decisions/014-rho-adds-remote-mcp-servers.md) have the decisions.
+**Status:** built in the CLI and the app. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) and [ADR-014](../decisions/014-rho-adds-remote-mcp-servers.md) have the decisions.
 
 ## Goal
 

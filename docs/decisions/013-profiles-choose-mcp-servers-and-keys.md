@@ -5,7 +5,7 @@
 - 2026-12-31 — Accepted. Number 012 is reserved for [subscription logins](https://github.com/thoughtsre/rho-for-pi/issues/1).
 - 2026-12-31 — [ADR-014](014-rho-adds-remote-mcp-servers.md) lets rho register servers too.
 
-**Implementation**: built in the CLI, in [issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3). The app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4), and isn't built yet.
+**Implementation**: the CLI in [issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3), and the app in [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4)
 
 ## Context
 

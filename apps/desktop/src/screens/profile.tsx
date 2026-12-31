@@ -445,6 +445,8 @@ function UseCase({
           </Checkbox>
           {resource &&
             "scope" in resource &&
+            // rho refuses a folder copy of an MCP server.
+            resource.type !== "mcp" &&
             draft.picked.has(id) &&
             onScope && (
               <Segmented

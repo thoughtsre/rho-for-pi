@@ -211,7 +211,12 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
               </span>
             ),
             found: (
-              <span className="reads selectable">{capital(check.message)}</span>
+              <span className="reads selectable">
+                {/* These can start with the name of a server. */}
+                {check.group === "services"
+                  ? check.message
+                  : capital(check.message)}
+              </span>
             ),
             action:
               check.problem === "key" && provider ? (

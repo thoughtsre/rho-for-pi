@@ -125,6 +125,18 @@ This part uses rho itself. Take a key that you can revoke, or a fake one and a s
 - [ ] After `rho init --reset` with a profile that lists neither, the next launch of the first project has no variable and no servers.
 - [ ] The key is in no file of `~/.config/rho`, and nowhere in the sandbox.
 
+### In the app
+
+Start the app with `npm --prefix apps/desktop run tauri dev`. Add only servers and keys that you can remove afterwards.
+
+- [ ] **Services** adds a key, a server with a login and one with a key in a header. Each waiting screen moves on by itself.
+- [ ] A cancelled prompt adds no server and stores no key. **Services** then offers **Enter key…** for the key.
+- [ ] A profile with the key and both servers can be applied, and Pi can use all three.
+- [ ] A local server from a package with an exact version works after its key is added to the profile.
+- [ ] After a server that a project lists is removed, a launch shows what is missing. It works again once the server is back.
+- [ ] While `sbx` has a server, a sandbox from rho 0.1.2 can only be reset. The next launch then works.
+- [ ] No screen of the app shows the key.
+
 ## If something fails
 
 - **The sandbox can't reach a Tailscale hostname:** if the server runs on this Mac, use the `localhost` case. Otherwise try forwarding a `localhost` port on the Mac to the server.

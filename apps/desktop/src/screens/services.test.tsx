@@ -553,6 +553,8 @@ describe("A profile's services", () => {
       await screen.findByRole("checkbox", { name: /^firecrawl/ }),
     );
     await screen.findByText(/firecrawl doesn’t start without/);
+    // rho refuses a copy of it in the project's folder.
+    expect(screen.queryByRole("group", { name: /firecrawl/ })).toBeNull();
     await user.click(await button("Add FIRECRAWL_API_KEY"));
     expect(screen.queryByText(/firecrawl doesn’t start without/)).toBeNull();
   });

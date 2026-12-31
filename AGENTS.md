@@ -22,7 +22,7 @@ These commands are built:
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
 
-The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It calls the CLI for everything. It opens Pi in iTerm or Terminal, and `rho key set` and `rho key remove` too, because `sbx` asks for the key there.
+The macOS app in `apps/desktop` has a screen for each of these, and a panel in the menu bar. It calls the CLI for everything. It opens Pi in iTerm or Terminal. It also opens `rho key add|set|remove` and `rho mcp add|login|remove` there, because `sbx` asks for the key or login.
 
 ## Documentation structure
 
@@ -48,7 +48,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
   - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
   - [011](docs/decisions/011-profiles-choose-models.md) — [Accepted] profiles choose models, and `sbx` holds the API keys
-  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, partly superseded by 014, not built in the app] profiles choose MCP servers and keys for other services
+  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, partly superseded by 014] profiles choose MCP servers and keys for other services
   - [014](docs/decisions/014-rho-adds-remote-mcp-servers.md) — [Accepted] rho adds, signs in to and removes remote MCP servers
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho

@@ -31,13 +31,14 @@ rho is one npm package with two source folders:
 
 ```txt
 React ──► Rust ──► the app's own Node and rho ──► core
-            └────► iTerm or Terminal ──► rho launch, resume, wizard or key
+            └────► iTerm or Terminal ──► rho launch, resume, wizard, key or mcp
 ```
 
 - `src/rho` has one function for each rho command that the app uses, and a fake for tests.
 - `src/screens` is the main window, and `src/panel` is the menu bar panel. They use the components in `src/design`.
 - The panel asks the main window to launch Pi. The main window stays open in the background, so launches go on when it is closed.
 - `src-tauri` runs rho, opens the terminal, shows files in Finder, and owns the windows and the menu bar icon.
+- The app never receives an API key or login. It opens the rho command in the terminal, where `sbx` asks. Then it reads `rho key list` or `rho mcp list` until the change shows.
 - An app opened from Finder doesn't get the shell's `PATH`. Rust asks the login shell for it once, to find `sbx` and `git`.
 
 ## Storage on the host

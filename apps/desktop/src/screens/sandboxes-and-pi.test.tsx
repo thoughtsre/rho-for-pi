@@ -59,7 +59,7 @@ describe("Check setup", () => {
 describe("A check of a service", () => {
   const check = (type: "key" | "server", name: string): Check => ({
     ...{ name: "Project's services", group: "services", status: "warn" },
-    ...{ message: `Look at ${name}.`, service: { type, name } },
+    ...{ message: `${name} isn't ready.`, service: { type, name } },
   });
 
   test("offers the fix that fits", async () => {
@@ -74,6 +74,7 @@ describe("A check of a service", () => {
         ],
       },
     );
+    await screen.findByText("notion isn't ready.");
     await button("Add server… for server gone");
     await button("Add key… for key GONE_KEY");
     await button("Enter key… for key SENTRY_AUTH_TOKEN");
