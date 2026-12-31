@@ -55,6 +55,18 @@ test("creates a sandbox without shared skills or MCP servers", async () => {
   ]);
 });
 
+test("gives Pi its variables for one session", async () => {
+  const args = join(folder, "args");
+  fakeSbx(`printf '%s\\n' "$@" > '${args}'; exit 3`);
+  expect(await sbx.runPi("a", ["-c"], { A: "x y", B: "" })).toBe(3);
+  const lines = ["run", "--name", "a", "--env", "A=x y", "--env", "B="];
+  expect(readFileSync(args, "utf8").trim().split("\n")).toEqual([
+    ...lines,
+    "--",
+    "-c",
+  ]);
+});
+
 test("stops a sandbox that prints sessions without end", async () => {
   fakeSbx("exec yes");
   await expect(sbx.readSessions("a", "/a", 20)).rejects.toThrow("too much");

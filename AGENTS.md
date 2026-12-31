@@ -16,7 +16,7 @@ These commands are built:
 - `rho project list` lists projects. `rho project show|remove` acts on the current folder's project, or on one given by ID. `rho project move` follows a moved folder.
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's, or on one given by name.
 - `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. With `--key`, a provider can need an API key, which `sbx` holds. The user can also edit that file by hand. `rho model probe` shows what a server offers.
-- `rho key list|set|remove` manages the API keys that `sbx` holds, and shows which models need them.
+- `rho key add|list|set|remove` manages the API keys that `sbx` holds, for models and for other services. A profile lists the ones that its projects may use.
 - `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them. With `--review-later`, `rho wizard status|review|save|discard|finish` do that afterwards.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
@@ -33,7 +33,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [tech-stack.md](docs/architecture/tech-stack.md) — technology choices
   - [mcp-and-service-keys.md](docs/architecture/mcp-and-service-keys.md) — [Not built] MCP servers, and API keys for other services
 - `docs/specs/` — formats and interfaces
-  - [file-formats.md](docs/specs/file-formats.md) — `models.json`, use-cases, profiles and `project.json`
+  - [file-formats.md](docs/specs/file-formats.md) — `models.json`, `keys.json`, use-cases, profiles and `project.json`
   - [cli.md](docs/specs/cli.md) — commands
 - `docs/decisions/` — ADRs
   - [001](docs/decisions/001-project-copies-are-forks.md) — [Accepted, partly superseded by 007] project copies never sync with their templates
@@ -84,6 +84,7 @@ These are settled. Don't change them without asking.
 - In a Git repo, one project covers all the worktrees. Each worktree keeps its own sandbox and reuses it, so identify a sandbox by project and workspace together.
 - A model provider is an OpenAI-compatible endpoint, which the user runs or which is hosted. Don't tie rho to a particular server, and don't require a hosted provider or an API key.
 - A project gets a model that needs an API key only if its profile listed it. Without a list, it gets every model that needs no key.
+- A project gets a service key only if its profile listed it.
 
 ## Safety rules
 
@@ -142,6 +143,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - A command that deletes or overwrites goes through `withApproval`, and calls `approve` with a plan before its first change. Put everything that its question says in the plan, and add the command to `previews.test.ts`.
 - The app depends on the `--json` output, the plans and the error codes in [cli.md](docs/specs/cli.md#for-other-programs). Don't rename them.
 - To find the models that a project may use, call `selectModels` or `readSelection` in `src/core/models.ts`. Only `src/core/model-keys.ts` knows placeholders and the `sbx secret` commands.
+- Never store a key with `sbx secret set-custom --env`. That puts its placeholder in every new sandbox.
 - The scripts in `src/core/settings.ts` and `src/core/sessions.ts` run inside the sandbox as text, so they can't use anything from outside their function.
 - Pin every dependency to an exact version that is more than 14 days old. `.npmrc` enforces this, so don't override or weaken it without asking. See the [dependency rules](docs/setup/requirements.md#dependency-rules).
 - Commit `package-lock.json`, and install with `npm ci`.

@@ -26,7 +26,7 @@ A group of resources in the library for one kind of work, such as `coding`. A re
 
 ## Profile
 
-A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings. It can also list the models that its projects may use.
+A template for a kind of work, such as coding or research. It picks resources from one or more use-cases, sets the scope of each one, and adds Pi settings. It can also list the models and service keys that its projects may use.
 
 A profile needs only a name. Without resources, its projects run plain Pi.
 
@@ -69,3 +69,7 @@ The `sbx` virtual machine that Pi runs in. Each workspace has one and reuses it,
 An entry in `models.json`: a name, the address of an OpenAI-compatible server, and the models to use from it. It is set once for all projects. A profile can list the models that its projects may use, and must do so for a provider that needs an API key.
 
 A **server** is what answers at a provider's address.
+
+## Service key
+
+An API key for something other than a model, such as a search service. `sbx` holds the key. A program in the sandbox gets a **placeholder** in an environment variable, and the `sbx` proxy replaces it with the key in requests to the service's hosts. A project gets only the keys that its profile listed. See [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md).

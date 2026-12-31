@@ -159,8 +159,11 @@ export function fakeSandboxes() {
       calls.push(args.join(" "));
       return true;
     },
-    runPi: async (_name, args) => {
-      calls.push(`pi ${args.join(" ")}`);
+    runPi: async (_name, args, env = {}) => {
+      const names = Object.entries(env).map(
+        ([key, value]) => `${key}=${value} `,
+      );
+      calls.push(`${names.join("")}pi ${args.join(" ")}`);
       return pi.run();
     },
   };

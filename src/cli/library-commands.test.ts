@@ -493,3 +493,38 @@ test("asks only for models if the library is empty", async () => {
   await rho("profile create other", []);
   expect(profile("other")).not.toHaveProperty("models");
 });
+
+test("chooses keys and variables with options, or from a list", async () => {
+  await rho("key add SEARCH_API_KEY --host api.search.example");
+  await rho("key add OTHER_TOKEN --host other.example");
+  const { out } = await rho(
+    "profile create web --keys SEARCH_API_KEY --env LOG_LEVEL=debug A=b=c",
+  );
+  expect(out).toContain("can use SEARCH_API_KEY at api.search.example");
+  expect(profile("web")).toMatchObject({
+    keys: ["SEARCH_API_KEY"],
+    env: { LOG_LEVEL: "debug", A: "b=c" },
+  });
+  const shown = (await rho("profile show web")).out;
+  expect(shown).toContain("Keys: SEARCH_API_KEY\n");
+  expect(shown).toContain("Variables: LOG_LEVEL=debug, A=b=c\n");
+  expect(JSON.parse((await rho("profile list --json")).out)[0]).toMatchObject({
+    keys: ["SEARCH_API_KEY"],
+  });
+
+  await rho("profile edit web", ["OTHER_TOKEN"]);
+  expect(profile("web").keys).toEqual(["OTHER_TOKEN"]);
+  await rho("profile edit web --no-keys --env A=2 --unset-env LOG_LEVEL");
+  expect(profile("web").env).toEqual({ A: "2" });
+  expect(profile("web")).not.toHaveProperty("keys");
+
+  await expect(rho("profile edit web --keys NOPE_KEY")).rejects.toThrow(
+    "rho key add NOPE_KEY",
+  );
+  await expect(rho("profile edit web --env X_TOKEN=1")).rejects.toThrow(
+    "looks like a key",
+  );
+  await expect(rho("profile edit web --unset-env NOPE")).rejects.toThrow(
+    'no variable "NOPE"',
+  );
+});

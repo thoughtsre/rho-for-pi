@@ -3,13 +3,18 @@ import { UserError } from "../core/errors.ts";
 import { blockKeyServer } from "../core/manage-sandboxes.ts";
 import {
   hasKey,
+  hasServiceKey,
   keyArgs,
   keyCommand,
   keyName,
+  newServicePlaceholder,
   plainHttpNote,
   removeKeyArgs,
   removeKeyCommand,
+  removeServiceKeyArgs,
   type StoredKey,
+  sbxCommand,
+  serviceKeyArgs,
 } from "../core/model-keys.ts";
 import type { ServerAccess } from "../core/model-server.ts";
 import {
@@ -20,7 +25,20 @@ import {
   readProviders,
 } from "../core/models.ts";
 import type { ListedKey } from "../core/output.ts";
+import { storagePaths } from "../core/paths.ts";
+import { listProfiles, type Profile } from "../core/profile.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import {
+  assertNotModelHost,
+  keyUsers,
+  parseHeader,
+  parseKeyHost,
+  readServiceKeys,
+  removeServiceKey,
+  type ServiceKey,
+  saveServiceKey,
+} from "../core/service-keys.ts";
+import { assertKeyName } from "../core/services.ts";
 import { rows } from "./choose.ts";
 import type { Ui } from "./ui.ts";
 
@@ -38,22 +56,75 @@ export function addKeyCommand(
   context: ModelContext & { sandboxes: Sandboxes },
 ): void {
   const { ui, sandboxes } = context;
+  const { keysFile, libraryDir } = storagePaths(context.home);
   const key = program
     .command("key")
-    .description("manage the API keys of model providers, which sbx holds");
+    .description(
+      "manage API keys for models and other services. sbx holds them.",
+    );
+
+  key
+    .command("add")
+    .description(
+      "add a key for a service that isn't a model, such as a search API",
+    )
+    .argument(
+      "<name>",
+      "the variable that programs read, such as LINEAR_API_KEY",
+    )
+    .requiredOption(
+      "--host <host...>",
+      "the only hosts that get the key, such as api.example.com",
+    )
+    .option(
+      "--header <name>",
+      "the request header with the key, if it is an unusual one",
+    )
+    .action(
+      async (name: string, options: { host: string[]; header?: string }) => {
+        assertKeyName(name);
+        const providers = await readProviders(file);
+        const keys = await readServiceKeys(keysFile);
+        if (keys.some((item) => item.name === name)) {
+          throw new UserError(
+            `There is a key ${name} already. To replace the key itself, use "rho key set ${name}". To change its hosts, remove it first.`,
+          );
+        }
+        if (providers.some((provider) => provider.name === name)) {
+          throw new UserError(
+            `A model provider is called ${name}, so a key can't be.`,
+          );
+        }
+        const hosts = [...new Set(options.host.map(parseKeyHost))];
+        assertNotModelHost(hosts, providers);
+        const added: ServiceKey = {
+          ...{ name, placeholder: newServicePlaceholder(), hosts },
+          ...(options.header && { header: parseHeader(options.header) }),
+        };
+        await saveServiceKey(keysFile, added);
+        ui.print(`Added ${name}, for ${hosts.join(", ")}`);
+        await storeServiceKey(added, context);
+        ui.print("");
+        ui.print(
+          `A project can use it once its profile lists it: rho profile edit <profile> --keys ${name}`,
+        );
+      },
+    );
 
   key
     .command("list")
-    .description("list the keys, and the models that need them")
+    .description("list the keys, and what needs them")
     .option("--json", "print JSON")
     .action(async ({ json }: { json?: true }) => {
       const providers = await readProviders(file);
-      const { keys, others } = listKeys(
+      const { keys, services, others } = listKeys(
         providers,
+        await readServiceKeys(keysFile),
+        await listProfiles(libraryDir),
         await sandboxes.storedKeys(),
       );
       if (json) {
-        ui.print(JSON.stringify([...keys, ...others], null, 2));
+        ui.print(JSON.stringify([...keys, ...services, ...others], null, 2));
         return;
       }
       if (keys.length === 0) {
@@ -68,9 +139,22 @@ export function addKeyCommand(
         );
         for (const id of models) ui.print(`  ${id}`);
       }
+      if (services.length > 0) {
+        ui.print("");
+        ui.print("Keys for other services:");
+      }
+      for (const { variable, host, stored, profiles = [] } of services) {
+        ui.print(`${variable}  ${host}`);
+        ui.print(
+          stored
+            ? "  stored in sbx"
+            : `  not stored yet. To store it: rho key set ${variable}`,
+        );
+        ui.print(`  profiles: ${profiles.join(", ") || "none"}`);
+      }
       if (others.length === 0) return;
       ui.print("");
-      ui.print("Other keys in sbx, which no model in the file uses:");
+      ui.print("Other keys in sbx, which rho doesn't use:");
       for (const { name, host } of others) {
         ui.print(`  ${name}${host ? `  ${host}` : ""}`);
       }
@@ -81,8 +165,10 @@ export function addKeyCommand(
     .description(
       "store or replace a key. sbx asks for it, and rho never sees it.",
     )
-    .argument("[provider]", "the provider in the file. Without one, rho asks.")
+    .argument("[name]", KEY_ARGUMENT)
     .action(async (name: string | undefined) => {
+      const service = await findServiceKey(keysFile, name);
+      if (service) return storeServiceKey(service, context);
       const providers = await readProviders(file);
       const chosen = await selectKeyProvider(providers, name, ui);
       // Someone could have added the provider by hand, without blocking it.
@@ -93,18 +179,36 @@ export function addKeyCommand(
   key
     .command("remove")
     .description("delete a key from sbx, which asks first")
-    .argument("[provider]", "the provider in the file. Without one, rho asks.")
+    .argument("[name]", KEY_ARGUMENT)
     .action(async (name: string | undefined) => {
+      const service = await findServiceKey(keysFile, name);
+      if (service) return deleteServiceKey(service, context);
       const providers = await readProviders(file);
       await deleteKey(await selectKeyProvider(providers, name, ui), context);
     });
 }
 
-/** The key of each provider that needs one, then what else `sbx` has. */
+const KEY_ARGUMENT =
+  "a provider in the file, or the variable of another key. Without one, rho asks which provider.";
+
+async function findServiceKey(
+  keysFile: string,
+  name: string | undefined,
+): Promise<ServiceKey | undefined> {
+  if (name === undefined) return undefined;
+  return (await readServiceKeys(keysFile)).find((key) => key.name === name);
+}
+
+/**
+ * The key of each provider that needs one, the keys for other services, and then
+ * what else `sbx` has.
+ */
 function listKeys(
   providers: Provider[],
+  serviceKeys: ServiceKey[],
+  profiles: Profile[],
   stored: StoredKey[],
-): { keys: ListedKey[]; others: ListedKey[] } {
+): { keys: ListedKey[]; services: ListedKey[]; others: ListedKey[] } {
   const keyed = providers.filter(({ placeholder }) => placeholder);
   return {
     keys: keyed.map((provider) => ({
@@ -114,8 +218,20 @@ function listKeys(
       stored: hasKey(provider, stored),
       models: provider.models,
     })),
+    services: serviceKeys.map((key) => ({
+      name: key.placeholder,
+      provider: null,
+      host: key.hosts.join(", "),
+      stored: hasServiceKey(key, stored),
+      models: [],
+      variable: key.name,
+      profiles: profiles
+        .filter(({ keys }) => keys?.includes(key.name))
+        .map(({ name }) => name),
+    })),
     others: stored
       .filter((item) => !keyed.some((provider) => hasKey(provider, [item])))
+      .filter(({ name }) => !serviceKeys.some((k) => k.placeholder === name))
       .map(({ name, hosts }) => ({
         name,
         provider: null,
@@ -209,6 +325,59 @@ export async function storeKey(
     }
   }
   if (note) ui.print(note);
+}
+
+/** Let `sbx` ask for a service's key, or print the command. */
+async function storeServiceKey(
+  key: ServiceKey,
+  { sandboxes, ui }: ModelContext,
+): Promise<void> {
+  const args = serviceKeyArgs(key);
+  if (!sandboxes) return;
+  ui.print("");
+  if (!ui.prompts) {
+    ui.print("Store the key with this command. sbx asks for the key:");
+    ui.print(`  ${sbxCommand(args)}`);
+    return;
+  }
+  ui.print(`Enter ${key.name}. It goes to sbx, and rho never sees it.`);
+  if (!(await sandboxes.changeKey(args))) {
+    ui.notify(`The key wasn't stored. To try again: rho key set ${key.name}`);
+  }
+}
+
+/** Delete a service's key from `sbx`, which asks first, and forget it. */
+async function deleteServiceKey(
+  key: ServiceKey,
+  { home, sandboxes, ui }: ModelContext,
+): Promise<void> {
+  if (!sandboxes) return;
+  const paths = storagePaths(home);
+  const { profiles, projects } = await keyUsers(paths, key.name);
+  const users = [
+    ...profiles.map((name) => `profile ${name}`),
+    ...projects.map((id) => `project ${id}`),
+  ];
+  if (users.length > 0) {
+    ui.notify(
+      `These list ${key.name}, and a project can't launch while it lists a key that rho doesn't have: ${users.join(", ")}.`,
+    );
+  }
+  const stored = await sandboxes.storedKeys();
+  if (stored.some(({ name }) => name === key.placeholder)) {
+    const args = removeServiceKeyArgs(key);
+    if (!ui.prompts) {
+      throw new UserError(
+        `Deleting a key needs a terminal. Without one, run this first, and then this command again: ${sbxCommand(args)} --force`,
+      );
+    }
+    if (!(await sandboxes.changeKey(args))) {
+      ui.notify("The key wasn't deleted.");
+      return;
+    }
+  }
+  await removeServiceKey(paths.keysFile, key.name);
+  ui.print(`Removed ${key.name}`);
 }
 
 /** Let `sbx` delete a provider's key. It asks first. */

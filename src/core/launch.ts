@@ -21,6 +21,11 @@ import {
   type Sandboxes,
   type SandboxInfo,
 } from "./sandbox.ts";
+import {
+  type ServiceKey,
+  selectServiceKeys,
+  variablesOf,
+} from "./service-keys.ts";
 import { assertSafeToMount, findWorkspace, gitCommonDir } from "./workspace.ts";
 
 /** The current folder doesn't belong to a project. */
@@ -49,10 +54,11 @@ export interface LaunchOptions {
 export async function launch(options: LaunchOptions): Promise<number> {
   const { projectsDir } = storagePaths(options.home);
   const target = await findTarget(projectsDir, options.cwd, options.projectId);
-  const models = await checkTarget(target, options.home);
+  const allowed = await checkTarget(target, options.home);
+  const { models, keys } = allowed;
   const name = options.prepared
-    ? await findPrepared(target, models, options.sandboxes)
-    : await prepareSandbox(target, models, options);
+    ? await findPrepared(target, allowed, options.sandboxes)
+    : await prepareSandbox(target, allowed, options);
   const { model = models.defaultModel } = options;
   const known = models.models.includes(model);
   if (!known) {
@@ -61,11 +67,11 @@ export async function launch(options: LaunchOptions): Promise<number> {
     );
   }
   // The image makes Anthropic look available, so always name the model.
-  return options.sandboxes.runPi(name, [
-    "--model",
-    known ? model : models.defaultModel,
-    ...options.piArgs,
-  ]);
+  return options.sandboxes.runPi(
+    name,
+    ["--model", known ? model : models.defaultModel, ...options.piArgs],
+    variablesOf(keys, target.project.env),
+  );
 }
 
 /** The steps of a launch before Pi runs, in order. */
@@ -86,6 +92,10 @@ export type LaunchEvent =
       /** The other servers that need an API key, which stay blocked. */
       blocked: string[];
       model: string;
+      /** The names of the API keys for other services, if there are any. */
+      keys?: string[];
+      /** The names of the plain variables, if there are any. */
+      env?: string[];
     }
   | { type: "started"; step: LaunchStep }
   | {
@@ -107,7 +117,8 @@ export async function prepareLaunch(
   report({ type: "started", step: "folder" });
   const { projectsDir } = storagePaths(home);
   const target = await findTarget(projectsDir, cwd, projectId);
-  const models = await checkTarget(target, home);
+  const allowed = await checkTarget(target, home);
+  const { models } = allowed;
   const { project, folder } = target;
   report({
     type: "plan",
@@ -119,16 +130,18 @@ export async function prepareLaunch(
     hosts: models.hosts,
     blocked: models.blocked,
     model: models.defaultModel,
+    ...(project.keys && { keys: project.keys }),
+    ...(project.env && { env: Object.keys(project.env) }),
   });
   report({ type: "done", step: "folder" });
-  const sandbox = await prepareSandbox(target, models, options);
+  const sandbox = await prepareSandbox(target, allowed, options);
   report({ type: "ready", sandbox });
 }
 
 /** Find a sandbox that is set up already, and check what it can see and reach. */
 async function findPrepared(
   { project, folder }: Target,
-  { blocked }: ModelSelection,
+  { models }: Allowed,
   sandboxes: Sandboxes,
 ): Promise<string> {
   const name = sandboxName(project.id, folder);
@@ -141,23 +154,31 @@ async function findPrepared(
   }
   assertMounts(existing, folder);
   // Another program ran the setup, or didn't, so don't rely on its blocks.
-  for (const host of blocked) await sandboxes.blockNetwork(name, host);
+  for (const host of models.blocked) await sandboxes.blockNetwork(name, host);
   return name;
+}
+
+/** What a project may use from outside the sandbox. */
+export interface Allowed {
+  models: ModelSelection;
+  /** Its API keys for other services. */
+  keys: ServiceKey[];
 }
 
 /** Check everything that could stop a launch, before touching a sandbox. */
 export async function checkTarget(
   { project, folder }: Target,
   home: string,
-): Promise<ModelSelection> {
+): Promise<Allowed> {
   await assertSafeToMount(folder, home);
-  const { modelsFile } = storagePaths(home);
+  const { modelsFile, keysFile } = storagePaths(home);
   const models = await readSelection(modelsFile, project.models);
+  const keys = await selectServiceKeys(keysFile, project.keys);
   const extensions = join(project.dir, "extensions");
   for (const extension of await listFolder(extensions)) {
     await assertNoDependencies(join(extensions, extension));
   }
-  return models;
+  return { models, keys };
 }
 
 /**
@@ -166,7 +187,7 @@ export async function checkTarget(
  */
 export async function prepareSandbox(
   { project, folder, linkedWorktree }: Target,
-  models: ModelSelection,
+  { models, keys }: Allowed,
   {
     sandboxes,
     notify,
@@ -211,8 +232,16 @@ export async function prepareSandbox(
   });
   report?.({ type: "done", step: "copy" });
   report?.({ type: "started", step: "network" });
+  const { blocked } = models;
+  for (const host of keys.flatMap((key) => key.hosts)) {
+    // The proxy adds a key only to HTTPS requests.
+    const address = `${host}:443`;
+    if (blocked.includes(address)) continue;
+    await sandboxes.allowNetwork(name, address);
+  }
   // A stored key works in every sandbox, so Pi must not start without these.
-  for (const host of models.blocked) await sandboxes.blockNetwork(name, host);
+  // They come after the hosts of other keys, because one could have a wildcard.
+  for (const host of blocked) await sandboxes.blockNetwork(name, host);
   for (const host of models.hosts) await sandboxes.allowNetwork(name, host);
   report?.({ type: "done", step: "network" });
   return name;

@@ -28,6 +28,7 @@ A tick means the command is built.
 | `rho model probe` | [Models](#models) | ✅ |
 | `rho model list` | [Models](#models) | ✅ |
 | `rho model remove` | [Models](#models) | ✅ |
+| `rho key add` | [API keys](#api-keys) | ✅ |
 | `rho key list` | [API keys](#api-keys) | ✅ |
 | `rho key set` | [API keys](#api-keys) | ✅ |
 | `rho key remove` | [API keys](#api-keys) | ✅ |
@@ -67,6 +68,7 @@ With `--json`, `--preview`, `--approve` or `--json-input`, an error also goes to
 | `sbx-missing` | `sbx` isn't installed |
 | `no-model` | `models.json` doesn't exist |
 | `no-allowed-model` | `models.json` has no model that this project may use |
+| `unknown-key` | The project lists a key that `keys.json` doesn't have |
 | `unreachable` | The model server or npm gives no answer |
 | `needs-key` | The model server wants an API key |
 | `name-taken` | Another provider has this name |
@@ -110,8 +112,9 @@ A workspace is the repo, one of its worktrees, or a plain folder.
 - It replaces the sandbox's resources with the project's copies every time. Edits that Pi made to them in the sandbox are lost.
 - It merges the project's packages and settings into Pi's own. Pi installs missing packages when it starts. If that fails, Pi warns and starts without the package.
 - Only `rho launch` accepts options after `--`.
-- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied, and which addresses are allowed (`hosts`) or stay blocked (`blocked`).
+- `--prepare --json` prints a line of JSON when each step starts and ends. The steps are `folder`, `sandbox`, `copy` and `network`. A `plan` line says what will be copied, and which addresses are allowed (`hosts`) or stay blocked (`blocked`). It names the project's `keys` and `env` variables, if there are any.
 - `--prepared` doesn't copy anything, so use it right after `--prepare`. It blocks providers that need a key again.
+- Pi gets the project's [keys and variables](file-formats.md#keys-and-variables-in-a-profile) for that session only. A launch stops if rho doesn't have a key that the project lists.
 - A launch copies only the [models that the project may use](file-formats.md#models-in-a-profile). It blocks every other provider that needs an API key. If it can't, Pi doesn't start.
 
 `rho resume` and `rho sessions` work on the sessions in the current workspace's sandbox:
@@ -168,10 +171,10 @@ If the user moves or renames a project's folder, `rho project move` points the p
 
 If the repo or folder is a project already, `rho init` applies a profile to it. It asks whether to update or reset, unless an option says so:
 
-- **Update** adds the profile's resources, packages and settings, and replaces those that differ. It keeps everything else in the project.
+- **Update** adds the profile's resources, packages, settings, keys and variables, and replaces those that differ. It keeps everything else in the project.
 - **Reset** leaves only what is in the profile. It lists what it will remove, and asks first.
 
-The list of models is replaced as a whole. An update keeps the project's list if the profile has none, and a reset removes it. Plans call the list `models`.
+The list of models is replaced as a whole. An update keeps the project's list if the profile has none, and a reset removes it. Plans call the list `models`. They call a key `keys/NAME` and a variable `env/NAME`.
 
 Both keep the sandbox and its sessions. `--update` or `--reset` without `--profile` applies the project's last profile again. See [ADR-007](../decisions/007-reapply-a-profile-on-request.md).
 
@@ -248,7 +251,7 @@ Without options, `create` and `edit` show the library as checkboxes in a termina
 
 Without a terminal, `create <name>` saves an empty profile, and `edit` needs an option.
 
-rho then asks which models the profile's projects may use, and which one Pi starts with. It asks only if a model in `models.json` needs an API key, or the profile has a list already. Pick none for every model that needs no key.
+rho then asks which models the profile's projects may use, and which one Pi starts with. It asks only if a model in `models.json` needs an API key, or the profile has a list already. Pick none for every model that needs no key. If you have [keys for other services](#keys-for-other-services), it asks about those too.
 
 `edit` starts from the current picks, and keeps the profile's settings and scopes. A package gets the version that the library has now. A resource that left the library is dropped.
 
@@ -275,6 +278,10 @@ With any of these options, rho doesn't show the checkboxes, so no terminal is ne
 | `--set <setting=value...>` | Set Pi settings |
 | `--unset <setting...>` | Remove Pi settings from the profile. Only `edit` has this. |
 | `--models <provider/id...>` | Replace the whole list of models. Pi starts with the first one. |
+| `--keys <name...>` | Replace the whole list of keys for other services |
+| `--no-keys` | Remove the list. Only `edit` has this. |
+| `--env <name=value...>` | Set variables |
+| `--unset-env <name...>` | Remove variables. Only `edit` has this. |
 | `--default-models` | Remove the list, which allows every model that needs no API key. Only `edit` has this. |
 
 ```bash
@@ -282,6 +289,7 @@ rho profile create research --add coding shared/skills/think --remove coding/ski
 rho profile edit research --add coding/prompts/sprint.md --repo-level coding/skills/plan
 rho profile edit research --set defaultThinkingLevel=high --unset hideThinkingBlock
 rho profile edit research --models openai-api/MODEL_ID local/MODEL_ID
+rho profile edit research --keys FIRECRAWL_API_KEY --env LOG_LEVEL=debug
 ```
 
 Names:
@@ -296,6 +304,7 @@ Changes:
 - Only what is named changes. Unlike the checkboxes, options don't update other packages or drop resources that left the library.
 - `create` needs only a name. A profile can have no resources, no models, or neither.
 - `--models` refuses a model that isn't in `models.json`. rho says when a new one sends prompts and code to a provider that needs an API key.
+- `--keys` refuses a key that rho doesn't have. rho says where a new one works.
 - rho saves nothing if any name matches nothing, or if two options contradict each other.
 - A scope can only be given to a picked resource, and not to a package.
 
@@ -462,17 +471,37 @@ For a provider that needs an API key, it shows whether `sbx` has the key. In `--
 
 | Command | What it does |
 | --- | --- |
-| `rho key list` | List the keys, whether `sbx` has them, and the models that need them |
-| `rho key set [provider]` | Store or replace a key |
-| `rho key remove [provider]` | Delete a key |
+| `rho key add <name> --host <host...> [--header <name>]` | Add a key for a service that isn't a model |
+| `rho key list` | List the keys, whether `sbx` has them, and what needs them |
+| `rho key set [name]` | Store or replace a key |
+| `rho key remove [name]` | Delete a key |
 
-These manage the keys of the providers in `models.json`. `sbx` holds every key, and rho never sees one.
+`sbx` holds every key, and rho never sees one. A name is a provider in `models.json`, or the variable of another key.
 
-- `rho key list` also names the other keys that `sbx` has for all sandboxes. No model in the file uses those.
-- `rho key set` first blocks the provider in every sandbox whose project doesn't list its models. If a block fails, `sbx` doesn't ask for the key.
+- `rho key list` also names the keys that `sbx` has for all sandboxes, but rho doesn't use.
+- For a provider, `rho key set` first blocks it in every sandbox whose project doesn't list its models. If a block fails, `sbx` doesn't ask for the key.
 - `sbx` asks for the key, and asks again before it replaces or deletes one. So these commands have no `--yes` or `--preview`.
 - Without a terminal, rho prints the `sbx` command to use.
 - `rho key remove` keeps the models. To remove those too, use `rho model remove --provider`.
+
+### Keys for other services
+
+```bash
+rho key add FIRECRAWL_API_KEY --host api.firecrawl.dev
+rho profile edit research --keys FIRECRAWL_API_KEY
+rho init --profile research --update
+```
+
+A skill, script or program in the sandbox then reads the variable, and sends it to the service as usual. It has only a placeholder, which `sbx` replaces with the key on the way out. See [service keys](file-formats.md#service-keys-keysjson).
+
+- Anything in the sandbox can use the key at its hosts. Prefer a key with few permissions and a budget.
+- `--header` is needed only if the service reads the key from an unusual header. Without it, `sbx` answers with a 403 that names the header.
+- The key works in request headers, including Basic authentication. It doesn't work in a URL, in a request's body or for signed requests.
+- A project that dropped a key could have kept its placeholder. To shut it out, remove the key with `rho key remove`, and add it again.
+- `rho key remove` names the profiles and projects that list the key. Those projects can't launch until it is back, or until their list changes.
+- rho refuses a key for a model server that needs one, such as `api.openai.com`. Use `rho model add` for that.
+- To change a key's hosts or header, remove it and add it again.
+- In `--json`, `variable` and `profiles` appear only for these keys. Their `provider` is null.
 
 ## Wizard
 

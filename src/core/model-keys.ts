@@ -4,6 +4,9 @@ import type { Provider } from "./models.ts";
 /** What models.json has as the key of a provider whose real key `sbx` holds. */
 const PREFIX = "sbx-";
 
+/** What the placeholder of a key for another service starts with. */
+const SERVICE_PREFIX = "sbx-rho-";
+
 export const OPENAI_URL = "https://api.openai.com/v1";
 
 /** The `host:port` of the only server whose key `sbx` knows how to add. */
@@ -87,6 +90,52 @@ export function removeKeyArgs(provider: KeyProvider): string[] | undefined {
     : ["secret", "rm", "--placeholder", placeholder];
 }
 
+/** What rho records about a key for another service. */
+interface ServiceKey {
+  placeholder: string;
+  hosts: string[];
+  header?: string | undefined;
+}
+
+/**
+ * A new placeholder for a service's key. A sandbox that knows it can use the
+ * key, so it has to be impossible to guess.
+ */
+export function newServicePlaceholder(): string {
+  return `${SERVICE_PREFIX}${crypto.randomUUID().replaceAll("-", "")}`;
+}
+
+export function isServicePlaceholder(value: unknown): value is string {
+  if (typeof value !== "string" || !value.startsWith(SERVICE_PREFIX)) {
+    return false;
+  }
+  return /^[0-9a-f]{32}$/.test(value.slice(SERVICE_PREFIX.length));
+}
+
+/**
+ * The arguments for `sbx` that store a service's key. They leave out `--env`,
+ * which would give the placeholder to every sandbox.
+ */
+export function serviceKeyArgs(key: ServiceKey): string[] {
+  const hosts = key.hosts.flatMap((host) => ["--host", host]);
+  const header = key.header === undefined ? [] : ["--header", key.header];
+  const target = [...hosts, "--placeholder", key.placeholder, ...header];
+  return ["secret", "set-custom", ...target];
+}
+
+/** The arguments for `sbx` that delete a service's key. */
+export function removeServiceKeyArgs(
+  key: Pick<ServiceKey, "placeholder">,
+): string[] {
+  return ["secret", "rm", "--placeholder", key.placeholder];
+}
+
+/** Whether `sbx` has a service's key, for each of its hosts. */
+export function hasServiceKey(key: ServiceKey, stored: StoredKey[]): boolean {
+  const found = stored.find(({ name }) => name === key.placeholder);
+  return found !== undefined && key.hosts.every((h) => found.hosts.includes(h));
+}
+
 /** `keyArgs` as a command to show. */
 export function keyCommand(provider: KeyProvider): string | undefined {
   return toCommand(keyArgs(provider));
@@ -119,7 +168,12 @@ function secretHost({ host }: KeyProvider): string {
 }
 
 function toCommand(args: string[] | undefined): string | undefined {
-  return args && ["sbx", ...args.map(quote)].join(" ");
+  return args && sbxCommand(args);
+}
+
+/** Arguments for `sbx` as a command to show. */
+export function sbxCommand(args: string[]): string {
+  return ["sbx", ...args.map(quote)].join(" ");
 }
 
 /** Quote text for a shell, unless it is safe as it is. */

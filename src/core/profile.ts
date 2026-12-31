@@ -20,9 +20,15 @@ import {
   RESOURCE_TYPES,
   type Scope,
 } from "./resources.ts";
+import {
+  parseServices,
+  SERVICE_FIELDS,
+  type Services,
+  servicesOf,
+} from "./services.ts";
 import { parseSettings } from "./settings.ts";
 
-export interface Profile {
+export interface Profile extends Services {
   name: string;
   /** The files it picks. */
   resources: { resource: string; scope: Scope }[];
@@ -83,7 +89,7 @@ function parseProfile(name: string, data: unknown): Profile {
     throw new UserError(`name must be "${name}", like the file`);
   }
   // Editing a profile rewrites the file, which would lose any other field.
-  const lists = ["resources", "packages", "models"];
+  const lists = ["resources", "packages", "models", ...SERVICE_FIELDS];
   const known = ["schemaVersion", "name", ...lists, "settings"];
   const unknown = Object.keys(data).find((key) => !known.includes(key));
   if (unknown) throw new UserError(`there is no field "${unknown}"`);
@@ -97,6 +103,7 @@ function parseProfile(name: string, data: unknown): Profile {
     resources: resources.map(parseEntry),
     packages: parsePackages(data.packages),
     ...(models && { models }),
+    ...parseServices(data),
     settings: parseSettings(data.settings),
   };
   const clash = findClash(profile.resources.map(({ resource }) => resource));
@@ -228,6 +235,11 @@ export interface ProfileChanges {
   models?: string[] | undefined;
   /** Removes the list of models. */
   defaultModels?: boolean | undefined;
+  /** Replaces the whole list of keys. */
+  keys?: string[] | undefined;
+  /** Adds plain variables, or changes them. */
+  env?: Record<string, string> | undefined;
+  unsetEnv?: string[] | undefined;
 }
 
 /** Change a profile by name. Refuses names that match nothing. */
@@ -243,6 +255,8 @@ export function changeProfile(
   const changed = {
     ...picked,
     models,
+    keys: changes.keys ?? profile.keys,
+    env: changeEnv(profile, changes),
     resources: changeScopes(picked, changes, library),
     settings: changeSettings(profile, changes),
   };
@@ -353,6 +367,21 @@ function changeSettings(
   return { ...Object.fromEntries(kept), ...set };
 }
 
+function changeEnv(
+  { name, env: current }: Profile,
+  { env = {}, unsetEnv = [] }: ProfileChanges,
+): Record<string, string> {
+  refuseBoth("--env", Object.keys(env), "--unset-env", unsetEnv);
+  const unknown = unsetEnv.find((item) => !Object.hasOwn(current ?? {}, item));
+  if (unknown !== undefined) {
+    throw new UserError(`Profile "${name}" has no variable "${unknown}".`);
+  }
+  const kept = Object.entries(current ?? {}).filter(
+    ([key]) => !unsetEnv.includes(key),
+  );
+  return { ...Object.fromEntries(kept), ...env };
+}
+
 /** Something that the user can name by its ID, or by its use-case. */
 interface Named {
   id: string;
@@ -441,6 +470,7 @@ function toFile(profile: Profile): JsonObject {
     resources,
     packages: packages.map(({ source }) => source),
     ...(models && { models }),
+    ...servicesOf(profile),
     settings,
   };
 }

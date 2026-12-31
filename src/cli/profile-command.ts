@@ -27,6 +27,8 @@ import {
   withPicks,
 } from "../core/profile.ts";
 import { assertGroupName } from "../core/resources.ts";
+import { readServiceKeys, type ServiceKey } from "../core/service-keys.ts";
+import { parseEnvArgs, type Services, servicesOf } from "../core/services.ts";
 import { parseSettingArgs } from "../core/settings.ts";
 import {
   type ApprovalOptions,
@@ -49,6 +51,10 @@ interface ChangeOptions {
   unset?: string[];
   models?: string[];
   defaultModels?: true;
+  /** False for --no-keys. */
+  keys?: string[] | false;
+  env?: string[];
+  unsetEnv?: string[];
   json?: true;
 }
 
@@ -56,6 +62,8 @@ interface ChangeOptions {
 interface Places {
   libraryDir: string;
   modelsFile: string;
+  /** Undefined in the wizard, where Pi can't see which keys there are. */
+  keysFile?: string | undefined;
 }
 
 /** Add `rho profile`, which manages profiles. */
@@ -100,6 +108,8 @@ export function addProfileCommand(
         "remove the list of models, which allows every model that needs no API key",
       ).conflicts("models"),
     )
+    .option("--no-keys", "remove the list of keys")
+    .option("--unset-env <name...>", "remove variables from the profile")
     .action(async (given: string | undefined, options: ChangeOptions) => {
       const name = await selectProfile(libraryDir, given, "change", ui);
       const profile = await readProfile(libraryDir, name);
@@ -160,6 +170,7 @@ export function addProfileCommand(
         ui.print(line);
       }
       ui.print(`Models: ${describeModels(profile.models)}`);
+      for (const line of describeServices(profile)) ui.print(line);
       ui.print(`Settings: ${JSON.stringify(profile.settings)}`);
       ui.print(`File: ${profileFile(libraryDir, name)}`);
     });
@@ -198,6 +209,14 @@ function addChangeOptions(command: Command): Command {
     .option(
       "--models <provider/id...>",
       "allow only these models, and start Pi with the first",
+    )
+    .option(
+      "--keys <name...>",
+      "let its projects use only these API keys, named by their variables",
+    )
+    .option(
+      "--env <name=value...>",
+      "set variables for Pi, such as LOG_LEVEL=debug",
     )
     .option("--json", "print an error as JSON");
 }
@@ -276,6 +295,24 @@ export function describeModels(models: string[] | undefined): string {
   return models?.join(", ") ?? "every model that needs no API key";
 }
 
+/** What those commands say about keys and variables, if there are any. */
+export function describeServices({ keys, env }: Services): string[] {
+  const variables = Object.entries(env ?? {}).map(
+    ([name, value]) => `${name}=${value}`,
+  );
+  return [
+    ...(keys ? [`Keys: ${keys.join(", ")}`] : []),
+    ...(env ? [`Variables: ${variables.join(", ")}`] : []),
+  ];
+}
+
+/** The keys that rho has. Undefined if it can't know. */
+async function findServiceKeys({
+  keysFile,
+}: Places): Promise<ServiceKey[] | undefined> {
+  return keysFile === undefined ? undefined : readServiceKeys(keysFile);
+}
+
 /** Whether the lists should ask for models too, and not only for resources. */
 async function asksForModels(
   { modelsFile }: Places,
@@ -305,10 +342,22 @@ async function changeAndSave(
       `models.json has no model "${unknown}". ${known.length > 0 ? `Use one of: ${known.join(", ")}` : 'Add it first, with "rho model add"'}.`,
     );
   }
+  const serviceKeys = await findServiceKeys(places);
+  const keys = options.keys === false ? [] : options.keys;
+  const unknownKey = keys?.find(
+    (name) => serviceKeys?.some((key) => key.name === name) === false,
+  );
+  if (unknownKey !== undefined) {
+    throw new UserError(
+      `rho has no key "${unknownKey}". Add it first, with "rho key add ${unknownKey} --host <host>".`,
+    );
+  }
   const set = options.set && parseSettingArgs(options.set);
-  const changed = changeProfile(profile, { ...options, set }, library);
+  const env = options.env && parseEnvArgs(options.env);
+  const changes = { ...options, set, keys, env };
+  const changed = changeProfile(profile, changes, library);
   await saveProfile(libraryDir, changed);
-  report(places, profile, changed, providers, ui);
+  report(places, profile, changed, providers, serviceKeys, ui);
 }
 
 /** Ask with checkboxes what to change. */
@@ -335,7 +384,9 @@ async function pickAndSave(
   const models = (await asksForModels(places, profile))
     ? await askModelList(providers, profile.models, ui.prompts)
     : profile.models;
-  const changed = { ...withPicks(profile, picked, library), models };
+  const serviceKeys = (await findServiceKeys(places)) ?? [];
+  const keys = await askKeys(serviceKeys, profile.keys, ui.prompts);
+  const changed = { ...withPicks(profile, picked, library), models, keys };
   await saveProfile(libraryDir, changed);
   for (const id of missingResources(profile, library)) {
     ui.notify(`Dropped ${id}, because it isn't in the library any more.`);
@@ -345,7 +396,29 @@ async function pickAndSave(
     if (known.includes(name)) continue;
     ui.notify(`Dropped ${name}, because it isn't in models.json any more.`);
   }
-  report(places, profile, changed, providers, ui);
+  for (const name of profile.keys ?? []) {
+    if (serviceKeys.some((key) => key.name === name)) continue;
+    ui.notify(`Dropped ${name}, because rho has no such key any more.`);
+  }
+  report(places, profile, changed, providers, serviceKeys, ui);
+}
+
+/** Ask which keys a profile's projects may use, if there are any. */
+async function askKeys(
+  serviceKeys: ServiceKey[],
+  current: string[] | undefined,
+  prompts: Prompts,
+): Promise<string[] | undefined> {
+  if (serviceKeys.length === 0) return undefined;
+  const picked = saved(
+    await prompts.selectMany({
+      message: "Which API keys may its projects use? Pick none for no keys.",
+      choices: rows(serviceKeys, ({ name, hosts }) => [name, hosts.join(", ")]),
+      initial: serviceKeys.filter(({ name }) => current?.includes(name)),
+      optional: true,
+    }),
+  );
+  return picked.length > 0 ? picked.map(({ name }) => name) : undefined;
 }
 
 /**
@@ -398,6 +471,7 @@ function report(
   before: Profile,
   after: Profile,
   providers: Provider[],
+  serviceKeys: ServiceKey[] | undefined,
   ui: Ui,
 ): void {
   for (const { name, version } of before.packages) {
@@ -420,8 +494,16 @@ function report(
       `Projects with this profile can send prompts and code to ${[...new Set(hosts)].join(" and ")}, and spend money with its API key.`,
     );
   }
+  for (const name of after.keys ?? []) {
+    if (before.keys?.includes(name)) continue;
+    const key = serviceKeys?.find((item) => item.name === name);
+    ui.notify(
+      `Anything in the sandbox of a project with this profile can use ${name}${key ? ` at ${key.hosts.join(", ")}` : ""}.`,
+    );
+  }
   ui.print(`Saved profile ${after.name}: ${countPicks(after)}`);
   if (after.models) ui.print(`Models: ${describeModels(after.models)}`);
+  for (const line of describeServices(after)) ui.print(line);
   if (after.resources.length + after.packages.length === 0) {
     ui.print(
       `This is plain Pi. To add resources later, use "rho resource add" and "rho profile edit ${after.name}".`,
@@ -450,6 +532,7 @@ function toJson(libraryDir: string, profile: Profile): ListedProfile {
     resources: profile.resources,
     packages: profile.packages.map(({ source }) => source),
     ...(profile.models && { models: profile.models }),
+    ...servicesOf(profile),
     settings: profile.settings,
   };
 }

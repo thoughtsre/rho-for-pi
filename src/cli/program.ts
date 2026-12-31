@@ -229,9 +229,13 @@ export function addSettingsCommands(
     Partial<Pick<Context, "sandboxes">> &
     ServerAccess,
 ): void {
-  const { libraryDir, modelsFile } = storagePaths(home);
+  const { libraryDir, modelsFile, keysFile } = storagePaths(home);
   addResourceCommand(program, libraryDir, cwd, ui);
-  addProfileCommand(program, { libraryDir, modelsFile }, ui);
+  addProfileCommand(
+    program,
+    { libraryDir, modelsFile, keysFile: inSandbox ? undefined : keysFile },
+    ui,
+  );
   addModelCommand(
     program,
     { libraryDir, modelsFile },

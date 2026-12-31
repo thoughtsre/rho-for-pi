@@ -48,6 +48,30 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 - Prefer `rho model add` to adding a placeholder by hand. It blocks the provider in existing sandboxes at once, and not only at their next launch.
 - For `api.openai.com`, rho copies `thinkingLevelMap`, `compat` and `cost` from Pi's own list of models.
 
+## Service keys: `keys.json`
+
+`rho key add` writes this file. It says which keys the user has for services other than models. `sbx` holds the keys themselves. See [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md).
+
+```json
+{
+  "schemaVersion": 1,
+  "keys": [
+    {
+      "name": "FIRECRAWL_API_KEY",
+      "placeholder": "sbx-rho-0123456789abcdef0123456789abcdef",
+      "hosts": ["api.firecrawl.dev"]
+    }
+  ]
+}
+```
+
+- `name` is the variable that programs in the sandbox read. It has capital letters, digits and underscores.
+- `placeholder` is what the variable has there. rho makes it at random, because a sandbox that knows it can use the key. Never put a real key here.
+- `hosts` are the only hosts that get the key, always over HTTPS. `*.example.com` covers one level of subdomains and `**.example.com` any number, but neither covers `example.com`.
+- `header` is optional. It names the request header, if it isn't one that `sbx` replaces by default, such as `Authorization` or `X-Api-Key`.
+- rho refuses hosts as wide as `*` or `*.com`, and any host whose key belongs to a model.
+- Only the user can read the file. rho never copies it into a sandbox or the wizard's draft.
+
 ## Use-case: `library/use-cases/<name>/use-case.json`
 
 `rho resource add` writes this file. It holds what the resource folders next to it can't show.
@@ -91,6 +115,8 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
   ],
   "packages": ["npm:@tintinweb/pi-subagents@0.27.0"],
   "models": ["openai-api/MODEL_ID", "local/MODEL_ID"],
+  "keys": ["FIRECRAWL_API_KEY"],
+  "env": { "LOG_LEVEL": "debug" },
   "settings": { "defaultThinkingLevel": "high" }
 }
 ```
@@ -99,6 +125,7 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 - `scope` is `user` or `repo`. See [key concepts](../architecture/key-concepts.md#scope).
 - `packages` lists published Pi packages. They don't have to be in the library.
 - `models` is optional. See [models in a profile](#models-in-a-profile).
+- `keys` and `env` are optional. See [keys and variables in a profile](#keys-and-variables-in-a-profile).
 - `settings` is merged into Pi's own `settings.json`. Each top-level setting replaces Pi's value as a whole.
 - `defaultModel` has no effect in `settings`, because rho always names the model when it starts Pi.
 
@@ -109,6 +136,7 @@ rho refuses a profile with any of these:
 - A package without an exact version, or from anywhere but npm.
 - `packages`, `defaultProjectTrust` or `sessionDir` inside `settings`. rho couldn't find sessions stored elsewhere.
 - An empty `models` list, or one that has a model twice.
+- One name in both `keys` and `env`.
 - A field that isn't listed here.
 
 ### Models in a profile
@@ -118,6 +146,15 @@ rho refuses a profile with any of these:
 - Without the list, a project gets every model that needs no API key.
 - A model that needs a key must always be listed.
 - If `models.json` no longer has a listed model, rho says so and uses the others. If none is left, the launch stops.
+
+### Keys and variables in a profile
+
+`keys` lists the [service keys](#service-keys-keysjson) that a project may use, by the name of their variable. `env` holds other variables, as plain text.
+
+- Pi gets a variable for each one, in every session. For a key, the variable has the placeholder.
+- A project gets only the keys that it lists. If `keys.json` doesn't have one of them, the launch stops.
+- `env` can't have a name that looks like a key, such as `*_KEY` or `*_TOKEN`, because Git keeps the history of profiles.
+- Neither can have `PATH`, `HOME`, `PI_CODING_AGENT_*` or `*_PROXY`, because the sandbox needs those.
 
 ## Project: `projects/<id>/project.json`
 
@@ -139,10 +176,10 @@ rho refuses a profile with any of these:
 - Worktrees and sandboxes are not listed here. rho gets worktrees from Git, and builds each sandbox name from the project ID and the workspace path.
 - Past sessions are not listed here. They live in the sandbox.
 
-The last four fields are optional:
+These fields are optional:
 
 - `profile` names the profile that was applied last. Nothing syncs with it.
-- `packages`, `models` and `settings` work as they do in a profile, with the same rules.
+- `packages`, `models`, `keys`, `env` and `settings` work as they do in a profile, with the same rules.
 
 ### Resource folders
 

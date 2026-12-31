@@ -11,10 +11,11 @@ import {
   parsePackages,
   RESOURCE_TYPES,
 } from "./resources.ts";
+import { parseServices, type Services } from "./services.ts";
 import { parseSettings } from "./settings.ts";
 import { gitCommonDir, projectFolder, type Workspace } from "./workspace.ts";
 
-export interface Project {
+export interface Project extends Services {
   id: string;
   /** The main repo folder, or the plain folder where `rho init` ran. */
   folder: string;
@@ -69,6 +70,8 @@ export async function saveProject(project: Project): Promise<void> {
     ...(isObject(data) ? data : {}),
     profile: project.profile,
     models: project.models,
+    keys: project.keys,
+    env: project.env,
     packages: project.packages.map(({ source }) => source),
     settings: project.settings,
   });
@@ -184,6 +187,7 @@ async function readProject(
       dir: join(projectsDir, id),
       ...(data.profile !== undefined && { profile: data.profile }),
       ...(models && { models }),
+      ...parseServices(data),
       packages: parsePackages(data.packages),
       settings: parseSettings(data.settings),
     };

@@ -153,12 +153,17 @@ export const sbx: Sandboxes = {
   async changeKey(args) {
     return (await start(args, "inherit")) === 0;
   },
-  async runPi(name, args) {
+  async runPi(name, args, env = {}) {
     // Ctrl+C belongs to Pi while it is running, so it must not stop rho.
     const ignore = () => {};
     process.on("SIGINT", ignore);
     try {
-      return await start(["run", "--name", name, "--", ...args], "inherit");
+      const variables = Object.entries(env).flatMap(([key, value]) => [
+        "--env",
+        `${key}=${value}`,
+      ]);
+      const session = ["run", "--name", name, ...variables, "--", ...args];
+      return await start(session, "inherit");
     } finally {
       process.off("SIGINT", ignore);
     }

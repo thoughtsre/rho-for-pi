@@ -14,6 +14,7 @@ import type { ApplyPlan } from "./plan.ts";
 import { type Profile, saveProfile } from "./profile.ts";
 import { listProjects } from "./project.ts";
 import { parsePackages, type Scope } from "./resources.ts";
+import { type Services, servicesOf } from "./services.ts";
 import {
   fakeSandboxes,
   git,
@@ -58,7 +59,7 @@ const saveCoding = (
     packages?: string[];
     models?: string[];
     settings?: Profile["settings"];
-  } = {},
+  } & Services = {},
 ) =>
   saveProfile(libraryDir, {
     name: "coding",
@@ -68,6 +69,7 @@ const saveCoding = (
     })),
     packages: parsePackages(rest.packages),
     models: rest.models,
+    ...servicesOf(rest),
     settings: rest.settings ?? {},
   });
 
@@ -382,4 +384,36 @@ test("plans say what happens to the models", async () => {
   await saveCoding({});
   expect(await plan("reset")).toMatchObject({ removes: ["models"] });
   expect(await plan("update")).toMatchObject({ removes: [] });
+});
+
+test("update adds keys and variables, and reset replaces them", async () => {
+  const { dir } = await run();
+  const file = JSON.parse(read(dir, "project.json"));
+  const own = { keys: ["OWN_KEY", "SWITCHED"], env: { A: "1", B: "1" } };
+  write(dir, "project.json", JSON.stringify({ ...file, ...own }));
+  await saveCoding({}, { keys: ["NEW_KEY"], env: { B: "2", SWITCHED: "x" } });
+  const plans: ApplyPlan[] = [];
+  const approve: InitOptions["approve"] = async (plan) => {
+    if (plan.kind === "applyProfile") plans.push(plan);
+  };
+  await apply({ mode: "update", approve });
+  expect(plans[0]).toMatchObject({
+    adds: ["keys/NEW_KEY", "env/SWITCHED"],
+    replaces: ["env/B"],
+    removes: ["keys/SWITCHED"],
+  });
+  expect(JSON.parse(read(dir, "project.json"))).toMatchObject({
+    keys: ["OWN_KEY", "NEW_KEY"],
+    env: { A: "1", B: "2", SWITCHED: "x" },
+  });
+
+  await saveCoding({}, { env: { B: "2" } });
+  await apply({ mode: "reset", approve });
+  expect(plans[1]).toMatchObject({
+    adds: [],
+    removes: ["keys/OWN_KEY", "keys/NEW_KEY", "env/A", "env/SWITCHED"],
+  });
+  const after = JSON.parse(read(dir, "project.json"));
+  expect(after.env).toEqual({ B: "2" });
+  expect(after).not.toHaveProperty("keys");
 });

@@ -9,13 +9,14 @@ import {
 import type { ListedProject, ShownProject } from "../core/output.ts";
 import type { Project } from "../core/project.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
+import { servicesOf } from "../core/services.ts";
 import { stripControl } from "../core/sessions.ts";
 import {
   type ApprovalOptions,
   addApprovalOptions,
   withApproval,
 } from "./approval.ts";
-import { describeModels } from "./profile-command.ts";
+import { describeModels, describeServices } from "./profile-command.ts";
 import { table, titledTable, type Ui } from "./ui.ts";
 
 export interface ProjectActions {
@@ -143,6 +144,7 @@ function describe({
       project.packages.map(({ name, version }) => [name, version]),
     ),
     `Models: ${describeModels(project.models)}`,
+    ...describeServices(project),
     `Settings: ${JSON.stringify(project.settings)}`,
     `Storage: ${project.dir}`,
     "Workspaces:",
@@ -175,6 +177,7 @@ function toJson({
     repoResources,
     packages: project.packages.map(({ source }) => source),
     ...(project.models && { models: project.models }),
+    ...servicesOf(project),
     settings: project.settings,
     workspaces,
   };

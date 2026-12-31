@@ -139,11 +139,11 @@ export async function resetSandbox(options: Options): Promise<void> {
       `${old.folder} is no longer a workspace of project ${old.project.id}.`,
     );
   }
-  const models = await checkTarget(target, home);
+  const allowed = await checkTarget(target, home);
   if (!(await confirmDelete("resetSandbox", sandbox, target, options))) return;
   await sandboxes.remove(sandbox.name);
   try {
-    await prepareSandbox(target, models, { sandboxes, notify });
+    await prepareSandbox(target, allowed, { sandboxes, notify });
   } catch (error) {
     if (!(error instanceof UserError)) throw error;
     throw new UserError(

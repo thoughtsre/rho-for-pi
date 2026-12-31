@@ -20,6 +20,7 @@ import {
   saveProject,
 } from "./project.ts";
 import { RESOURCE_TYPES } from "./resources.ts";
+import { mergeServices, serviceEntries, servicesOf } from "./services.ts";
 
 /**
  * How to apply a profile to a project that already has resources. `update` adds
@@ -150,8 +151,13 @@ export async function planProfile(
     const same = project?.models?.join("\n") === profile.models.join("\n");
     compare(MODELS, project?.models !== undefined, same);
   }
+  const services = serviceEntries(project ?? {});
+  for (const [name, value] of serviceEntries(profile)) {
+    compare(name, services.has(name), services.get(name) === value);
+  }
   const keep = new Set([
     ...(profile.models ? [MODELS] : []),
+    ...serviceEntries(profile).keys(),
     ...userLevel.map(({ key }) => key),
     ...profile.packages.map(({ name }) => `packages/${name}`),
     ...Object.keys(profile.settings).map((name) => `settings/${name}`),
@@ -161,18 +167,22 @@ export async function planProfile(
     ...current,
     ...packages.map(({ name }) => `packages/${name}`),
     ...Object.keys(settings).map((name) => `settings/${name}`),
+    ...services.keys(),
   ];
+  // A key can take the place of a variable with its name, and the reverse.
+  const merged = serviceEntries(mergeServices(project ?? {}, profile));
+  const replaced = [...services.keys()].filter((name) => !merged.has(name));
   const trees = [...userLevel, ...repoLevel, ...overwritten].map(
     ({ key, tree }): [string, FileTree] => [key, tree],
   );
   return {
     adds,
     replaces,
-    removes: mode === "reset" ? all.filter((key) => !keep.has(key)) : [],
+    removes: mode === "reset" ? all.filter((key) => !keep.has(key)) : replaced,
     contents: hash(
       JSON.stringify([
         ...[hashTrees(trees), profile.packages, profile.settings],
-        profile.models,
+        ...[profile.models, servicesOf(profile)],
       ]),
     ),
   };
@@ -186,11 +196,13 @@ export async function applyProfile(
   mode: ApplyMode,
 ): Promise<Project> {
   const { profile, userLevel, repoLevel } = prepared;
-  const applied: Project = {
+  let applied: Project = {
     ...project,
     profile: profile.name,
     packages: profile.packages,
     models: profile.models,
+    keys: profile.keys,
+    env: profile.env,
     settings: profile.settings,
   };
   if (mode === "update") {
@@ -199,6 +211,8 @@ export async function applyProfile(
     applied.packages = [...others, ...profile.packages];
     applied.models = profile.models ?? project.models;
     applied.settings = { ...project.settings, ...profile.settings };
+    const { keys, env } = mergeServices(project, profile);
+    applied = { ...applied, keys, env };
   }
   await withHistory(project.dir, `Apply profile ${profile.name}`, async () => {
     const replaced =

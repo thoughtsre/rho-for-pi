@@ -3,6 +3,8 @@ import { join } from "node:path";
 export interface StoragePaths {
   root: string;
   modelsFile: string;
+  /** What rho knows about the keys that aren't for models. */
+  keysFile: string;
   libraryDir: string;
   projectsDir: string;
 }
@@ -13,6 +15,7 @@ export function storagePaths(home: string): StoragePaths {
   return {
     root,
     modelsFile: join(root, "models.json"),
+    keysFile: join(root, "keys.json"),
     libraryDir: join(root, "library"),
     projectsDir: join(root, "projects"),
   };

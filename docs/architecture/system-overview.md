@@ -45,6 +45,7 @@ React ──► Rust ──► the app's own Node and rho ──► core
 ```txt
 ~/.config/rho/
 ├── models.json               # the model providers, in Pi's own format
+├── keys.json                 # names and hosts of keys for other services
 ├── models.json.bak           # the one before the wizard last changed it
 ├── library/                  # one Git repo
 │   ├── use-cases/<name>/
@@ -75,12 +76,12 @@ When the user adds a package without a version, rho asks npm for the current one
 1. Find the project, and stop if there is none. In Git, it is the repo's project. Outside Git, it is the nearest parent folder that is a project. The user can also name or choose one.
 2. Choose the workspace to mount: the top of the current Git repo or worktree. Outside Git, or for a project that the user named or chose, it is the project's folder.
 3. Refuse a workspace that would expose the user's keys, Pi setup or rho's storage.
-4. Read `models.json`, and choose the models that the project may use. Stop if there is none. Stop too if an extension needs npm packages.
+4. Read `models.json`, and choose the models that the project may use. Stop if there is none. Stop too if an extension needs npm packages, or if `keys.json` lacks a key that the project lists.
 5. Reuse the workspace's sandbox, after checking that nothing else is mounted. Create it if it doesn't exist. A new sandbox starts without MCP servers.
 6. Replace `models.json`, with only the project's models in it, and the project's resource folders in the sandbox, and make Pi's user their owner. Scripts are copied one by one, because Pi keeps its own tools in `bin/`.
 7. Merge the project's packages and settings into Pi's `settings.json`.
-8. Block every provider that needs an API key and isn't the project's. Then allow the addresses of the project's models.
-9. Run Pi attached to the current terminal, using the project's first model, or a resumed session's own model. Pi first installs any package that is missing or has another version.
+8. Allow the hosts of the project's service keys. Then block every provider that needs an API key and isn't the project's, and allow the addresses of the project's models.
+9. Run Pi attached to the current terminal, using the project's first model, or a resumed session's own model. Pass the project's variables and the placeholders of its keys, for this session only. Pi first installs any package that is missing or has another version.
 
 Steps 6 to 8 are safe to repeat, so they happen at every launch. `rho init` creates the project, then does step 5.
 
@@ -133,5 +134,6 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The workspace repo is mounted writable, including its `.git`.** Pi can change that repo's hooks, and they run when the user next uses Git there. This risk remains. `sbx run --clone` works on a private copy and is a possible later option.
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **An API key never enters the sandbox, but code there can use it.** In a project that lists a model with a key, anything in the sandbox can call that server and spend money. The block covers a whole server, not single models.
+- **A service key works wherever its placeholder is known.** Unlike a model server, rho doesn't block the service in other projects. The placeholder is random, and only a project that lists the key gets it. See [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md).
 - **Code in a new sandbox can't attach MCP servers.** By default, it could attach any server registered with `sbx`, and use its login. Network rules don't limit this traffic. Sandboxes from rho 0.1.2 or earlier stay open until they are reset. See [MCP servers and service keys](mcp-and-service-keys.md).
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

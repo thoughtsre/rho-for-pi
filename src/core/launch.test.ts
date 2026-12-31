@@ -376,3 +376,74 @@ test("a model that the project may not use falls back to its first", async () =>
   expect(network().at(-1)).toBe("pi --model local/m");
   expect(messages.join()).toContain("can't use paid/p any more");
 });
+
+const PLACEHOLDER = `sbx-rho-${"0".repeat(32)}`;
+
+/** Adds a key for these hosts. Resolves to a project that has `fields`. */
+async function withServiceKey(hosts: string[], fields: object) {
+  const key = { name: "SEARCH_API_KEY", placeholder: PLACEHOLDER, hosts };
+  const keys = JSON.stringify({ schemaVersion: 1, keys: [key] });
+  write(home, ".config/rho/keys.json", keys);
+  const project = await runInit();
+  const file = join(project.dir, "project.json");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...data, ...fields }));
+  fake.calls.length = 0;
+}
+
+test("gives a project's keys and variables to its session only", async () => {
+  await withServiceKey(["a.example", "*.b.example"], {
+    keys: ["SEARCH_API_KEY"],
+    env: { LOG_LEVEL: "debug" },
+  });
+  await runLaunch();
+  const pi = `LOG_LEVEL=debug SEARCH_API_KEY=${PLACEHOLDER} pi --model local/m`;
+  expect(fake.calls.slice(-4)).toEqual([
+    "allow a.example:443",
+    "allow *.b.example:443",
+    "allow models.example:443",
+    pi,
+  ]);
+
+  fake.calls.length = 0;
+  await launch({ ...options(work), piArgs: [], prepared: true });
+  expect(fake.calls).toEqual([pi]);
+
+  const { events } = await prepare();
+  expect(events[1]).toMatchObject({
+    keys: ["SEARCH_API_KEY"],
+    env: ["LOG_LEVEL"],
+  });
+});
+
+test("a project that doesn't list a key gets no sign of it", async () => {
+  await withServiceKey(["a.example"], {});
+  await runLaunch();
+  expect(fake.calls.join("\n")).not.toMatch(/sbx-rho|SEARCH|a\.example/);
+});
+
+test("stops before the sandbox if rho doesn't have a listed key", async () => {
+  await withServiceKey(["a.example"], { keys: ["GONE_KEY"] });
+  const error = await runLaunch().catch((error: UserError) => error);
+  expect(error).toMatchObject({ code: "unknown-key" });
+  expect(fake.calls).toEqual([]);
+});
+
+test("a model server stays blocked, whatever hosts a key has", async () => {
+  const keys = { keys: ["SEARCH_API_KEY"] };
+  await withServiceKey(["paid.example", "*.x.example"], keys);
+  const providers = {
+    paid: {
+      baseUrl: "https://paid.example/v1",
+      apiKey: "sbx-paid",
+      models: [{ id: "p" }],
+    },
+    local: { baseUrl: "https://models.example/v1", models: [{ id: "m" }] },
+  };
+  write(home, ".config/rho/models.json", JSON.stringify({ providers }));
+  await runLaunch();
+  expect(network().slice(0, 2)).toEqual([
+    "allow *.x.example:443",
+    `block ${PAID}`,
+  ]);
+});

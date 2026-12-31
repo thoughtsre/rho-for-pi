@@ -106,6 +106,13 @@ export interface Sandboxes {
    * This needs a terminal. Resolves to whether it worked.
    */
   changeKey(args: string[]): Promise<boolean>;
-  /** Run Pi attached to the current terminal. Resolves to its exit code. */
-  runPi(name: string, args: string[]): Promise<number>;
+  /**
+   * Run Pi attached to the current terminal. `env` has variables for this
+   * session only. Resolves to its exit code.
+   */
+  runPi(
+    name: string,
+    args: string[],
+    env?: Record<string, string>,
+  ): Promise<number>;
 }

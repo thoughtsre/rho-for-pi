@@ -10,6 +10,7 @@ import type { Plan } from "./plan.ts";
 import type { Profile } from "./profile.ts";
 import type { Project } from "./project.ts";
 import type { Scope } from "./resources.ts";
+import type { Services } from "./services.ts";
 import type { Session } from "./sessions.ts";
 
 /** From `rho project list`. */
@@ -21,6 +22,7 @@ export type ListedProject = Pick<
 /** From `rho project show`. */
 export type ShownProject = ListedProject &
   Pick<Project, "dir" | "models" | "settings"> &
+  Services &
   Pick<ProjectDetails, "git" | "resources" | "repoResources" | "workspaces"> & {
     /** Such as `npm:pi-subagents@0.27.0`. */
     packages: string[];
@@ -53,10 +55,11 @@ export type ListedResource = LibraryResource & {
 export type ListedProfile = Pick<
   Profile,
   "name" | "resources" | "models" | "settings"
-> & {
-  file: string;
-  packages: string[];
-};
+> &
+  Services & {
+    file: string;
+    packages: string[];
+  };
 
 export interface ListedModel {
   id: string;
@@ -102,6 +105,10 @@ export interface ListedKey {
   stored: boolean;
   /** The IDs of the provider's models. */
   models: string[];
+  /** The variable of a key for another service. Others don't have this. */
+  variable?: string;
+  /** The names of the profiles that list that variable. */
+  profiles?: string[];
 }
 
 /** From `--preview`. */
