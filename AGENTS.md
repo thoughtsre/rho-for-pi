@@ -105,6 +105,7 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Deleting a sandbox also deletes its network rules. Restore them when recreating it.
 - `sbx` adds a stored key only to HTTPS requests, unless its `secret.allowPlaintextHTTP` setting says otherwise. A custom secret for this machine needs the host `localhost`.
 - Create sandboxes with `--skills=off`, so that `sbx`'s shared skills don't mix with rho's.
+- Create sandboxes with `--static-mcp none`. Without it, code in a sandbox can attach any MCP server that is registered with `sbx`.
 - Pi loads a repo's `.pi/` files only after project trust is granted. Docker's image grants it in `~/.pi/agent/settings.json` inside the sandbox, so don't replace that file or that folder.
 - Always pass `--model` to Pi. The image sets a placeholder Anthropic key, which can make hosted models look available.
 - Pi installs the packages in its `settings.json` when it starts, and replaces one whose pinned version changed. rho never runs `pi install`.

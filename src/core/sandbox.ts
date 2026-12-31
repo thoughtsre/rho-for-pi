@@ -41,7 +41,10 @@ export interface Copy {
 /** Everything rho needs from a sandbox tool. Tests use a fake. */
 export interface Sandboxes {
   list(): Promise<SandboxInfo[]>;
-  /** Create a sandbox that can see `folder` and no other host folder. */
+  /**
+   * Create a sandbox that can see `folder` and no other host folder. It starts
+   * without MCP servers, and can't attach any itself.
+   */
   create(name: string, folder: string): Promise<void>;
   /** Delete a sandbox and everything in it, even while it is in use. */
   remove(name: string): Promise<void>;

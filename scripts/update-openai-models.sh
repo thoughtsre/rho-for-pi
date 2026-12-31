@@ -13,7 +13,7 @@ folder=$(mktemp -d)
 name=rho-openai-models-$$
 trap 'sbx rm --force "$name" >/dev/null 2>&1 || true; rm -rf "$folder"' EXIT
 mkdir "$folder/empty"
-sbx create --name "$name" --skills=off "$image" "$folder/empty" >/dev/null
+sbx create --name "$name" --skills=off --static-mcp none "$image" "$folder/empty" >/dev/null
 sbx exec "$name" sh -c '
   pi=$(dirname "$(readlink -f "$(command -v pi)")")
   while [ "$pi" != / ]; do

@@ -39,6 +39,22 @@ test("reads whether a sandbox is in use", async () => {
   expect(await sbx.inUse("a")).toBe(false);
 });
 
+test("creates a sandbox without shared skills or MCP servers", async () => {
+  const args = join(folder, "args");
+  fakeSbx(`printf '%s\\n' "$@" > '${args}'`);
+  await sbx.create("a", "/work space");
+  expect(readFileSync(args, "utf8").trim().split("\n")).toEqual([
+    "create",
+    "--name",
+    "a",
+    "--skills=off",
+    "--static-mcp",
+    "none",
+    PI_IMAGE,
+    "/work space",
+  ]);
+});
+
 test("stops a sandbox that prints sessions without end", async () => {
   fakeSbx("exec yes");
   await expect(sbx.readSessions("a", "/a", 20)).rejects.toThrow("too much");

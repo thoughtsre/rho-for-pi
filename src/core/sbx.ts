@@ -42,7 +42,10 @@ export const sbx: Sandboxes = {
     return parseList(await capture(["ls", "--json"]));
   },
   async create(name, folder) {
-    await capture(["create", "--name", name, "--skills=off", PI_IMAGE, folder]);
+    // By default, code in the sandbox can find and attach any MCP server that is
+    // registered with sbx.
+    const options = ["--skills=off", "--static-mcp", "none"];
+    await capture(["create", "--name", name, ...options, PI_IMAGE, folder]);
   },
   async remove(name) {
     // rho has asked already, and sbx can't ask without a terminal.
