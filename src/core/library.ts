@@ -11,7 +11,11 @@ import {
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, readJson, writeJson } from "./json.ts";
-import { readLocalServer } from "./local-servers.ts";
+import {
+  assertLocalServerName,
+  packageServer,
+  readLocalServer,
+} from "./local-servers.ts";
 import { latestVersion } from "./npm.ts";
 import { type Approve, hashTrees } from "./plan.ts";
 import {
@@ -19,6 +23,8 @@ import {
   assertNoDependencies,
   isResourceName,
   isUserOnly,
+  LOCAL_SERVER_FOLDER,
+  LOCAL_SERVER_TYPE,
   PACKAGE_FOLDER,
   PACKAGE_TYPE,
   type PackageSource,
@@ -113,6 +119,10 @@ export interface AddOptions {
    * be a package too.
    */
   type?: string | undefined;
+  /** What to call a local MCP server from a package. */
+  name?: string | undefined;
+  /** The variables of the API keys that this server reads. */
+  keys?: string[] | undefined;
   /** Keep the library's resources where they differ, without asking. */
   keepExisting?: boolean | undefined;
   confirm: (question: string) => Promise<boolean>;
@@ -144,10 +154,16 @@ interface IncomingPackage {
   lookedUp?: boolean;
 }
 
+/** The options that say how to read a source. */
+type SourceOptions = Pick<
+  AddOptions,
+  "cwd" | "useCase" | "type" | "name" | "keys"
+>;
+
 /** Refuse a source that can't be added, without adding it. */
 export async function assertCanAdd(
   source: string,
-  options: Pick<AddOptions, "cwd" | "useCase" | "type">,
+  options: SourceOptions,
 ): Promise<void> {
   await readSource(source, options, []);
 }
@@ -365,11 +381,19 @@ async function changeUseCase(
 
 async function readSource(
   source: string,
-  options: Pick<AddOptions, "cwd" | "useCase" | "type">,
+  options: SourceOptions,
   skipped: string[],
 ): Promise<Incoming[]> {
   const { useCase } = options;
   if (useCase) assertGroupName("use-case", useCase);
+  if (options.type === LOCAL_SERVER_TYPE && source.startsWith("npm:")) {
+    return [readPackageServer(source, options)];
+  }
+  if (options.name !== undefined || options.keys) {
+    throw new UserError(
+      `--name and --keys are only for a local MCP server from a package: npm:<package>@<version> --type ${LOCAL_SERVER_TYPE}.`,
+    );
+  }
   const path = resolve(options.cwd, source);
   const kind = await entryKind(path);
   const wanted = packageSource(source, options.type);
@@ -408,6 +432,26 @@ async function readSource(
 async function assertUsable(type: ResourceType, path: string): Promise<void> {
   if (type.name === "extension") await assertNoDependencies(path);
   if (type.merged) await readLocalServer(path);
+}
+
+/** Write the file of a local MCP server that is an npm package. */
+function readPackageServer(
+  source: string,
+  { useCase, name, keys = [] }: SourceOptions,
+): Incoming {
+  if (name === undefined) {
+    throw new UserError(
+      `Say what to call the server from ${source}, with --name <name>.`,
+    );
+  }
+  assertLocalServerName(name);
+  const server = packageServer(parsePackage(source), keys);
+  const data = Buffer.from(`${JSON.stringify(server, null, 2)}\n`);
+  return {
+    key: `${LOCAL_SERVER_FOLDER}/${name}.json`,
+    useCase: needUseCase(source, useCase),
+    tree: new Map([["", { data, executable: false }]]),
+  };
 }
 
 async function readPackage(

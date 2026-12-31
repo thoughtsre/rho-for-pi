@@ -32,7 +32,10 @@ A tick means the command is built.
 | `rho key list` | [API keys](#api-keys) | ✅ |
 | `rho key set` | [API keys](#api-keys) | ✅ |
 | `rho key remove` | [API keys](#api-keys) | ✅ |
+| `rho mcp add` | [Remote MCP servers](#remote-mcp-servers) | ✅ |
 | `rho mcp list` | [Remote MCP servers](#remote-mcp-servers) | ✅ |
+| `rho mcp login` | [Remote MCP servers](#remote-mcp-servers) | ✅ |
+| `rho mcp remove` | [Remote MCP servers](#remote-mcp-servers) | ✅ |
 | `rho wizard` | [Wizard](#wizard) | ✅ |
 | `rho doctor` | [Machine](#machine) | ✅ |
 
@@ -74,7 +77,7 @@ With `--json`, `--preview`, `--approve` or `--json-input`, an error also goes to
 | `open-sandbox` | The sandbox could attach any MCP server itself. `rho sandbox reset` fixes that. |
 | `unreachable` | The model server or npm gives no answer |
 | `needs-key` | The model server wants an API key |
-| `name-taken` | Another provider has this name |
+| `name-taken` | Another provider or MCP server has this name |
 | `in-use` | A profile still uses the resource |
 | `npm-dependencies` | The extension needs npm packages |
 | `wizard-open`, `no-draft`, `bad-draft`, `conflict` | The wizard is open, or its draft doesn't exist, can't be used, or conflicts with the user's edits |
@@ -211,6 +214,7 @@ These commands manage the library. Existing projects keep their copies.
 | `rho resource add` | Ask what to add: the use-case, the type, then the path or package |
 | `rho resource add <path>... [--use-case <name>] [--type <type>]` | Copy one resource, or a whole use-case folder, into the library |
 | `rho resource add <package> --use-case <name>` | Record a [published Pi package](#adding-a-package). The host doesn't download it. |
+| `rho resource add npm:<package>@<version> --type mcp --name <name> --use-case <name>` | Add a [local MCP server](#adding-a-local-mcp-server) from a package |
 | `rho resource list` | List the library |
 | `rho resource remove [resource]` | Remove a resource, named as in the list |
 
@@ -233,6 +237,19 @@ These commands manage the library. Existing projects keep their copies.
 - rho sends npm only the package's name.
 - The library always has an exact version. rho refuses tags and ranges, such as `@latest` or `@^1`.
 - In a preview, `packages` lists the packages that would be added or replaced, with their versions. If npm's current version changes before `--approve`, the command stops with the code `changed`.
+
+### Adding a local MCP server
+
+```bash
+rho resource add npm:firecrawl-mcp@1.2.3 --type mcp --name firecrawl \
+  --keys FIRECRAWL_API_KEY --use-case research
+```
+
+- rho writes the server's [file](file-formats.md#local-mcp-server-mcpnamejson), which runs the package with `npx`. The host doesn't download it.
+- The version must be exact. rho doesn't ask npm for the current one.
+- `--keys` names the variables that the server reads. The file only refers to them. The project's profile has to list them too.
+- For a server that needs anything else, write the file and add it by its path.
+- In `rho resource list --json`, `needs` has the variables that a local MCP server reads.
 
 ## Profiles
 
@@ -514,17 +531,25 @@ A skill, script or program in the sandbox then reads the variable, and sends it 
 
 | Command | Purpose |
 | --- | --- |
+| `rho mcp add <name> --url <address> [--header <name>]` | Add a server |
 | `rho mcp list` | List the servers in `sbx`, whether each is ready, and the profiles that use it |
+| `rho mcp login <name>` | Sign in to a server, for the first time or again |
+| `rho mcp remove <name>` | Remove a server, with its login and key |
 
-You register a server with `sbx`, which keeps its key or login. rho only lists the servers, and chooses which projects get them:
+`sbx` keeps the servers, and their keys and logins. rho never sees a key or login, and chooses which projects get a server:
 
 ```bash
-sbx mcp add notion --url https://mcp.notion.com/mcp
-sbx mcp auth notion
+rho mcp add notion --url https://mcp.notion.com/mcp
 rho profile edit research --mcp-servers notion
 rho init --profile research --update
 ```
 
+- If the server uses OAuth, `sbx` opens the browser to sign in. For a server with a key, give its header, such as `--header Authorization`. `sbx` then asks for the key. `Authorization` gets `Bearer` before the key.
+- rho refuses a name that is taken, an address that isn't HTTPS, and one with a user name, a password or a key in it.
+- rho removes a new server again if `sbx` would run it on this Mac, or if it is at another host than the address said.
+- `rho mcp remove` names the profiles and projects that list the server. Those projects can't launch until it is back, or until their list changes. A sandbox that has the server keeps it until its next launch.
+- `add`, `login` and `remove` need a terminal. Without one, rho prints the `sbx` commands to use.
+- For other options, such as a client ID, use `sbx mcp add`. rho works with those servers too. See [ADR-014](../decisions/014-rho-adds-remote-mcp-servers.md).
 - Anything in the sandbox can use an attached server with your login, and not only Pi. Sign in with an account that has few permissions, if the service offers one.
 - A launch attaches the project's servers and detaches all others. If the result isn't right, rho doesn't start Pi.
 - A launch stops if a listed server isn't registered.
@@ -532,7 +557,7 @@ rho init --profile research --update
 - If a server needs a login or a key, the launch says so, and starts Pi without it.
 - A sandbox from rho 0.1.2 or earlier could attach any server itself. While `sbx` has any server, a launch refuses such a sandbox. `rho sandbox reset` replaces it, and deletes its sessions.
 - `sbx` removes a stored key from most answers, but not from an MCP server's. A server that repeats its key would show it to the sandbox.
-- In `--json`, `status` is `ready`, `needs-login`, `needs-key` or `unknown`, and `onHost` is true for a server on this Mac.
+- In `--json`, `status` is `ready`, `needs-login`, `needs-key` or `unknown`, and `onHost` is true for a server on this Mac. `host` is where the server is, or null if `sbx` doesn't say.
 
 ## Wizard
 
@@ -613,7 +638,7 @@ For a provider that needs an API key:
 - In any other project, the check passes if the sandbox can't reach the server. Otherwise it warns, and the next launch blocks it.
 - If the server lists its models without a key, the check can't show whether the key works, and says so.
 
-Each check is marked `✓` for passed, `!` for a warning, `✗` for failed or `-` for skipped. In `--json`, its `status` is `pass`, `warn`, `fail` or `skip`, and its `group` is `machine`, `models` or `sandbox`.
+Each check is marked `✓` for passed, `!` for a warning, `✗` for failed or `-` for skipped. In `--json`, its `status` is `pass`, `warn`, `fail` or `skip`, and its `group` is `machine`, `models`, `services` or `sandbox`. If a key or MCP server needs a fix, `service` has its `type`, which is `key` or `server`, and its `name`.
 
 - The exit code is 1 if a check failed. Warnings and skipped checks don't count.
 - `rho doctor` never creates a sandbox or changes a setting. It can start this folder's sandbox if it is stopped.

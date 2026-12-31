@@ -4,7 +4,8 @@ import { isServicePlaceholder } from "./model-keys.ts";
 import type { Provider } from "./models.ts";
 import { listProfiles } from "./profile.ts";
 import { listProjects } from "./project.ts";
-import { assertKeyName } from "./services.ts";
+import { assertKeyName, parseHeader, parseKeyHost } from "./service-names.ts";
+import type { Services } from "./services.ts";
 
 /** An API key for something other than a model. `sbx` holds the key itself. */
 export interface ServiceKey {
@@ -63,28 +64,6 @@ function parseServiceKey(value: unknown): ServiceKey {
     hosts: hosts.map(parseKeyHost),
     ...(header !== undefined && { header: parseHeader(header) }),
   };
-}
-
-/** Check a host for a key. Resolves to how `sbx` writes it. */
-export function parseKeyHost(value: unknown): string {
-  const host = typeof value === "string" ? value.toLowerCase() : "";
-  const label = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
-  if (!new RegExp(`^(\\*\\*?\\.)?${label}(\\.${label})+$`).test(host)) {
-    const what = JSON.stringify(value);
-    throw new UserError(
-      /^[*.]*(\.[a-z0-9-]+)?$/.test(host) && host.includes("*")
-        ? `${what} covers too many hosts for a key. Name the service's own domain, such as *.example.com.`
-        : `${what} can't be the host of a key. Use a name such as api.example.com or *.example.com, without https://, a port or a path.`,
-    );
-  }
-  return host;
-}
-
-export function parseHeader(value: unknown): string {
-  if (typeof value === "string" && /^[A-Za-z0-9-]+$/.test(value)) return value;
-  throw new UserError(
-    `${JSON.stringify(value)} can't be the name of a header. Use one such as X-Service-Key.`,
-  );
 }
 
 /** Whether a key's host, which can have a wildcard, covers a host. */
@@ -172,19 +151,20 @@ export function variablesOf(
   };
 }
 
-/** The names of what lists a key. */
-export interface KeyUsers {
+/** The names of what lists a key or a remote MCP server. */
+export interface ServiceUsers {
   profiles: string[];
   /** The IDs of projects. */
   projects: string[];
 }
 
-export async function keyUsers(
+export async function serviceUsers(
   { libraryDir, projectsDir }: { libraryDir: string; projectsDir: string },
+  field: "keys" | "mcpServers",
   name: string,
-): Promise<KeyUsers> {
-  const lists = ({ keys }: { keys?: string[] | undefined }) =>
-    keys?.includes(name) ?? false;
+): Promise<ServiceUsers> {
+  const lists = (item: Pick<Services, "keys" | "mcpServers">) =>
+    item[field]?.includes(name) ?? false;
   return {
     profiles: (await listProfiles(libraryDir)).filter(lists).map((p) => p.name),
     projects: (await listProjects(projectsDir)).filter(lists).map((p) => p.id),

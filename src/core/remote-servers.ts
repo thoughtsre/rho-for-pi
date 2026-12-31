@@ -1,9 +1,62 @@
 import { UserError } from "./errors.ts";
+import type { StoredKey } from "./model-keys.ts";
 import type { RegisteredServer, Sandboxes } from "./sandbox.ts";
 
 /** The command that signs in to a server. */
 export function loginCommand(name: string): string {
-  return `sbx mcp auth ${name}`;
+  return `rho mcp login ${name}`;
+}
+
+/** What `sbx` calls the keys of MCP servers starts with this. */
+const KEY_PREFIX = "mcp:";
+
+/** What rho calls the key in a server's header. */
+const HEADER_KEY = "key";
+
+/** Whether `sbx` has a key with this name for an MCP server. */
+export function isServerKey(name: string): boolean {
+  return name.startsWith(KEY_PREFIX);
+}
+
+/**
+ * The names of everything that `sbx` stored for a server. Besides its key, that
+ * can be where the key was for. `sbx` keeps these when it removes the server.
+ */
+export function serverKeys(server: string, stored: StoredKey[]): string[] {
+  const prefix = `${KEY_PREFIX}${server}:`;
+  return stored
+    .map(({ name }) => name)
+    .filter((name) => name.startsWith(prefix));
+}
+
+/** The arguments for `sbx` that store the key in a server's header. */
+export function serverKeyArgs(server: string): string[] {
+  return ["secret", "set", `${KEY_PREFIX}${server}:${HEADER_KEY}`];
+}
+
+/**
+ * The arguments for `sbx` that register a server. The header only refers to the
+ * key, which `sbx` adds when it connects.
+ */
+export function addServerArgs(
+  name: string,
+  url: URL,
+  header?: string | undefined,
+): string[] {
+  const args = ["mcp", "add", name, "--url", url.href];
+  if (header === undefined) return args;
+  const scheme = header.toLowerCase() === "authorization" ? "Bearer " : "";
+  return [...args, "--header", `${header}: ${scheme}$\{${HEADER_KEY}}`];
+}
+
+/** The arguments for `sbx` that sign in to a server, in the browser. */
+export function loginArgs(server: string): string[] {
+  return ["mcp", "auth", server];
+}
+
+/** The arguments for `sbx` that forget a server. It asks first. */
+export function removeServerArgs(server: string): string[] {
+  return ["mcp", "rm", server];
 }
 
 /** Why a project can't use a server. Undefined if it can. */
@@ -14,7 +67,7 @@ export function serverProblem(
   const server = registered.find((item) => item.name === name);
   if (!server) {
     return {
-      message: `sbx has no MCP server "${name}". Register it with "sbx mcp add", and see which there are with "rho mcp list".`,
+      message: `sbx has no MCP server "${name}". Add it with "rho mcp add", and see which there are with "rho mcp list".`,
       code: "unknown-server",
     };
   }

@@ -64,7 +64,7 @@ ${list(keys.map(({ name, hosts }) => `${name}: ${hosts.join(", ")}`))}
 - Remote MCP servers:
 ${list(servers.map(({ name }) => name))}
 You can't add either. For others, tell the user to run \`rho key add <NAME> --host
-<host>\` or \`sbx mcp add <name> --url <address>\` after they exit Pi.
+<host>\` or \`rho mcp add <name> --url <address>\` after they exit Pi.
 
 A local MCP server runs in the project's sandbox. It is a file such as
 mcp/search.json, added with --type mcp, that holds the server's command, args and

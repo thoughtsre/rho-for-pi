@@ -23,6 +23,7 @@ export interface ResourceType {
 
 /** Local MCP servers, which rho merges into Pi's mcp.json. */
 export const LOCAL_SERVER_FOLDER = "mcp";
+export const LOCAL_SERVER_TYPE = "mcp";
 
 /** The resource types that are files. To support another one, add it here. */
 export const RESOURCE_TYPES: readonly ResourceType[] = [
@@ -65,7 +66,7 @@ export const RESOURCE_TYPES: readonly ResourceType[] = [
     sharedWithPi: true,
   },
   {
-    name: "mcp",
+    name: LOCAL_SERVER_TYPE,
     folder: LOCAL_SERVER_FOLDER,
     shape: "a .json file with the command of a local MCP server",
     matches: (path) => isFile(path, ".json"),

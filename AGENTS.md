@@ -17,7 +17,7 @@ These commands are built:
 - `rho sandbox list|prune` covers every project's sandboxes. `rho sandbox reset|remove` acts on the current workspace's, or on one given by name.
 - `rho model add|list|remove` manages the models in `~/.config/rho/models.json`. With `--key`, a provider can need an API key, which `sbx` holds. The user can also edit that file by hand. `rho model probe` shows what a server offers.
 - `rho key add|list|set|remove` manages the API keys that `sbx` holds, for models and for other services. A profile lists the ones that its projects may use.
-- `rho mcp list` shows the remote MCP servers in `sbx`, and the profiles that use them. The user registers them with `sbx mcp add`.
+- `rho mcp add|list|login|remove` manages the remote MCP servers in `sbx`, which holds their keys and logins.
 - `rho wizard` lets Pi change the library, profiles and `models.json` on a draft in its own sandbox. The user reviews the changes before rho saves them. With `--review-later`, `rho wizard status|review|save|discard|finish` do that afterwards.
 - `rho doctor` checks the machine, `sbx` and the model servers, including from the current workspace's sandbox. It only reports.
 - Commands that delete or overwrite have `--preview` and `--approve <id>`, for the app's dialogs.
@@ -48,7 +48,8 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
   - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
   - [011](docs/decisions/011-profiles-choose-models.md) — [Accepted] profiles choose models, and `sbx` holds the API keys
-  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, not built in the app] profiles choose MCP servers and keys for other services
+  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, partly superseded by 014, not built in the app] profiles choose MCP servers and keys for other services
+  - [014](docs/decisions/014-rho-adds-remote-mcp-servers.md) — [Accepted] rho adds, signs in to and removes remote MCP servers
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
@@ -109,7 +110,8 @@ Treat everything inside the sandbox as untrusted, including skill files that Pi 
 - Deleting a sandbox also deletes its network rules. Restore them when recreating it.
 - `sbx` adds a stored key only to HTTPS requests, unless its `secret.allowPlaintextHTTP` setting says otherwise. A custom secret for this machine needs the host `localhost`.
 - Create sandboxes with `--skills=off`, so that `sbx`'s shared skills don't mix with rho's.
-- Never attach an MCP server that `sbx` runs on the host, or register one for the user.
+- Never attach an MCP server that `sbx` runs on the host. `rho mcp add` removes one again if `sbx` would run it there.
+- `sbx mcp add` replaces a server of the same name without asking, and `sbx mcp rm` keeps its key. Use `rho mcp`, which handles both.
 - Create sandboxes with `--static-mcp none`. Without it, code in a sandbox can attach any MCP server that is registered with `sbx`.
 - Pi loads a repo's `.pi/` files only after project trust is granted. Docker's image grants it in `~/.pi/agent/settings.json` inside the sandbox, so don't replace that file or that folder.
 - Always pass `--model` to Pi. The image sets a placeholder Anthropic key, which can make hosted models look available.

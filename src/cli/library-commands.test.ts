@@ -556,6 +556,43 @@ test("adds a local MCP server, which can only be user-level", async () => {
   ).rejects.toThrow("it can only be user-level");
 });
 
+test("adds a local MCP server from a package", async () => {
+  const add = "resource add npm:@scope/search-mcp@1.2.3 --use-case web";
+  await rho(`${add} --type mcp --name search --keys SEARCH_API_KEY`);
+  const file = join(home, ".config/rho/library/use-cases/web/mcp/search.json");
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+    command: "npx",
+    args: ["-y", "@scope/search-mcp@1.2.3"],
+    env: { SEARCH_API_KEY: "\u0024{SEARCH_API_KEY}" },
+  });
+  const listed = async () =>
+    JSON.parse((await rho("resource list --json")).out)[0];
+  expect(await listed()).toMatchObject({
+    id: "web/mcp/search.json",
+    needs: ["SEARCH_API_KEY"],
+  });
+  await rho(`${add} --type mcp --name search --yes`);
+  expect(JSON.parse(readFileSync(file, "utf8"))).not.toHaveProperty("env");
+  expect((await listed()).needs).toEqual([]);
+  // The list still works if the user breaks the file.
+  writeFileSync(file, "{}");
+  expect(await listed()).not.toHaveProperty("needs");
+});
+
+test.each([
+  ["npm:a@1.2.3 --type mcp", "with --name"],
+  ["npm:a --type mcp --name a", "needs an exact version"],
+  ["npm:a@latest --type mcp --name a", "needs an exact version"],
+  ["npm:a@1.2.3 --type mcp --name a.b", "only letters, digits"],
+  ["npm:a@1.2.3 --type mcp --name mcp_gateway", "the sandbox's own server"],
+  ["npm:a@1.2.3 --type mcp --name a --keys key", "can't be the name of a key"],
+  ["npm:a@1.2.3 --name a", "only for a local MCP server"],
+])("refuses the local MCP server %s", async (args, message) => {
+  await expect(rho(`resource add ${args} --use-case web`)).rejects.toThrow(
+    message,
+  );
+});
+
 test("two local servers can't have names that Pi takes for one", async () => {
   const server = '{"command":"a"}';
   write(home, "one/mcp/my-server.json", server);

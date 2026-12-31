@@ -62,6 +62,7 @@ export function CheckSetup() {
   const groups: { group: Check["group"]; title: string }[] = [
     { group: "machine", title: "This Mac" },
     { group: "models", title: "Models" },
+    { group: "services", title: "Services" },
     {
       group: "sandbox",
       title: name ? `From ${name}’s sandbox` : "From a sandbox",
@@ -194,9 +195,10 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
         ]}
         rows={checks.map((check) => {
           const { icon, word } = RESULTS[check.status];
-          const { provider } = check;
+          const { provider, service } = check;
           return {
-            id: check.name,
+            // Several checks of keys and servers have the same name.
+            id: [check.name, service?.type, service?.name].join(" "),
             check: checkName(check),
             result: (
               <span className={`result is-${check.status}`}>
@@ -217,7 +219,7 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
                   {isMissing(provider) ? "Enter key…" : "Replace key…"}
                 </Button>
               ) : (
-                check.group !== "machine" &&
+                (check.group === "models" || check.group === "sandbox") &&
                 check.status === "fail" && (
                   <Button size="sm" onClick={() => open({ screen: "models" })}>
                     Open models

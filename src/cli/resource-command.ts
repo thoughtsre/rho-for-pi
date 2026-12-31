@@ -7,8 +7,10 @@ import {
   readLibrary,
   removeResource,
 } from "../core/library.ts";
+import { neededVariables, readLocalServer } from "../core/local-servers.ts";
 import type { LibraryResource, ListedResource } from "../core/output.ts";
 import { assertUnused, listProfiles, usersOf } from "../core/profile.ts";
+import { LOCAL_SERVER_TYPE } from "../core/resources.ts";
 import { askWhatToAdd } from "./add-questions.ts";
 import {
   type ApprovalOptions,
@@ -43,6 +45,11 @@ export function addResourceCommand(
       "--type <type>",
       "the type, if the path doesn't show it, such as extension or package",
     )
+    .option("--name <name>", "with --type mcp and a package: the server's name")
+    .option(
+      "--keys <variable...>",
+      "with --type mcp and a package: the API keys that the server reads",
+    )
     .option("--keep-existing", "keep the library's version of changed ones");
   addApprovalOptions(
     add,
@@ -53,6 +60,8 @@ export function addResourceCommand(
       options: ApprovalOptions & {
         useCase?: string;
         type?: string;
+        name?: string;
+        keys?: string[];
         keepExisting?: true;
       },
     ) => {
@@ -65,6 +74,8 @@ export function addResourceCommand(
           libraryDir,
           cwd,
           ...chosen,
+          name: options.name,
+          keys: options.keys,
           keepExisting: options.keepExisting,
           ...approval,
         });
@@ -96,10 +107,16 @@ export function addResourceCommand(
       const resources = await readLibrary(libraryDir);
       if (options.json) {
         const profiles = await listProfiles(libraryDir);
-        const data: ListedResource[] = resources.map((item) => ({
-          ...toJson(item),
-          profiles: usersOf(item, profiles),
-        }));
+        const data: ListedResource[] = await Promise.all(
+          resources.map(async (item) => {
+            const needs = await neededBy(item);
+            return {
+              ...toJson(item),
+              ...(needs && { needs }),
+              profiles: usersOf(item, profiles),
+            };
+          }),
+        );
         ui.print(JSON.stringify(data, null, 2));
         return;
       }
@@ -163,6 +180,18 @@ export function addResourceCommand(
     });
     if (!chosen) throw new UserError("No resource was chosen.");
     return chosen;
+  }
+}
+
+/** The variables that a local MCP server reads. Undefined for anything else. */
+async function neededBy(item: Resource): Promise<string[] | undefined> {
+  if (isPackage(item) || item.type !== LOCAL_SERVER_TYPE) return undefined;
+  try {
+    return neededVariables(await readLocalServer(item.path));
+  } catch (error) {
+    // The user can edit the file. A launch says what is wrong with it.
+    if (error instanceof UserError) return undefined;
+    throw error;
   }
 }
 

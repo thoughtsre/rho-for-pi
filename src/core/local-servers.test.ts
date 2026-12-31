@@ -41,7 +41,7 @@ test("reads every server in a project, by name", async () => {
 
 test.each([
   [[], "is an object"],
-  [{ url: "https://a.example/mcp" }, "sbx mcp add"],
+  [{ url: "https://a.example/mcp" }, "rho mcp add"],
   [{ mcpServers: { a: {} } }, "one server's own entry"],
   [{ command: " " }, "needs a command"],
   [{ command: "a", args: "b" }, "args must be"],

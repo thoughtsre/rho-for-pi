@@ -7,6 +7,7 @@ import {
   parseDiagnosis,
   parseList,
   parseSandboxServers,
+  parseServerHost,
   parseServers,
   sbx,
 } from "./sbx.ts";
@@ -78,6 +79,28 @@ test("reads the MCP servers in sbx, and assumes the worst", () => {
     { name: "e", status: "unknown", onHost: true },
   ]);
   expect(() => parseServers("{}")).toThrow("didn't list its MCP servers");
+});
+
+test("reads a server's host, without the rest of its address", async () => {
+  const host = (details: unknown) => parseServerHost(JSON.stringify(details));
+  expect(host({ url: "https://u:p@a.example:8443/mcp?x=1" })).toBe(
+    "a.example:8443",
+  );
+  expect(host({ type: "local" })).toBeUndefined();
+  expect(host({ url: "dhi.io/fetch" })).toBeUndefined();
+  expect(parseServerHost("oops")).toBeUndefined();
+  fakeSbx("echo 'error: mcp server not found' >&2; exit 1");
+  expect(await sbx.serverHost("gone")).toBeUndefined();
+});
+
+test("deletes a server and its key without a question", async () => {
+  const args = join(folder, "args");
+  fakeSbx(`echo "$@" >> '${args}'`);
+  await sbx.removeServer("notion");
+  await sbx.removeKey("mcp:notion:key");
+  expect(readFileSync(args, "utf8")).toBe(
+    "mcp rm notion --force\nsecret rm mcp:notion:key --force\n",
+  );
 });
 
 test.each([

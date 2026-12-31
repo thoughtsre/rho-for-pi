@@ -1,10 +1,6 @@
 import { expect, test } from "vitest";
-import {
-  looksSecret,
-  mergeServices,
-  parseEnvArgs,
-  parseServices,
-} from "./services.ts";
+import { looksSecret } from "./service-names.ts";
+import { mergeServices, parseEnvArgs, parseServices } from "./services.ts";
 
 test("reads keys and variables, and leaves out empty ones", () => {
   const services = {

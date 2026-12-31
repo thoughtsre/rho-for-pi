@@ -969,7 +969,7 @@ test("adds OpenAI's models without a terminal", async () => {
 });
 
 test("keeps the models if no key is entered", async () => {
-  fake.sandboxes.changeKey = async () => false;
+  fake.sandboxes.runInTerminal = async () => false;
   const { warned } = await rho("add", ["OpenAI's API"]);
   expect(warned).toContain("rho key set openai-api");
   expect(ids("openai-api")).toHaveLength(OPENAI_MODELS.length);

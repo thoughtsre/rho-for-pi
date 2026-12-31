@@ -208,9 +208,9 @@ export function createProgram(
   addProjectCommand(program, actions, context);
   addSandboxCommand(program, context);
   addSettingsCommands(program, context);
-  const { modelsFile, libraryDir } = storagePaths(context.home);
+  const { modelsFile } = storagePaths(context.home);
   addKeyCommand(program, modelsFile, context);
-  addMcpCommand(program, { ...context, libraryDir });
+  addMcpCommand(program, context);
   addWizardCommand(program, actions, context);
   addDoctorCommand(program, actions, ui);
   return program;

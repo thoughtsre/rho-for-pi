@@ -27,18 +27,21 @@ import {
 import type { ListedKey } from "../core/output.ts";
 import { storagePaths } from "../core/paths.ts";
 import { listProfiles, type Profile } from "../core/profile.ts";
+import { isServerKey } from "../core/remote-servers.ts";
 import type { Sandboxes } from "../core/sandbox.ts";
 import {
   assertNotModelHost,
-  keyUsers,
-  parseHeader,
-  parseKeyHost,
   readServiceKeys,
   removeServiceKey,
   type ServiceKey,
   saveServiceKey,
+  serviceUsers,
 } from "../core/service-keys.ts";
-import { assertKeyName } from "../core/services.ts";
+import {
+  assertKeyName,
+  parseHeader,
+  parseKeyHost,
+} from "../core/service-names.ts";
 import { rows } from "./choose.ts";
 import type { Ui } from "./ui.ts";
 
@@ -232,6 +235,7 @@ function listKeys(
     others: stored
       .filter((item) => !keyed.some((provider) => hasKey(provider, [item])))
       .filter(({ name }) => !serviceKeys.some((k) => k.placeholder === name))
+      .filter(({ name }) => !isServerKey(name))
       .map(({ name, hosts }) => ({
         name,
         provider: null,
@@ -318,7 +322,7 @@ export async function storeKey(
     ui.print(
       `Enter the API key for ${provider.name}. It goes to sbx, and rho never sees it.`,
     );
-    if (!(await sandboxes.changeKey(args))) {
+    if (!(await sandboxes.runInTerminal(args))) {
       ui.notify(
         `The key wasn't changed. To try again: rho key set ${provider.name}`,
       );
@@ -341,7 +345,7 @@ async function storeServiceKey(
     return;
   }
   ui.print(`Enter ${key.name}. It goes to sbx, and rho never sees it.`);
-  if (!(await sandboxes.changeKey(args))) {
+  if (!(await sandboxes.runInTerminal(args))) {
     ui.notify(`The key wasn't stored. To try again: rho key set ${key.name}`);
   }
 }
@@ -353,7 +357,7 @@ async function deleteServiceKey(
 ): Promise<void> {
   if (!sandboxes) return;
   const paths = storagePaths(home);
-  const { profiles, projects } = await keyUsers(paths, key.name);
+  const { profiles, projects } = await serviceUsers(paths, "keys", key.name);
   const users = [
     ...profiles.map((name) => `profile ${name}`),
     ...projects.map((id) => `project ${id}`),
@@ -371,7 +375,7 @@ async function deleteServiceKey(
         `Deleting a key needs a terminal. Without one, run this first, and then this command again: ${sbxCommand(args)} --force`,
       );
     }
-    if (!(await sandboxes.changeKey(args))) {
+    if (!(await sandboxes.runInTerminal(args))) {
       ui.notify("The key wasn't deleted.");
       return;
     }
@@ -392,7 +396,8 @@ async function deleteKey(
       `Deleting a key needs a terminal. Without one, use: ${removeKeyCommand(provider)} --force`,
     );
   }
-  if (!(await sandboxes.changeKey(args))) ui.notify("The key wasn't deleted.");
+  if (!(await sandboxes.runInTerminal(args)))
+    ui.notify("The key wasn't deleted.");
 }
 
 /** Find a provider that has a key, and ask if that isn't clear. */

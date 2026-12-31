@@ -117,13 +117,22 @@ export interface Sandboxes {
   /** The API keys that every sandbox can use. Says only which ones there are. */
   storedKeys(): Promise<StoredKey[]>;
   /**
-   * Store or delete an API key, with arguments from `keyArgs` or
-   * `removeKeyArgs`. The sandbox tool asks for the key, so rho never sees it.
-   * This needs a terminal. Resolves to whether it worked.
+   * Run the sandbox tool in the user's terminal, so that it can ask for a key, a
+   * login or a confirmation. rho sees none of it. Takes arguments from functions
+   * such as `keyArgs`. Resolves to whether it worked.
    */
-  changeKey(args: string[]): Promise<boolean>;
+  runInTerminal(args: string[]): Promise<boolean>;
+  /** Delete the key with this name, without asking. */
+  removeKey(name: string): Promise<void>;
   /** The MCP servers that any sandbox could get. Leaves out their addresses. */
   registeredServers(): Promise<RegisteredServer[]>;
+  /**
+   * Where a remote MCP server is, as `host` or `host:port`. Undefined if the
+   * sandbox tool doesn't say.
+   */
+  serverHost(server: string): Promise<string | undefined>;
+  /** Forget an MCP server and its login, without asking. Keeps its keys. */
+  removeServer(server: string): Promise<void>;
   /** Never starts the sandbox. */
   mcpServers(name: string): Promise<SandboxServers>;
   /** Let a sandbox use a registered server, or refresh one that it has. */

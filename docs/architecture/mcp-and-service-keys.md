@@ -1,6 +1,6 @@
 # MCP servers and service keys
 
-**Status:** built in the CLI. The app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4), and isn't built yet. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) has the decisions.
+**Status:** built in the CLI. The app is [issue #4](https://github.com/thoughtsre/rho-for-pi/issues/4), and isn't built yet. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) and [ADR-014](../decisions/014-rho-adds-remote-mcp-servers.md) have the decisions.
 
 ## Goal
 
@@ -33,7 +33,7 @@ Routes 2 and 3 use the same keys. A local server reads the variable that a scrip
 
 ### Remote servers
 
-The user registers a server once with `sbx mcp add`, and signs in or stores its key there. The gateway calls the server, so the sandbox sees only the tools and their results.
+The user adds a server once with `rho mcp add`, and `sbx` asks for its login or key. The gateway calls the server, so the sandbox sees only the tools and their results.
 
 ### Local servers
 

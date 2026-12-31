@@ -427,9 +427,9 @@ test("reports a project's models that are gone", async () => {
   paid.close();
 });
 
-const inSandboxGroup = (checks: Check[]) =>
+const inGroup = (wanted: Check["group"], checks: Check[]) =>
   checks
-    .filter(({ group, provider }) => group === "sandbox" && !provider)
+    .filter(({ group, provider }) => group === wanted && !provider)
     .map(({ name, status, message }) => `${status} ${name}: ${message}`);
 
 test("checks the keys and servers that the project lists", async () => {
@@ -450,32 +450,39 @@ test("checks the keys and servers that the project lists", async () => {
     { name: "notion", status: "ready", onHost: false },
     { name: "linear", status: "needs-login", onHost: false },
   ];
-  expect(inSandboxGroup(await run())).toEqual([
+  const checks = await run();
+  expect(checks.flatMap(({ service }) => service ?? [])).toEqual([
+    { type: "key", name: "B_KEY" },
+    { type: "key", name: "GONE_KEY" },
+    { type: "server", name: "linear" },
+    { type: "server", name: "gone" },
+  ]);
+  expect(inGroup("services", checks)).toEqual([
     "warn Project's keys: sbx doesn't have B_KEY. Store it with: rho key set B_KEY",
     "fail Project's keys: rho has no key GONE_KEY, so a launch stops. Add it with: rho key add GONE_KEY --host <host>",
-    "warn Project's MCP servers: linear needs you to sign in, with: sbx mcp auth linear",
+    "warn Project's MCP servers: linear needs you to sign in, with: rho mcp login linear",
     expect.stringContaining(
       'fail Project\'s MCP servers: sbx has no MCP server "gone"',
     ),
   ]);
 
   addProject({ keys: ["A_KEY"], mcpServers: ["notion"] });
-  expect(inSandboxGroup(await run())).toEqual([
+  expect(inGroup("services", await run())).toEqual([
     "pass Project's keys: sbx has A_KEY.",
     "pass Project's MCP servers: notion can be used.",
   ]);
   // It says so before the first launch too.
   fake.existing.length = 0;
-  expect(inSandboxGroup(await run())).toHaveLength(3);
+  expect(inGroup("services", await run())).toHaveLength(2);
 });
 
 test("reports a sandbox that could attach any server", async () => {
   addSandbox();
   fake.mcp.open = true;
-  const [none] = inSandboxGroup(await run({ noStart: true }));
+  const [none] = inGroup("sandbox", await run({ noStart: true }));
   expect(none).toMatch(/^warn MCP access: .*still launches.*sandbox reset/);
   fake.mcp.registered = [{ name: "notion", status: "ready", onHost: false }];
-  const [some] = inSandboxGroup(await run({ noStart: true }));
+  const [some] = inGroup("sandbox", await run({ noStart: true }));
   expect(some).toMatch(/^fail MCP access: .*\(notion\), so a launch stops/);
   expect(fake.calls).toEqual([]);
 });

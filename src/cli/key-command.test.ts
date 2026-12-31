@@ -197,11 +197,11 @@ test("removes a service's key, and says what lists it", async () => {
   const command = "key remove SEARCH_API_KEY";
   await expect(rho(command)).rejects.toThrow(`${placeholder} --force`);
 
-  fake.sandboxes.changeKey = async () => false;
+  fake.sandboxes.runInTerminal = async () => false;
   await rho(command, []);
   expect(savedKeys()).toHaveLength(1);
 
-  fake.sandboxes.changeKey = async (args) => {
+  fake.sandboxes.runInTerminal = async (args) => {
     fake.calls.push(args.join(" "));
     return true;
   };

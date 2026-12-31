@@ -23,16 +23,21 @@ import { loginCommand, serverProblem } from "./remote-servers.ts";
 import type { Sandboxes, SandboxInfo } from "./sandbox.ts";
 import { readServiceKeys } from "./service-keys.ts";
 
-export type CheckGroup = "machine" | "models" | "sandbox";
+export type CheckGroup = "machine" | "models" | "services" | "sandbox";
 
 export interface Check {
   name: string;
-  /** What it is about: this machine, the models, or the folder's sandbox. */
+  /**
+   * What it is about: this machine, the models, the project's keys and MCP
+   * servers, or the folder's sandbox.
+   */
   group: CheckGroup;
   /** The provider whose server this checks, if it does. */
   provider?: string;
   /** What is wrong, if the user can fix it by storing the API key again. */
   problem?: "key";
+  /** The key or remote MCP server that needs a fix, if this is about one. */
+  service?: { type: "key" | "server"; name: string };
   status: "pass" | "warn" | "fail" | "skip";
   /** What was found, how to fix it, or why it was skipped. */
   message: string;
@@ -51,8 +56,8 @@ export interface DoctorOptions {
   sandboxes: Sandboxes;
 }
 
-/** A check before it has a group. */
-type Result = Omit<Check, "group">;
+/** A check that may not have a group yet. */
+type Result = Omit<Check, "group"> & Partial<Pick<Check, "group">>;
 
 /**
  * Check whether a launch from `cwd` would give Pi a model that works. Changes
@@ -65,7 +70,7 @@ export async function doctor(options: DoctorOptions): Promise<Check[]> {
   const { check: models, providers } = await checkModels(home);
   const servers = await Promise.all(providers.map(checkServer));
   const inGroup = (group: CheckGroup, checks: Result[]) =>
-    checks.map((check): Check => ({ ...check, group }));
+    checks.map((check): Check => ({ group, ...check }));
   const checks = [
     ...inGroup("machine", [
       checkPlatform(machine),
@@ -239,7 +244,8 @@ async function checkSandbox(
     const { projectsDir } = storagePaths(home);
     const target = await findTarget(projectsDir, cwd, projectId);
     const found = await findSandbox(sandboxes, target);
-    checks.push(...(await checkServices(home, target.project, sandboxes)));
+    const services = await checkServices(home, target.project, sandboxes);
+    checks.push(...services.map((c): Check => ({ ...c, group: "services" })));
     if (!found) {
       return [
         ...checks,
@@ -301,10 +307,12 @@ async function checkServices(
         if (!key) {
           const hint = `Add it with: rho key add ${item} --host <host>`;
           const message = `rho has no key ${item}, so a launch stops. ${hint}`;
-          checks.push(fail(name, message));
+          const service = { type: "key", name: item } as const;
+          checks.push({ ...fail(name, message), service });
         } else if (!hasServiceKey(key, stored)) {
           const message = `sbx doesn't have ${item}. Store it with: rho key set ${item}`;
-          checks.push(check(name, "warn", message));
+          const service = { type: "key", name: item } as const;
+          checks.push({ ...check(name, "warn", message), service });
         }
       }
       if (checks.length === 0) {
@@ -319,15 +327,16 @@ async function checkServices(
     try {
       const registered = await sandboxes.registeredServers();
       const found = mcpServers.flatMap((server): Result[] => {
+        const service = { type: "server", name: server } as const;
         const problem = serverProblem(server, registered);
-        if (problem) return [fail(name, problem.message)];
+        if (problem) return [{ ...fail(name, problem.message), service }];
         const status = registered.find((r) => r.name === server)?.status;
         if (status === "ready") return [];
         const message =
           status === "needs-login"
             ? `${server} needs you to sign in, with: ${loginCommand(server)}`
             : `${server} isn't ready. "sbx mcp ls" says what it needs.`;
-        return [check(name, "warn", message)];
+        return [{ ...check(name, "warn", message), service }];
       });
       const ready = pass(name, `${mcpServers.join(", ")} can be used.`);
       checks.push(...(found.length > 0 ? found : [ready]));

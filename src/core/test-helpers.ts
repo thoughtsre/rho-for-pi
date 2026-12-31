@@ -114,6 +114,10 @@ export function fakeSandboxes() {
   /** The MCP servers in `sbx`, and which ones a sandbox has. */
   const mcp = {
     registered: [] as RegisteredServer[],
+    /** Where each one is. */
+    hosts: {} as Record<string, string>,
+    /** What `sbx` does in the terminal. Returns whether it worked. */
+    run: (_args: string[]): boolean => true,
     attached: new Set<string>(),
     open: false,
   };
@@ -166,11 +170,21 @@ export function fakeSandboxes() {
       return network.status;
     },
     storedKeys: async () => keys,
-    changeKey: async (args) => {
+    runInTerminal: async (args) => {
       calls.push(args.join(" "));
-      return true;
+      return mcp.run(args);
+    },
+    removeKey: async (name) => {
+      calls.push(`delete key ${name}`);
+      const at = keys.findIndex((key) => key.name === name);
+      if (at !== -1) keys.splice(at, 1);
     },
     registeredServers: async () => mcp.registered,
+    serverHost: async (server) => mcp.hosts[server],
+    removeServer: async (server) => {
+      calls.push(`forget ${server}`);
+      mcp.registered = mcp.registered.filter(({ name }) => name !== server);
+    },
     mcpServers: async () => ({ open: mcp.open, attached: [...mcp.attached] }),
     attachServer: async (_name, server) => {
       calls.push(`attach ${server}`);

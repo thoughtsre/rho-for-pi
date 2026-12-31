@@ -48,6 +48,11 @@ export type LibraryResource =
   | (ListedResourceBase & { scope: Scope; path: string });
 
 export type ListedResource = LibraryResource & {
+  /**
+   * The variables that a local MCP server reads from the sandbox. Only such a
+   * server has this, and only if rho can read its file.
+   */
+  needs?: string[];
   /** The names of the profiles that pick it. */
   profiles: string[];
 };
@@ -97,6 +102,8 @@ export interface ListedProvider extends Pick<Provider, "baseUrl" | "host"> {
 
 /** From `rho mcp list`. */
 export interface ListedServer extends RegisteredServer {
+  /** Null for a server on this Mac, or if `sbx` didn't say. */
+  host: string | null;
   /** The names of the profiles that list it. */
   profiles: string[];
 }

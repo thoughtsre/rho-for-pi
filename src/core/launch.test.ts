@@ -480,7 +480,7 @@ test("says which local server lacks a variable", async () => {
 
   write(dir, "mcp/search.json", '{"url":"https://a.example/mcp"}');
   fake.calls.length = 0;
-  await expect(runLaunch()).rejects.toThrow("sbx mcp add");
+  await expect(runLaunch()).rejects.toThrow("rho mcp add");
   expect(fake.calls).toEqual([]);
 });
 
@@ -573,7 +573,7 @@ test("says what a server still needs, and starts Pi anyway", async () => {
   ];
   await runLaunch();
   const said = messages.join("\n");
-  expect(said).toContain('sign in, with "sbx mcp auth notion"');
+  expect(said).toContain('sign in, with "rho mcp login notion"');
   expect(said).toContain("linear needs a key");
   expect(said).not.toContain("server other");
 });

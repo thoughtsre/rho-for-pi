@@ -135,8 +135,7 @@ A profile can give its projects API keys and MCP servers. `sbx` keeps the keys a
 
 ```bash
 rho key add FIRECRAWL_API_KEY --host api.firecrawl.dev
-sbx mcp add notion --url https://mcp.notion.com/mcp
-sbx mcp auth notion
+rho mcp add notion --url https://mcp.notion.com/mcp
 rho profile edit coding --keys FIRECRAWL_API_KEY --mcp-servers notion
 ```
 
@@ -157,7 +156,7 @@ Run `rho` on its own for a menu, or add `--help` to any command.
 | `rho profile` | Manage profiles |
 | `rho model` | Manage the models that Pi can use |
 | `rho key` | Manage API keys, for models and for other services |
-| `rho mcp list` | See the remote MCP servers that profiles can use |
+| `rho mcp` | Manage remote MCP servers |
 | `rho wizard` | Tell Pi what to change in the library, profiles or models |
 | `rho doctor` | Check this Mac, `sbx` and the model servers |
 

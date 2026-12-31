@@ -2,8 +2,12 @@ import { basename, join } from "node:path";
 import { UserError } from "./errors.ts";
 import { listFolder } from "./files.ts";
 import { isObject, type JsonObject, readJson } from "./json.ts";
-import { isPinned, LOCAL_SERVER_FOLDER } from "./resources.ts";
-import { looksSecret } from "./services.ts";
+import {
+  isPinned,
+  LOCAL_SERVER_FOLDER,
+  type PackageSource,
+} from "./resources.ts";
+import { assertKeyName, looksSecret } from "./service-names.ts";
 
 /** An MCP server that Pi starts in the sandbox, as Pi's mcp.json has it. */
 export interface LocalServer extends JsonObject {
@@ -33,19 +37,40 @@ export async function readLocalServers(
   return servers;
 }
 
+/**
+ * A server from an npm package, with an exact version. It gets these variables
+ * from the sandbox.
+ */
+export function packageServer(
+  { name, version }: Pick<PackageSource, "name" | "version">,
+  variables: string[],
+): LocalServer {
+  variables.forEach(assertKeyName);
+  const env = variables.map((name) => [name, `$\{${name}}`]);
+  return parseLocalServer({
+    command: "npx",
+    args: ["-y", `${name}@${version}`],
+    ...(env.length > 0 && { env: Object.fromEntries(env) }),
+  });
+}
+
+/** Refuse a name that a local server can't have. */
+export function assertLocalServerName(name: string): void {
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+    throw new UserError(
+      "the name of a server can have only letters, digits, dashes and underscores",
+    );
+  }
+  // Pi takes a dash and an underscore for the same.
+  if (name.toLowerCase().replaceAll("_", "-") === GATEWAY) {
+    throw new UserError(`${GATEWAY} is the sandbox's own server`);
+  }
+}
+
 /** Read and check the file of one local server. */
 export async function readLocalServer(path: string): Promise<LocalServer> {
   try {
-    const name = serverName(basename(path));
-    if (!/^[A-Za-z0-9_-]+$/.test(name)) {
-      throw new UserError(
-        "the name of a server can have only letters, digits, dashes and underscores",
-      );
-    }
-    // Pi takes a dash and an underscore for the same.
-    if (name.toLowerCase().replaceAll("_", "-") === GATEWAY) {
-      throw new UserError(`${GATEWAY} is the sandbox's own server`);
-    }
+    assertLocalServerName(serverName(basename(path)));
     return parseLocalServer(await readJson(path));
   } catch (error) {
     if (!(error instanceof UserError) || error.message.startsWith(path)) {
@@ -59,11 +84,11 @@ function serverName(file: string): string {
   return file.replace(/\.json$/, "");
 }
 
-function parseLocalServer(data: unknown): LocalServer {
+export function parseLocalServer(data: unknown): LocalServer {
   if (!isObject(data)) throw new UserError("a local MCP server is an object");
   if ("url" in data) {
     throw new UserError(
-      'a server with a url is a remote one. Register it with "sbx mcp add", so that its key or login stays outside the sandbox',
+      'a server with a url is a remote one. Register it with "rho mcp add", so that its key or login stays outside the sandbox',
     );
   }
   if (isObject(data.mcpServers)) {

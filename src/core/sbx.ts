@@ -152,11 +152,23 @@ export const sbx: Sandboxes = {
   async storedKeys() {
     return parseKeys(await capture(["secret", "ls", "--global", "--json"]));
   },
-  async changeKey(args) {
+  async runInTerminal(args) {
     return (await start(args, "inherit")) === 0;
+  },
+  async removeKey(name) {
+    await capture(["secret", "rm", name, "--force"]);
   },
   async registeredServers() {
     return parseServers(await capture(["mcp", "ls", "--json"]));
+  },
+
+  async serverHost(server) {
+    const result = await run(["mcp", "inspect", server, "--json"]);
+    return result.code === 0 ? parseServerHost(result.stdout) : undefined;
+  },
+
+  async removeServer(server) {
+    await capture(["mcp", "rm", server, "--force"]);
   },
 
   async mcpServers(name) {
@@ -254,6 +266,17 @@ export function parseServers(json: string): RegisteredServer[] {
     // Treat a type that rho doesn't know as the unsafe one.
     onHost: type !== "remote",
   }));
+}
+
+/**
+ * Read the host from `sbx mcp inspect`. Leaves out the rest of the address, which
+ * could hold a key.
+ */
+export function parseServerHost(json: string): string | undefined {
+  const details = parseJson(json);
+  const url = isObject(details) ? details.url : undefined;
+  if (typeof url !== "string" || !URL.canParse(url)) return undefined;
+  return new URL(url).host || undefined;
 }
 
 /** Read the MCP part of `sbx inspect`. */
