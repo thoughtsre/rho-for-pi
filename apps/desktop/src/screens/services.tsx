@@ -36,6 +36,7 @@ export function Services() {
   const allKeys = useKeys();
   const keys = serviceKeys(allKeys.data);
   const [removing, setRemoving] = useState<ServiceRef>();
+  const addServer = () => open({ screen: "add-mcp" });
   const addKey = () => open({ screen: "add-service-key" });
   const isEmpty = servers.data?.length === 0 && keys?.length === 0;
   return (
@@ -49,6 +50,7 @@ export function Services() {
             icon="services"
             title="MCP servers"
             text="Give Pi tools from a service such as Linear or Notion. You sign in once, and sbx keeps the login."
+            action={<Button onClick={addServer}>Add a server</Button>}
           />
           <Offer
             icon="key"
@@ -60,7 +62,12 @@ export function Services() {
       ) : (
         <>
           <section className="section is-tight">
-            <h2 className="t-head">MCP servers</h2>
+            <div className="spread">
+              <h2 className="t-head">MCP servers</h2>
+              <Button size="sm" icon="plus" onClick={addServer}>
+                Add a server
+              </Button>
+            </div>
             <Problem error={servers.error} />
             {servers.data ? (
               <Servers servers={servers.data} onRemove={setRemoving} />
@@ -128,7 +135,7 @@ function Offer({
   icon: IconName;
   title: string;
   text: string;
-  action?: ReactNode;
+  action: ReactNode;
 }) {
   return (
     <section className="offer">

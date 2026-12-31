@@ -25,6 +25,7 @@ import {
   serverAnswers,
   startModel,
 } from "../rho/text.ts";
+import { AddMcp } from "./add-mcp.tsx";
 import { AddModels } from "./add-models.tsx";
 import { AddResource } from "./add-resource.tsx";
 import { AddServer } from "./add-server.tsx";
@@ -70,6 +71,7 @@ const BELONGS: Partial<Record<ScreenName, string>> = {
   "enter-key": "models",
   "key-users": "models",
   "add-service-key": "services",
+  "add-mcp": "services",
   "enter-service": "services",
   "service-users": "services",
 };
@@ -263,6 +265,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Services />;
     case "add-service-key":
       return <AddServiceKey name={route.name} back={route.back} />;
+    case "add-mcp":
+      return <AddMcp name={route.name} back={route.back} />;
     case "enter-service":
       return (
         <EnterService

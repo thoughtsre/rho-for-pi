@@ -79,6 +79,8 @@ export type Route =
   | { screen: "services" }
   /** `back` is where to go afterwards, instead of choosing who can use the key. */
   | { screen: "add-service-key"; name?: string; back?: Route | undefined }
+  /** `name` is there if a project lists the server already. */
+  | { screen: "add-mcp"; name?: string; back?: Route | undefined }
   /** Waits for `sbx` in the terminal. Open it with `useEnterService`. */
   | {
       screen: "enter-service";

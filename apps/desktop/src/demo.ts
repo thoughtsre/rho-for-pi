@@ -148,6 +148,7 @@ export const DEMOS: Record<string, Demo> = {
     route: { screen: "add-service-key", name: "FIRECRAWL_API_KEY" },
     data: () => ({ serviceKeys: [] }),
   },
+  AddMcp: { route: { screen: "add-mcp" } },
   ServiceKeyPrompt: {
     route: {
       screen: "enter-service",

@@ -240,7 +240,9 @@ export function AddResource({
                       screen: "add-service-key",
                       back: {
                         screen: "add-resource",
-                        ...{ useCase: choice || from, forProject, server },
+                        useCase: choice || from,
+                        ...(forProject && { forProject }),
+                        server,
                       },
                     })
                   }

@@ -215,6 +215,100 @@ describe("A sign-in", () => {
   });
 });
 
+describe("A remote MCP server", () => {
+  const fill = async (address: string) => {
+    const app = await showApp({ screen: "services" });
+    await app.user.click(await button("Add a server"));
+    await heading("Add an MCP server");
+    await app.user.type(screen.getByLabelText("Address"), address);
+    await app.user.tab();
+    return app;
+  };
+
+  test("is added with a login, and then goes to profiles", async () => {
+    const { rho, user, called } = await fill("https://mcp.sentry.dev/mcp");
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "sentry");
+    await screen.findByText(/Pi can do whatever your login allows/);
+    await screen.findByText(
+      "rho mcp add sentry --url https://mcp.sentry.dev/mcp",
+    );
+    await user.click(await button("Add and sign in…"));
+    await heading("Sign in to sentry in your browser");
+    const server = { name: "sentry", url: "https://mcp.sentry.dev/mcp" };
+    expect(called("addMcpServer")).toEqual([["addMcpServer", server]]);
+
+    // sbx has the server, but the user closed the browser.
+    rho.answerService("server", "sentry", "needs-login");
+    comeBack();
+    await screen.findByText("You aren’t signed in to sentry yet");
+    await user.click(await button("Sign in…"));
+    expect(called("signInToMcp")).toEqual([["signInToMcp", "sentry"]]);
+    rho.answerService("server", "sentry", "ready");
+    comeBack();
+    await heading("Who can use sentry?");
+    await screen.findByText(/^You’re signed in\./);
+  });
+
+  test("can take a key in a header, which the app never asks for", async () => {
+    const { rho, user, called } = await fill("https://api.acme.com/mcp?v=1&b");
+    await user.click(screen.getByRole("radio", { name: /With an API key/ }));
+    const header = screen.getByLabelText("The key goes in this header");
+    expect(header).toHaveProperty("value", "Authorization");
+    await user.clear(header);
+    await user.type(header, "X-Api-Key");
+    await screen.findByText(
+      "rho mcp add acme --url 'https://api.acme.com/mcp?v=1&b' --header X-Api-Key",
+    );
+    await user.click(await button("Add and enter key…"));
+    await heading("Enter the key in Terminal");
+    expect(called("addMcpServer")[0]?.[1]).toMatchObject({
+      header: "X-Api-Key",
+    });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rho.answerService("server", "acme", "ready");
+    comeBack();
+    await heading("Who can use acme?");
+    expect(screen.queryByText(/You’re signed in/)).toBeNull();
+  });
+
+  test("needs an address without a key, and a free name", async () => {
+    const { user } = await fill("https://mcp.linear.app/mcp?api_key=abc");
+    await screen.findByText(/The address can't have a key in it/);
+    await screen.findByText("You have a server with this name already.");
+    disabled(await button("Add and sign in…"));
+    await user.clear(screen.getByLabelText("Address"));
+    await user.type(screen.getByLabelText("Address"), "http://mcp.linear.app");
+    await user.tab();
+    await screen.findByText(/has to start with https/);
+  });
+
+  test("changes nothing if the user cancels in the terminal", async () => {
+    const { user } = await fill("https://mcp.sentry.dev/mcp");
+    await user.click(await button("Add and sign in…"));
+    await heading("Sign in to sentry in your browser");
+    comeBack();
+    await settle();
+    await heading("Sign in to sentry in your browser");
+    await user.click(await button("Later"));
+    await heading("Services");
+    expect(screen.queryByRole("row", { name: /^sentry/ })).toBeNull();
+  });
+
+  test("warns about old sandboxes only for the first one", async () => {
+    await showApp({ screen: "add-mcp" }, { mcpServers: [] });
+    await screen.findByText("This is your first MCP server");
+  });
+
+  test("that runs in the sandbox goes in the library", async () => {
+    const { user } = await showApp({ screen: "add-mcp" });
+    await heading("Add an MCP server");
+    expect(screen.queryByText("This is your first MCP server")).toBeNull();
+    await user.click(await button("In the sandbox"));
+    await heading("Add to library");
+    await screen.findByLabelText("Package and version");
+  });
+});
+
 describe("Who can use a service", () => {
   test("drops names from a list that rho would refuse", async () => {
     const { user, called } = await showApp(
