@@ -10,6 +10,7 @@ import type {
   ListedProvider,
   ListedResource,
   ListedSandbox,
+  ListedServer,
   ListedSession,
   Preview,
   PrintedError,
@@ -32,6 +33,7 @@ export type {
   ListedProvider,
   ListedResource,
   ListedSandbox,
+  ListedServer,
   ListedSession,
   ModelRef,
   NewModels,
@@ -64,6 +66,23 @@ export interface LaunchTarget {
   project: string;
   /** Set for a worktree other than the project's own folder. */
   worktree?: string | undefined;
+}
+
+/** An API key for a service, without the key itself. */
+export interface NewKey {
+  /** The variable that programs read. */
+  name: string;
+  hosts: string[];
+  /** Left out if the service reads the key from a usual header. */
+  header?: string | undefined;
+}
+
+/** A remote MCP server, without its key or login. */
+export interface NewMcpServer {
+  name: string;
+  url: string;
+  /** The header with its key, if it needs one. */
+  header?: string | undefined;
 }
 
 export type Rho = ReturnType<typeof createRho>;
@@ -132,12 +151,40 @@ export function createRho(host: Host) {
 
     /** The keys that `sbx` has, or that a server needs. Never the keys themselves. */
     keys: () => read<ListedKey[]>(["key", "list", "--json"]),
-    /** Let `sbx` ask for a server's API key in the terminal. */
-    setKey: (provider: string) =>
-      host.openTerminal(["key", "set", provider]).catch(asRhoError),
-    /** Let `sbx` delete a server's API key. It asks in the terminal. */
-    removeKey: (provider: string) =>
-      host.openTerminal(["key", "remove", provider]).catch(asRhoError),
+    /**
+     * Let `sbx` ask for an API key in the terminal. The name is a model provider,
+     * or the variable of another key.
+     */
+    setKey: (name: string) =>
+      host.openTerminal(["key", "set", name]).catch(asRhoError),
+    /** Let `sbx` delete an API key. It asks in the terminal. */
+    removeKey: (name: string) =>
+      host.openTerminal(["key", "remove", name]).catch(asRhoError),
+    /** Add a key for a service, which `sbx` asks for in the terminal. */
+    addKey: ({ name, hosts, header }: NewKey) =>
+      host
+        .openTerminal([
+          ...["key", "add", name, "--host", ...hosts],
+          ...(header ? ["--header", header] : []),
+        ])
+        .catch(asRhoError),
+
+    /** The remote MCP servers in `sbx`. */
+    mcpServers: () => read<ListedServer[]>(["mcp", "list", "--json"]),
+    /** Add a server. `sbx` asks for its key or login in the terminal. */
+    addMcpServer: ({ name, url, header }: NewMcpServer) =>
+      host
+        .openTerminal([
+          ...["mcp", "add", name, "--url", url],
+          ...(header ? ["--header", header] : []),
+        ])
+        .catch(asRhoError),
+    /** Let `sbx` open the browser to sign in. */
+    signInToMcp: (name: string) =>
+      host.openTerminal(["mcp", "login", name]).catch(asRhoError),
+    /** Let `sbx` remove a server. It asks in the terminal. */
+    removeMcpServer: (name: string) =>
+      host.openTerminal(["mcp", "remove", name]).catch(asRhoError),
 
     /** Failed checks are a result, and not an error. */
     async doctor({
@@ -265,7 +312,16 @@ export const operations = {
     {
       useCase,
       type,
-    }: { useCase?: string | undefined; type?: string | undefined },
+      name,
+      keys = [],
+    }: {
+      useCase?: string | undefined;
+      type?: string | undefined;
+      /** For an MCP server from a package: what to call it. */
+      name?: string | undefined;
+      /** For an MCP server from a package: the variables that it reads. */
+      keys?: string[];
+    },
   ): Operation<"addResources"> => ({
     kind: "addResources",
     args: [
@@ -274,6 +330,8 @@ export const operations = {
       ...sources,
       ...(useCase ? ["--use-case", useCase] : []),
       ...(type ? ["--type", type] : []),
+      ...(name ? ["--name", name] : []),
+      ...(keys.length > 0 ? ["--keys", ...keys] : []),
     ],
   }),
   removeResource: (id: string): Operation<"removeResource"> => ({
@@ -304,6 +362,10 @@ function profileArgs({
   unset,
   models,
   defaultModels,
+  keys,
+  env,
+  unsetEnv,
+  mcpServers,
 }: ProfileChanges): string[] {
   const settings = Object.entries(set ?? {}).map(
     ([name, value]) => `${name}=${JSON.stringify(value)}`,
@@ -316,12 +378,19 @@ function profileArgs({
     ["--set", settings],
     ["--unset", unset],
     ["--models", models],
+    ["--keys", keys],
+    ["--env", Object.entries(env ?? {}).map((pair) => pair.join("="))],
+    ["--unset-env", unsetEnv],
+    ["--mcp-servers", mcpServers],
   ];
   return [
     ...lists.flatMap(([option, values]) =>
       values?.length ? [option, ...values] : [],
     ),
     ...(defaultModels ? ["--default-models"] : []),
+    // An empty list is a change too.
+    ...(keys?.length === 0 ? ["--no-keys"] : []),
+    ...(mcpServers?.length === 0 ? ["--no-mcp-servers"] : []),
   ];
 }
 

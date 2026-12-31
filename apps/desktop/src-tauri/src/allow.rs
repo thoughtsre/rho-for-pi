@@ -38,6 +38,22 @@ const PROFILE_LISTS: &[&str] = &[
     "--set",
     "--unset",
     "--models",
+    "--keys",
+    "--env",
+    "--mcp-servers",
+];
+const PROFILE_EDIT_LISTS: &[&str] = &[
+    "--add",
+    "--remove",
+    "--repo-level",
+    "--user-level",
+    "--set",
+    "--unset",
+    "--models",
+    "--keys",
+    "--env",
+    "--unset-env",
+    "--mcp-servers",
 ];
 const ANY: usize = usize::MAX;
 
@@ -103,9 +119,9 @@ const COMMANDS: &[Rule] = &[
         words: &["resource", "add"],
         names: (1, ANY),
         flags: &["--keep-existing", "--preview"],
-        values: &["--use-case", "--type", "--approve"],
+        values: &["--use-case", "--type", "--name", "--approve"],
+        lists: &["--keys"],
         needs: APPROVAL,
-        ..RULE
     },
     approved(&["resource", "remove"], (1, 1)),
     Rule {
@@ -132,8 +148,13 @@ const COMMANDS: &[Rule] = &[
     Rule {
         words: &["profile", "edit"],
         names: (1, 1),
-        flags: &["--json", "--default-models"],
-        lists: PROFILE_LISTS,
+        flags: &[
+            "--json",
+            "--default-models",
+            "--no-keys",
+            "--no-mcp-servers",
+        ],
+        lists: PROFILE_EDIT_LISTS,
         needs: JSON,
         ..RULE
     },
@@ -182,6 +203,12 @@ const COMMANDS: &[Rule] = &[
     },
     Rule {
         words: &["key", "list"],
+        flags: JSON,
+        needs: JSON,
+        ..RULE
+    },
+    Rule {
+        words: &["mcp", "list"],
         flags: JSON,
         needs: JSON,
         ..RULE
@@ -253,6 +280,31 @@ const IN_TERMINAL: &[Rule] = &[
     },
     Rule {
         words: &["key", "remove"],
+        names: (1, 1),
+        ..RULE
+    },
+    Rule {
+        words: &["key", "add"],
+        names: (1, 1),
+        values: &["--header"],
+        lists: &["--host"],
+        needs: &["--host"],
+        ..RULE
+    },
+    Rule {
+        words: &["mcp", "add"],
+        names: (1, 1),
+        values: &["--url", "--header"],
+        needs: &["--url"],
+        ..RULE
+    },
+    Rule {
+        words: &["mcp", "login"],
+        names: (1, 1),
+        ..RULE
+    },
+    Rule {
+        words: &["mcp", "remove"],
         names: (1, 1),
         ..RULE
     },
@@ -368,7 +420,13 @@ mod tests {
             "model remove --provider openai-api --preview",
             "profile edit coding --models local/a paid/b --json",
             "profile edit coding --default-models --json",
+            "profile edit coding --keys A_KEY B_KEY --env LOG_LEVEL=debug --json",
+            "profile edit coding --unset-env LOG_LEVEL --mcp-servers linear --json",
+            "profile edit coding --no-keys --no-mcp-servers --json",
+            "profile create coding --keys A_KEY --mcp-servers linear --json",
+            "resource add npm:a@1.2.3 --type mcp --name a --keys A_KEY --use-case b --preview",
             "key list --json",
+            "mcp list --json",
             "wizard discard --yes",
             "doctor app-1a2b3c --json --no-start",
         ] {
@@ -412,8 +470,15 @@ mod tests {
             "model remove --provider local",
             "model remove --provider local --yes",
             "profile create coding --default-models --json",
+            "profile create coding --no-keys --json",
+            "profile create coding --unset-env LOG_LEVEL --json",
             "key set openai-api",
             "key remove openai-api",
+            "key add A_KEY --host api.example.com",
+            "mcp list",
+            "mcp add linear --url https://mcp.example.com",
+            "mcp login linear",
+            "mcp remove linear",
             "profile edit coding --add",
             "project show a b --json",
             "project list",
@@ -423,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn runs_only_pi_and_key_prompts_in_a_terminal() {
+    fn runs_only_pi_and_prompts_in_a_terminal() {
         for line in [
             "launch app-1a2b3c --prepared",
             "launch --prepared -- --continue",
@@ -431,6 +496,11 @@ mod tests {
             "wizard --review-later",
             "key set openai-api",
             "key remove openai-api",
+            "key add A_KEY --host api.example.com *.example.org --header X-Key",
+            "mcp add linear --url https://mcp.example.com/mcp",
+            "mcp add linear --url https://mcp.example.com/mcp --header Authorization",
+            "mcp login linear",
+            "mcp remove linear",
         ] {
             assert_eq!(check_in_terminal(&args(line)), Ok(()), "{line}");
         }
@@ -448,6 +518,14 @@ mod tests {
             "key remove",
             "key remove openai-api --force",
             "key list --json",
+            "key add A_KEY",
+            "key add A_KEY --host",
+            "mcp list --json",
+            "mcp add linear",
+            "mcp add linear --url https://mcp.example.com --yes",
+            "mcp add linear docs --url https://mcp.example.com",
+            "mcp login",
+            "mcp remove linear --force",
         ] {
             assert!(check_in_terminal(&args(line)).is_err(), "{line}");
         }

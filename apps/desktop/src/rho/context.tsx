@@ -288,6 +288,18 @@ export function useModels({ every }: Pick<LoadOptions, "every"> = {}) {
   return useLoaded("models", () => rho.models(false), { every });
 }
 
+/** All API keys: for models, for other services, and what else `sbx` has. */
+export function useKeys({ every }: Pick<LoadOptions, "every"> = {}) {
+  const rho = useRho();
+  return useLoaded("keys", rho.keys, { every });
+}
+
+/** The remote MCP servers. `useServers` has those with models. */
+export function useMcpServers({ every }: Pick<LoadOptions, "every"> = {}) {
+  const rho = useRho();
+  return useLoaded("mcp servers", rho.mcpServers, { every });
+}
+
 export function useProfiles() {
   const rho = useRho();
   return useLoaded("profiles", rho.profiles);

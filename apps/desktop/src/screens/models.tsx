@@ -1,6 +1,6 @@
 import { Button, Menu, type MenuItem, Notice, Sheet } from "../design/index.ts";
 import type { ListedProvider } from "../rho/client.ts";
-import { useLoaded, useRho, useServers } from "../rho/context.tsx";
+import { useKeys, useServers } from "../rho/context.tsx";
 import { count } from "../rho/text.ts";
 import { Names, Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
@@ -21,12 +21,14 @@ const MANY = 5;
 const OFFERED = 3;
 
 export function Models() {
-  const rho = useRho();
   const open = useOpen();
   const { data: servers, error, loading, reload } = useServers();
-  const { data: keys } = useLoaded("keys", rho.keys);
+  const { data: keys } = useKeys();
   const actions = useServerActions(reload);
-  const others = keys?.filter(({ provider }) => provider === null) ?? [];
+  // A key with a variable is for another service, and belongs to Services.
+  const others =
+    keys?.filter(({ provider, variable }) => provider === null && !variable) ??
+    [];
   return (
     <Sheet
       title="Models"

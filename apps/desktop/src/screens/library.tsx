@@ -13,11 +13,11 @@ import {
 import type { ListedResource } from "../rho/client.ts";
 import { useLoaded, useRho } from "../rho/context.tsx";
 import {
-  capital,
   count,
   packageParts,
   resourceName,
   typeCounts,
+  typeName,
 } from "../rho/text.ts";
 import { RemoveResource } from "./delete-dialogs.tsx";
 import { Problem } from "./parts.tsx";
@@ -189,7 +189,7 @@ function ResourceTable({
         rows={items.map((item) => ({
           id: item.id,
           name: <ResourceName item={item} />,
-          type: capital(item.type),
+          type: typeName(item.type),
           goes: "scope" in item && item.scope === "repo" ? "Folder" : "Sandbox",
           used:
             item.profiles.length > 0 ? (

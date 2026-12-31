@@ -10,6 +10,7 @@ import {
   type ListedProvider,
   type ListedResource,
   type ListedSandbox,
+  type ListedServer,
   type ListedSession,
   type Operation,
   type Preview,
@@ -33,6 +34,10 @@ export interface FakeData {
   models: ListedProvider[];
   /** What `sbx` has besides the keys of `models`. */
   otherKeys: string[];
+  /** The keys for services. */
+  serviceKeys: { variable: string; host: string; stored: boolean }[];
+  /** The remote MCP servers. */
+  mcpServers: Omit<ListedServer, "profiles">[];
   /** Null if the server doesn't answer. */
   probed: ProbedServer | null;
   /** Fails a probe with this instead. */
@@ -141,6 +146,15 @@ export function officeServer(keyStored: boolean): ListedProvider {
   };
 }
 
+/** A remote MCP server that is ready, unless the changes say something else. */
+export function mcpServer(
+  name: string,
+  changes: Partial<FakeData["mcpServers"][number]> = {},
+): FakeData["mcpServers"][number] {
+  const host = `mcp.${name}.com`;
+  return { name, host, status: "ready", onHost: false, ...changes };
+}
+
 const CODING_MODELS = [
   "openai-api/gpt-6.3-astra",
   "openai-api/gpt-6.2-sol",
@@ -216,7 +230,17 @@ export function demoData(): FakeData {
       })),
     ...more,
   });
+  const codingServices = {
+    keys: ["GITHUB_TOKEN"],
+    env: { LOG_LEVEL: "debug" },
+    mcpServers: ["linear"],
+  };
+  const researchServices = {
+    keys: ["FIRECRAWL_API_KEY"],
+    mcpServers: ["notion"],
+  };
   const codingExtras = {
+    ...codingServices,
     repoResources: ["workflows/sprint.js"],
     packages: ["npm:pi-subagents@0.27.0"],
     settings: { defaultThinkingLevel: "high", compaction: { enabled: false } },
@@ -253,8 +277,9 @@ export function demoData(): FakeData {
           "skills/read-paper",
           "extensions/web-search.ts",
           "prompts/summarise.md",
+          "mcp/firecrawl.json",
         ],
-        { git: false },
+        { git: false, ...researchServices },
       ),
       project(
         "old-prototype-5ad1f8",
@@ -318,6 +343,10 @@ export function demoData(): FakeData {
       ),
       resource("research", "skill", "skills", "read-paper", "research"),
       resource("research", "prompt", "prompts", "summarise.md", "research"),
+      {
+        ...resource("research", "mcp", "mcp", "firecrawl.json", "research"),
+        needs: ["FIRECRAWL_API_KEY"],
+      },
     ],
     profiles: [
       {
@@ -333,6 +362,7 @@ export function demoData(): FakeData {
         ],
         packages: ["npm:pi-subagents@0.27.0"],
         models: CODING_MODELS,
+        ...codingServices,
         settings: {
           defaultThinkingLevel: "high",
           compaction: { enabled: false },
@@ -345,8 +375,10 @@ export function demoData(): FakeData {
           { resource: "research/extensions/web-search.ts", scope: "user" },
           { resource: "research/skills/read-paper", scope: "user" },
           { resource: "research/prompts/summarise.md", scope: "user" },
+          { resource: "research/mcp/firecrawl.json", scope: "user" },
         ],
         packages: [],
+        ...researchServices,
         settings: {},
       },
     ],
@@ -434,6 +466,20 @@ export function demoData(): FakeData {
       },
     ],
     otherKeys: [],
+    serviceKeys: [
+      {
+        variable: "FIRECRAWL_API_KEY",
+        host: "api.firecrawl.dev",
+        stored: true,
+      },
+      { variable: "GITHUB_TOKEN", host: "api.github.com", stored: true },
+      { variable: "SENTRY_AUTH_TOKEN", host: "sentry.io", stored: false },
+    ],
+    mcpServers: [
+      mcpServer("deepwiki"),
+      mcpServer("linear", { host: "mcp.linear.app" }),
+      mcpServer("notion", { status: "needs-login" }),
+    ],
     probed: {
       baseUrl: "http://gpu-box:8080/v1",
       provider: null,
@@ -551,6 +597,8 @@ export function demoData(): FakeData {
         hosts: ["workstation:8000"],
         blocked: ["api.openai.com:443"],
         model: "workstation/qwen3-coder-30b",
+        ...{ keys: ["GITHUB_TOKEN"], env: ["LOG_LEVEL"] },
+        mcpServers: ["linear"],
       },
       { type: "done", step: "folder" },
       { type: "started", step: "sandbox" },
@@ -814,6 +862,12 @@ export interface FakeRho extends Rho {
   emit: (event: string, payload?: unknown) => void;
   /** Store or delete a key, as the user would in the terminal. */
   answerKey: (provider: string, stored: boolean) => void;
+  /** Change a service, as the user would in the terminal. Null removes it. */
+  answerService: (
+    type: "key" | "server",
+    name: string,
+    status: ListedServer["status"] | null,
+  ) => void;
 }
 
 /** A profile after some changes. Leaves out where its resources go. */
@@ -839,11 +893,18 @@ function changed(
   const models = changes.defaultModels
     ? undefined
     : (changes.models ?? before?.models);
+  const env = { ...before?.env, ...changes.env };
+  for (const key of changes.unsetEnv ?? []) delete env[key];
+  const keys = changes.keys ?? before?.keys ?? [];
+  const mcpServers = changes.mcpServers ?? before?.mcpServers ?? [];
   return {
     name,
     file: `${HOME}/.config/rho/library/profiles/${name}.json`,
     ...{ resources: files, packages, settings },
     ...(models && { models }),
+    ...(keys.length > 0 && { keys }),
+    ...(Object.keys(env).length > 0 && { env }),
+    ...(mcpServers.length > 0 && { mcpServers }),
   };
 }
 
@@ -866,6 +927,30 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
       server.provider === provider ? { ...server, keyStored: stored } : server,
     );
   };
+
+  const answerService: FakeRho["answerService"] = (type, name, status) => {
+    if (type === "key") {
+      const stored = status === "ready";
+      data.serviceKeys = data.serviceKeys.flatMap((key) =>
+        key.variable !== name ? key : status ? { ...key, stored } : [],
+      );
+      return;
+    }
+    const known = data.mcpServers.find((server) => server.name === name);
+    const others = data.mcpServers.filter((server) => server !== known);
+    const added = calls.findLast(
+      ([call, server]) =>
+        call === "addMcpServer" && (server as { name: string }).name === name,
+    )?.[1] as { url: string } | undefined;
+    const host = known?.host ?? (added && new URL(added.url).host) ?? null;
+    data.mcpServers = status
+      ? [...others, mcpServer(name, { ...known, host, status })]
+      : others;
+  };
+  const listedBy = (field: "keys" | "mcpServers", name: string) =>
+    data.profiles
+      .filter((profile) => profile[field]?.includes(name))
+      .map((profile) => profile.name);
 
   const host: Host = {
     about: async () => data.about,
@@ -901,6 +986,7 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
     calls,
     emit,
     answerKey,
+    answerService,
     host,
     projects: async () =>
       data.projects.map(({ id, folder, folderExists, profile }) => ({
@@ -1010,6 +1096,15 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
             models: models.map(({ id }) => id),
           }),
         ),
+      ...data.serviceKeys.map(
+        ({ variable, host, stored }): ListedKey => ({
+          name: `sbx-rho-${variable}`,
+          provider: null,
+          models: [],
+          ...{ variable, host, stored },
+          profiles: listedBy("keys", variable),
+        }),
+      ),
       ...data.otherKeys.map(
         (name): ListedKey => ({
           name,
@@ -1022,6 +1117,21 @@ export function createFakeRho(changes: Partial<FakeData> = {}): FakeRho {
     ],
     setKey: (provider) => note(["setKey", provider], undefined),
     removeKey: (provider) => note(["removeKey", provider], undefined),
+    addKey: (key) => {
+      // rho saves it before sbx asks.
+      const { name, hosts } = key;
+      const added = { variable: name, host: hosts.join(", "), stored: false };
+      data.serviceKeys = [...data.serviceKeys, added];
+      return note(["addKey", key], undefined);
+    },
+    mcpServers: async () =>
+      data.mcpServers.map((server) => ({
+        ...server,
+        profiles: listedBy("mcpServers", server.name),
+      })),
+    addMcpServer: (server) => note(["addMcpServer", server], undefined),
+    signInToMcp: (name) => note(["signInToMcp", name], undefined),
+    removeMcpServer: (name) => note(["removeMcpServer", name], undefined),
     startWith: (model) => note(["startWith", model], nothing),
     doctor: (options) => note(["doctor", options], data.checks),
     wizardStatus: async () => structuredClone(data.wizard),

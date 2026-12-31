@@ -129,6 +129,35 @@
     ],
     [
       "resource",
+      "add",
+      "npm:firecrawl-mcp@3.2.1",
+      "--use-case",
+      "research",
+      "--type",
+      "mcp",
+      "--name",
+      "firecrawl",
+      "--keys",
+      "FIRECRAWL_API_KEY",
+      "--preview"
+    ],
+    [
+      "resource",
+      "add",
+      "npm:firecrawl-mcp@3.2.1",
+      "--use-case",
+      "research",
+      "--type",
+      "mcp",
+      "--name",
+      "firecrawl",
+      "--keys",
+      "FIRECRAWL_API_KEY",
+      "--approve",
+      "0f0f"
+    ],
+    [
+      "resource",
       "remove",
       "coding/skills/commit",
       "--preview"
@@ -289,6 +318,44 @@
       "--json"
     ],
     [
+      "profile",
+      "create",
+      "services",
+      "--keys",
+      "GITHUB_TOKEN",
+      "FIRECRAWL_API_KEY",
+      "--env",
+      "LOG_LEVEL=debug",
+      "GREETING=-hello there",
+      "--mcp-servers",
+      "linear",
+      "--json"
+    ],
+    [
+      "profile",
+      "edit",
+      "coding",
+      "--keys",
+      "GITHUB_TOKEN",
+      "FIRECRAWL_API_KEY",
+      "--env",
+      "LOG_LEVEL=debug",
+      "GREETING=-hello there",
+      "--unset-env",
+      "OLD_NAME",
+      "--mcp-servers",
+      "linear",
+      "--json"
+    ],
+    [
+      "profile",
+      "edit",
+      "coding",
+      "--no-keys",
+      "--no-mcp-servers",
+      "--json"
+    ],
+    [
       "model",
       "list",
       "--json"
@@ -326,6 +393,11 @@
     ],
     [
       "key",
+      "list",
+      "--json"
+    ],
+    [
+      "mcp",
       "list",
       "--json"
     ],
@@ -407,6 +479,49 @@
       "key",
       "remove",
       "openai-api"
+    ],
+    [
+      "key",
+      "add",
+      "GITHUB_TOKEN",
+      "--host",
+      "api.github.com"
+    ],
+    [
+      "key",
+      "add",
+      "ACME_API_KEY",
+      "--host",
+      "api.example.com",
+      "*.example.org",
+      "--header",
+      "X-Api-Key"
+    ],
+    [
+      "mcp",
+      "add",
+      "linear",
+      "--url",
+      "https://mcp.example.com/mcp?team=a&view=all"
+    ],
+    [
+      "mcp",
+      "add",
+      "acme",
+      "--url",
+      "https://mcp.example.com/mcp?team=a&view=all",
+      "--header",
+      "Authorization"
+    ],
+    [
+      "mcp",
+      "login",
+      "linear"
+    ],
+    [
+      "mcp",
+      "remove",
+      "linear"
     ]
   ]
 }

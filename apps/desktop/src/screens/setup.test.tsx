@@ -32,12 +32,15 @@ describe("Library", () => {
     ).toBeTruthy();
     await user.click(
       cards.getByRole("button", {
-        name: "research 1 skill 1 prompt 1 extension",
+        name: "research 1 skill 1 prompt 1 extension 1 MCP server",
       }),
     );
     await heading("research");
-    expect(screen.getByText("3 resources")).toBeTruthy();
-    expect(rows()).toEqual(["web-search", "read-paper", "summarise"]);
+    expect(screen.getByText("4 resources")).toBeTruthy();
+    expect(rows()).toEqual([
+      ...["web-search", "read-paper", "summarise", "firecrawl"],
+    ]);
+    expect(screen.getByRole("cell", { name: "MCP server" })).toBeTruthy();
     await user.click(within(screen.getByRole("main")).getByText("Library"));
     await screen.findByRole("list", { name: "Use-cases" });
   });
@@ -50,11 +53,11 @@ describe("Library", () => {
     expect(screen.queryByRole("list", { name: "Use-cases" })).toBeNull();
     // It finds everything in research, by the name of the use-case.
     expect(screen.getByRole("status").textContent).toBe(
-      "5 resources in 2 use-cases",
+      "6 resources in 2 use-cases",
     );
     expect(rows()).toEqual([
       ...["review", "reviewer"],
-      ...["web-search", "read-paper", "summarise"],
+      ...["web-search", "read-paper", "summarise", "firecrawl"],
     ]);
     await user.type(search, "xyz");
     expect(screen.getByRole("status").textContent).toBe(
@@ -70,8 +73,8 @@ describe("Library", () => {
       name: "Find in research",
     });
     await user.type(search, "re");
-    expect(screen.getByRole("status").textContent).toBe("1 resource");
-    expect(rows()).toEqual(["read-paper"]);
+    expect(screen.getByRole("status").textContent).toBe("2 resources");
+    expect(rows()).toEqual(["read-paper", "firecrawl"]);
     await user.clear(search);
     await user.type(search, "commit");
     expect(screen.getByRole("status").textContent).toMatch(/^Nothing matches/);
@@ -331,6 +334,7 @@ describe("Profiles", () => {
           "research/extensions/web-search.ts",
           "research/skills/read-paper",
           "research/prompts/summarise.md",
+          "research/mcp/firecrawl.json",
         ],
         set: { compaction: { enabled: false } },
       },

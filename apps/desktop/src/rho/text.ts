@@ -20,6 +20,7 @@ const TYPES: [folder: string, plural: string][] = [
   ["agents", "Agents"],
   ["workflows", "Workflows"],
   ["bin", "Scripts"],
+  ["mcp", "Local MCP servers"],
 ];
 
 /** Group resources such as `skills/commit` by type, with their short names. */
@@ -34,12 +35,17 @@ export function byType(
   })).filter(({ names }) => names.length > 0);
 }
 
+/** What to call the type of a resource, such as `Skill`. */
+export function typeName(type: string): string {
+  return type === "mcp" ? "MCP server" : capital(type);
+}
+
 /** Such as `sprint` for `coding/workflows/sprint.js`. Scripts keep their ending. */
 export function resourceName(resource: string): string {
   const name = oneLine(resource.split("/").at(-1) ?? resource);
   return /(^|\/)bin\//.test(resource)
     ? name
-    : name.replace(/\.(md|ts|js)$/, "");
+    : name.replace(/\.(md|ts|js|json)$/, "");
 }
 
 /** Split `npm:pi-subagents@0.27.0`. */
@@ -67,6 +73,7 @@ const COUNTED = [
   "workflow",
   "script",
   "package",
+  "mcp",
 ];
 
 /** How many resources of each type there are, without the types that have none. */
@@ -75,7 +82,8 @@ export function typeCounts(
 ): { count: number; label: string }[] {
   return COUNTED.map((type) => {
     const count = resources.filter((resource) => resource.type === type).length;
-    return { count, label: count === 1 ? type : `${type}s` };
+    const one = type === "mcp" ? typeName(type) : type;
+    return { count, label: count === 1 ? one : `${one}s` };
   }).filter(({ count }) => count > 0);
 }
 

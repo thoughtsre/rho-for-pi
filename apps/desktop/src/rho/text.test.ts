@@ -7,6 +7,7 @@ import {
   packageParts,
   resourceName,
   typeCounts,
+  typeName,
   when,
 } from "./text.ts";
 
@@ -23,6 +24,9 @@ test("resources have short names", () => {
     { title: "Skills", names: ["commit", "review"] },
     { title: "Agents", names: ["planner"] },
   ]);
+  expect(resourceName("research/mcp/firecrawl.json")).toBe("firecrawl");
+  expect(typeName("mcp")).toBe("MCP server");
+  expect(typeName("skill")).toBe("Skill");
   expect(packageParts("npm:@scope/name@1.2.3")).toEqual({
     name: "@scope/name",
     version: "1.2.3",
@@ -30,13 +34,23 @@ test("resources have short names", () => {
 });
 
 test("resources are counted by type, always in the same order", () => {
-  const types = ["package", "script", "agent", "skill", "prompt", "skill"];
+  const types = [
+    "mcp",
+    "mcp",
+    "package",
+    "script",
+    "agent",
+    "skill",
+    "prompt",
+    "skill",
+  ];
   expect(typeCounts(types.map((type) => ({ type })))).toEqual([
     { count: 2, label: "skills" },
     { count: 1, label: "prompt" },
     { count: 1, label: "agent" },
     { count: 1, label: "script" },
     { count: 1, label: "package" },
+    { count: 2, label: "MCP servers" },
   ]);
   expect(typeCounts([])).toEqual([]);
 });

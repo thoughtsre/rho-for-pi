@@ -74,6 +74,12 @@ test("the app's allow-list has every command", async () => {
       useCase: "coding",
       type: "skill",
     }),
+    operations.addResources(["npm:firecrawl-mcp@3.2.1"], {
+      useCase: "research",
+      type: "mcp",
+      name: "firecrawl",
+      keys: ["FIRECRAWL_API_KEY"],
+    }),
     operations.removeResource("coding/skills/commit"),
     operations.removeProfile("coding"),
     operations.removeModel({ provider: "local", id: "org/model:8b" }),
@@ -97,6 +103,17 @@ test("the app's allow-list has every command", async () => {
   await rho.saveProfile("edit", "coding", { models });
   await rho.saveProfile("edit", "coding", { defaultModels: true });
   await rho.saveProfile("edit", "coding", changes);
+  const services = {
+    keys: ["GITHUB_TOKEN", "FIRECRAWL_API_KEY"],
+    env: { LOG_LEVEL: "debug", GREETING: "-hello there" },
+    mcpServers: ["linear"],
+  };
+  await rho.saveProfile("create", "services", services);
+  await rho.saveProfile("edit", "coding", {
+    ...services,
+    unsetEnv: ["OLD_NAME"],
+  });
+  await rho.saveProfile("edit", "coding", { keys: [], mcpServers: [] });
   await rho.models(true);
   await rho.models(false);
   await rho.probeServer("http://localhost:1234/v1");
@@ -108,6 +125,7 @@ test("the app's allow-list has every command", async () => {
   await rho.addOpenAi();
   await rho.startWith({ provider: "local", id: "org/model:8b" });
   await rho.keys();
+  await rho.mcpServers();
   await rho.doctor({ start: false });
   await rho.doctor({ project: "my-app-7f3c2a", start: true });
   await rho.wizardStatus();
@@ -127,6 +145,17 @@ test("the app's allow-list has every command", async () => {
   await rho.openWizard();
   await rho.setKey("openai-api");
   await rho.removeKey("openai-api");
+  await rho.addKey({ name: "GITHUB_TOKEN", hosts: ["api.github.com"] });
+  await rho.addKey({
+    name: "ACME_API_KEY",
+    hosts: ["api.example.com", "*.example.org"],
+    header: "X-Api-Key",
+  });
+  const url = "https://mcp.example.com/mcp?team=a&view=all";
+  await rho.addMcpServer({ name: "linear", url });
+  await rho.addMcpServer({ name: "acme", url, header: "Authorization" });
+  await rho.signInToMcp("linear");
+  await rho.removeMcpServer("linear");
 
   // The Rust tests check this file against the allow-list.
   const commands = {
