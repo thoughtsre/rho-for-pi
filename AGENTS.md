@@ -47,6 +47,7 @@ Docs describe the intended system and may be ahead of the code. An ADR's status 
   - [009](docs/decisions/009-app-calls-the-bundled-cli.md) — [Accepted] the desktop app calls the bundled CLI, with previews and approvals
   - [010](docs/decisions/010-review-the-draft-later.md) — [Accepted] the wizard's changes can be reviewed after its terminal closes
   - [011](docs/decisions/011-profiles-choose-models.md) — [Accepted] profiles choose models, and `sbx` holds the API keys
+  - [013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) — [Accepted, not built] profiles choose MCP servers and keys for other services
 - `docs/setup/` — runbooks
   - [requirements.md](docs/setup/requirements.md) — what to install to run and develop rho
   - [releasing.md](docs/setup/releasing.md) — how users install rho, and how to release a version
@@ -164,11 +165,10 @@ Ask before building anything that depends on one of these. Remove an item once i
 
 - **Tighter network access:** the machine-wide `sbx` policy lets sandboxes reach more than the model server. The first version accepts this. How to restrict it is undecided.
 - **ChatGPT plan login:** planned for v0.2. A test with Pi passed, but the login gives access to the whole ChatGPT account, and token expiry is untested. [Issue #1](https://github.com/thoughtsre/rho-for-pi/issues/1) has the results and the steps.
-- **MCP servers and service keys:** designed in [mcp-and-service-keys.md](docs/architecture/mcp-and-service-keys.md), but not built. [Issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3) has the tests and decisions that come first.
 - **Keeping sessions:** whether rho should copy sessions to the host, so that they outlast the sandbox.
 - **Git in linked worktrees:** Git doesn't work there, because the main `.git` isn't mounted. If it is ever mounted, `git worktree prune` can disconnect other worktrees. See ADR-004.
 - **Returning skill edits:** whether changes Pi makes to a copied skill should reach the project's fork.
-- **GitHub access:** the sprint workflows call `gh`, which needs a token. `sbx secret set` could supply one without putting it in the sandbox.
+- **GitHub access:** the sprint workflows call `gh`, which needs a token. A service key from [ADR-013](docs/decisions/013-profiles-choose-mcp-servers-and-keys.md) could supply one to `gh`, and to Git over HTTPS. Neither has been tried with GitHub.
 - **Extensions with npm dependencies:** rho refuses them, because it can't install their packages.
 - **Moving the model server:** an existing sandbox keeps its old network rule. How rho replaces it is undecided.
 - **Shared repo folders:** how to handle packages such as `node_modules` in a repo used by both macOS and the Linux sandbox.

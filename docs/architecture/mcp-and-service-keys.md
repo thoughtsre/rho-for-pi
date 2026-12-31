@@ -1,6 +1,6 @@
 # MCP servers and service keys
 
-**Status:** designed, not built. The formats, commands and launch steps below don't exist yet. Only one part is in place: rho creates sandboxes with `--static-mcp none`. [Issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3) has the open questions and build steps.
+**Status:** designed, not built. The formats, commands and launch steps below don't exist yet. Only one part is in place: rho creates sandboxes with `--static-mcp none`. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) has the decisions, and [issue #3](https://github.com/thoughtsre/rho-for-pi/issues/3) the build steps.
 
 ## Goal
 
@@ -68,7 +68,7 @@ The gateway's requests don't pass through the sandbox's network rules. In a test
 
 ### What a random placeholder doesn't do
 
-A sandbox without the placeholder can reach the service, but can't use the key. This is weaker than the [block for model servers](../decisions/011-profiles-choose-models.md#blocking): a sandbox that saved the placeholder can use the key until the user replaces it. Whether that is enough is still open.
+A sandbox without the placeholder can reach the service, but can't use the key. This is weaker than the [block for model servers](../decisions/011-profiles-choose-models.md#blocking): a sandbox that saved the placeholder can use the key until the user replaces it. [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md) accepts this.
 
 ## Proposed formats
 
@@ -110,7 +110,7 @@ rho profile edit research --keys FIRECRAWL_API_KEY --mcp-servers linear
 - `rho key add` chooses the placeholder and starts `sbx secret set-custom`, which asks for the key.
 - `--header` names the request header, if it isn't one that `sbx` replaces by default.
 - `rho key list` and `rho key remove` cover these keys as well as model keys.
-- The user registers a remote server with `sbx mcp add`. Whether rho gets its own command for this is open.
+- The user registers a remote server with `sbx mcp add`. `rho mcp list` shows them.
 
 ## Changes to the launch sequence
 
@@ -133,7 +133,7 @@ The numbers are the steps in the [system overview](system-overview.md#launch-seq
 - **A key in the URL or the body:** `sbx` replaces a placeholder only in request headers.
 - **Signed requests, such as AWS:** the client needs the real key to compute the signature.
 - **Database passwords:** the connection isn't an HTTP request.
-- **Basic authentication, probably:** the client encodes the placeholder, so the proxy can't recognize it.
+- **Replies compressed with Brotli or deflate:** the proxy can't look for the key in them, so it answers with a 502.
 - **An OAuth login from inside the sandbox:** Pi would store the real token there. Use the gateway for these servers.
 
 A remote MCP server on the gateway can cover some of these, if the service offers one.
@@ -143,6 +143,7 @@ A remote MCP server on the gateway can cover some of these, if the service offer
 - Anything in the sandbox can use the project's servers and keys. It can spend money, and act with the user's login.
 - A server receives what Pi sends it, which can include code from the workspace.
 - The results of a tool are untrusted text, and can contain instructions for Pi.
+- The gateway doesn't hide a server's key if the server repeats it in a reply. The proxy does.
 
 ## Alternatives rejected
 
@@ -170,14 +171,7 @@ Tested on 30 and 31 December 2026, with `sbx` 0.57.0, Pi 1.12.0 and DeepWiki, a 
 
 `sbx inspect` shows a mode for each sandbox. It stays `static` for a sandbox created with `none`. It changes to `dynamic` when a server that was named at creation is detached, although the sandbox still can't attach servers. So rho should check the list of servers, not the mode.
 
-### Known only from documentation
-
-- The gateway can hold a key for a header, or an OAuth login.
-- After a key for a gateway header changes, `sbx daemon restart` applies it.
-- `sbx run -e` sets variables for a session in an existing sandbox.
-- The proxy hides a key in responses. It returns a 502 for a response where it can't.
-- Pi replaces `${NAME}` in the `env` and `headers` of `mcp.json`.
-- Custom secrets are experimental in `sbx`. Docker's documentation doesn't list Pi among the agents that work with the gateway.
+The later tests, of keys, logins and local servers, are in [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md#test-results).
 
 ## Sources
 
