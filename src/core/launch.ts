@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { UserError } from "./errors.ts";
 import { listFolder } from "./files.ts";
 import { writeJson } from "./json.ts";
+import {
+  type LocalServer,
+  neededVariables,
+  readLocalServers,
+} from "./local-servers.ts";
 import { type ModelSelection, readSelection } from "./models.ts";
 import { sandboxName } from "./names.ts";
 import { storagePaths } from "./paths.ts";
@@ -163,6 +168,8 @@ export interface Allowed {
   models: ModelSelection;
   /** Its API keys for other services. */
   keys: ServiceKey[];
+  /** The MCP servers that Pi starts in the sandbox, by name. */
+  localServers: Record<string, LocalServer>;
 }
 
 /** Check everything that could stop a launch, before touching a sandbox. */
@@ -178,7 +185,8 @@ export async function checkTarget(
   for (const extension of await listFolder(extensions)) {
     await assertNoDependencies(join(extensions, extension));
   }
-  return { models, keys };
+  const localServers = await readLocalServers(project.dir);
+  return { models, keys, localServers };
 }
 
 /**
@@ -187,7 +195,7 @@ export async function checkTarget(
  */
 export async function prepareSandbox(
   { project, folder, linkedWorktree }: Target,
-  { models, keys }: Allowed,
+  { models, keys, localServers }: Allowed,
   {
     sandboxes,
     notify,
@@ -210,6 +218,17 @@ export async function prepareSandbox(
     );
   }
 
+  const variables = variablesOf(keys, project.env);
+  for (const [server, entry] of Object.entries(localServers)) {
+    const unset = neededVariables(entry).filter(
+      (variable) => !Object.hasOwn(variables, variable),
+    );
+    if (unset.length === 0) continue;
+    notify(
+      `The MCP server ${server} won't start, because this project has no key or variable ${unset.join(" or ")}. A profile can list it with --keys or --env.`,
+    );
+  }
+
   // These steps are safe to repeat, so a half-finished setup repairs itself.
   report?.({ type: "started", step: "copy" });
   const { copies, shared } = await resourceCopies(project.dir);
@@ -229,6 +248,7 @@ export async function prepareSandbox(
     settings: project.settings,
     packages: project.packages.map(({ source }) => source),
     files: shared,
+    mcpServers: localServers,
   });
   report?.({ type: "done", step: "copy" });
   report?.({ type: "started", step: "network" });
@@ -254,7 +274,8 @@ async function resourceCopies(
   await createResourceFolders(dir);
   const copies: Copy[] = [];
   const shared: string[] = [];
-  for (const { folder, sharedWithPi } of RESOURCE_TYPES) {
+  for (const { folder, sharedWithPi, merged } of RESOURCE_TYPES) {
+    if (merged) continue;
     const from = join(dir, folder);
     if (!sharedWithPi) {
       copies.push({ from, to: `${PI_FOLDER}/${folder}` });

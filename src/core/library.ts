@@ -11,12 +11,14 @@ import {
 } from "./files.ts";
 import { withHistory } from "./history.ts";
 import { isObject, readJson, writeJson } from "./json.ts";
+import { readLocalServer } from "./local-servers.ts";
 import { latestVersion } from "./npm.ts";
 import { type Approve, hashTrees } from "./plan.ts";
 import {
   assertGroupName,
   assertNoDependencies,
   isResourceName,
+  isUserOnly,
   PACKAGE_FOLDER,
   PACKAGE_TYPE,
   type PackageSource,
@@ -26,6 +28,7 @@ import {
   RESOURCE_TYPES,
   type ResourceType,
   type Scope,
+  USER_ONLY,
   unpinnedName,
 } from "./resources.ts";
 
@@ -337,6 +340,8 @@ async function readUseCase(libraryDir: string, name: string): Promise<UseCase> {
   ) {
     throw new UserError(`${file}: repoLevel must be a list of paths`);
   }
+  const wrong = repoLevel.find(isUserOnly);
+  if (wrong) throw new UserError(`${file}: ${wrong} ${USER_ONLY}`);
   try {
     return { packages: parsePackages(data.packages), repoLevel };
   } catch (error) {
@@ -389,7 +394,7 @@ async function readSource(
     assertGroupName("use-case", name);
     return readUseCaseFolder(path, name, skipped);
   }
-  if (type.name === "extension") await assertNoDependencies(path);
+  await assertUsable(type, path);
   return [
     {
       key: resourceKey(type, path),
@@ -397,6 +402,12 @@ async function readSource(
       tree: await readTree(path),
     },
   ];
+}
+
+/** Refuse a resource that wouldn't work in Pi, or isn't safe to give it. */
+async function assertUsable(type: ResourceType, path: string): Promise<void> {
+  if (type.name === "extension") await assertNoDependencies(path);
+  if (type.merged) await readLocalServer(path);
 }
 
 async function readPackage(
@@ -480,7 +491,7 @@ async function findType(
 }
 
 function article(name: string): string {
-  return /^[aeiou]/.test(name) ? `an ${name}` : `a ${name}`;
+  return /^([aeiou]|mcp)/.test(name) ? `an ${name}` : `a ${name}`;
 }
 
 async function refuseSymlink(path: string): Promise<void> {
@@ -534,7 +545,12 @@ async function readUseCaseFolder(
         }
         const key = resourceKey(type, path);
         const tree = await readTree(path);
-        const scope = repoKeys.includes(key) ? "repo" : "user";
+        const isRepoLevel = repoKeys.includes(key);
+        if (isRepoLevel && isUserOnly(key)) {
+          skipped.push(`${shown(join(place, name))}: ${USER_ONLY}`);
+          continue;
+        }
+        const scope = isRepoLevel ? "repo" : "user";
         // Without a repo-level.json, the library keeps the scope it has.
         incoming.push({ key, useCase, tree, ...(scopes && { scope }) });
       }
@@ -551,7 +567,7 @@ async function findProblem(
   if (!(await type.matches(path))) return `not ${type.shape}`;
   try {
     resourceKey(type, path);
-    if (type.name === "extension") await assertNoDependencies(path);
+    await assertUsable(type, path);
     return undefined;
   } catch (error) {
     if (!(error instanceof UserError)) throw error;

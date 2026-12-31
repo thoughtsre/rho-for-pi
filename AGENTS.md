@@ -64,7 +64,7 @@ Add other folders only when there is real content for them.
 
 ## Key concepts
 
-- **Resource:** anything a profile can pick: a skill, extension, prompt, agent, workflow, script or package.
+- **Resource:** anything a profile can pick: a skill, extension, prompt, agent, workflow, script, local MCP server or package.
 - **Library:** the user's resources, grouped by use-case, such as `coding`.
 - **Profile:** a template that picks resources and Pi settings for a kind of work.
 - **Project:** a forked copy of a profile applied to one repo or plain folder, plus its past sessions.

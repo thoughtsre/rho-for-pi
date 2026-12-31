@@ -34,7 +34,7 @@ export const USE_CASE_FILE =
 export const MODELS = "models.json";
 
 /** Types that run code in the sandboxes of the projects that get them. */
-const CODE_TYPES = ["extension", "workflow", "script", "package"];
+const CODE_TYPES = ["extension", "workflow", "script", "mcp", "package"];
 
 /** Everything that changed, with what the user should look at first in front. */
 export function findChanges(before: Settings, after: Settings): Change[] {

@@ -528,3 +528,40 @@ test("chooses keys and variables with options, or from a list", async () => {
     'no variable "NOPE"',
   );
 });
+
+test("adds a local MCP server, which can only be user-level", async () => {
+  const server = '{"command":"npx","args":["-y","search-mcp@1.2.3"]}';
+  write(home, "web/mcp/search.json", server);
+  write(home, "web/mcp/loose.json", '{"command":"npx","args":["x"]}');
+  write(home, "web/mcp/team.json", server);
+  write(home, "web/skills/find/SKILL.md");
+  const repoLevel = { common: [], "": ["mcp/team.json"] };
+  write(home, "web/repo-level.json", JSON.stringify({ repo_level: repoLevel }));
+  const { out } = await rho("resource add web");
+  expect(out).toContain("web/mcp/search.json");
+  expect(out).toMatch(/Skipped:\n(.*\n)*.*loose.json: .*exact version/);
+  expect(out).toMatch(/team.json: is a local MCP server/);
+  await expect(
+    rho("resource add web/mcp/loose.json --use-case web"),
+  ).rejects.toThrow("exact version");
+  await rho("resource add web/mcp/search.json --use-case web --type mcp");
+
+  await rho("profile create web --add web --repo-level web");
+  expect(profile("web").resources).toEqual([
+    { resource: "web/skills/find", scope: "repo" },
+    { resource: "web/mcp/search.json", scope: "user" },
+  ]);
+  await expect(
+    rho("profile edit web --repo-level web/mcp/search.json"),
+  ).rejects.toThrow("it can only be user-level");
+});
+
+test("two local servers can't have names that Pi takes for one", async () => {
+  const server = '{"command":"a"}';
+  write(home, "one/mcp/my-server.json", server);
+  write(home, "two/mcp/my_server.json", server);
+  await rho("resource add one two");
+  await expect(rho("profile create both --add one two")).rejects.toThrow(
+    "have the same name",
+  );
+});

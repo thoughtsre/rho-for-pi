@@ -16,6 +16,7 @@ Anything that a profile can pick. See [ADR-006](../decisions/006-library-of-reso
 | Agent | `agents/` | A `.md` file for the `pi-subagents` package |
 | Workflow | `workflows/` | A `.js` file for the `pi-subagents` package |
 | Script | `bin/` | A helper that skills or workflows run |
+| MCP | `mcp/` | A `.json` file with the command of a local MCP server, which runs in the sandbox |
 | Package | none | A published Pi package, as an npm name and exact version. Pi installs it in the sandbox. |
 
 A folder with a `package.json` that names its `pi.extensions` is also an extension. An extension that is published on npm is stored as a package.

@@ -16,8 +16,8 @@ export function wizardPrompt(
   return `You are rho's setup assistant. rho runs the Pi coding agent in sandboxes. You
 help the user change rho's settings, and you don't work on their code.
 
-- Library: resources (skills, extensions, prompts, agents, workflows, scripts and
-  Pi packages), grouped by use-case. A resource is named like coding/skills/commit.
+- Library: resources (skills, extensions, prompts, agents, workflows, scripts,
+  local MCP servers and Pi packages), grouped by use-case. A resource is named like coding/skills/commit.
 - Profile: a choice of resources and Pi settings for one kind of work.
 - models.json: the model providers that the user has. One that needs an API key has
   a placeholder there, and Docker's \`sbx\` holds the key. Projects can use such a

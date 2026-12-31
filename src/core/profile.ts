@@ -14,11 +14,13 @@ import { parseModelList } from "./models.ts";
 import {
   assertGroupName,
   isResourceName,
+  isUserOnly,
   PACKAGE_FOLDER,
   type PackageSource,
   parsePackages,
   RESOURCE_TYPES,
   type Scope,
+  USER_ONLY,
 } from "./resources.ts";
 import {
   parseServices,
@@ -134,15 +136,25 @@ function parseEntry(entry: unknown): Profile["resources"][number] {
   if (scope !== "user" && scope !== "repo") {
     throw new UserError(`${resource} needs a scope, "user" or "repo"`);
   }
+  if (scope === "repo" && isUserOnly(keyOf(resource))) {
+    throw new UserError(`${resource} ${USER_ONLY}`);
+  }
   return { resource, scope };
+}
+
+/** Such as `skills/commit` for `coding/skills/commit`. */
+function keyOf(id: string): string {
+  return id.slice(id.indexOf("/") + 1);
 }
 
 /** Two resources of one type can't share a name, because Pi has one folder. */
 function findClash(ids: string[]): string | undefined {
   const seen = new Map<string, string>();
   for (const id of ids) {
-    // macOS doesn't tell file names apart by case.
-    const key = id.slice(id.indexOf("/") + 1).toLowerCase();
+    // macOS doesn't tell file names apart by case, and Pi doesn't tell a dash
+    // from an underscore in the name of an MCP server.
+    const name = keyOf(id).toLowerCase();
+    const key = isUserOnly(name) ? name.replaceAll("_", "-") : name;
     const other = seen.get(key);
     if (other === id) return `${id} is listed twice.`;
     if (other) return `${other} and ${id} have the same name. Pick one.`;
@@ -350,6 +362,10 @@ function changeScopes(
   return resources.map(({ resource, scope }) => {
     const repo = decide(toNamed(resource), repoLevel, userLevel);
     if (repo === undefined) return { resource, scope };
+    // A whole use-case can be repo-level, and leaves these where they are.
+    if (isUserOnly(keyOf(resource)) && !repoLevel.includes(resource)) {
+      return { resource, scope };
+    }
     return { resource, scope: repo ? "repo" : "user" };
   });
 }

@@ -51,12 +51,12 @@ React ──► Rust ──► the app's own Node and rho ──► core
 │   ├── use-cases/<name>/
 │   │   ├── use-case.json     # packages, and which resources are repo-level
 │   │   ├── skills/  extensions/  prompts/
-│   │   └── agents/  workflows/  bin/
+│   │   └── agents/  workflows/  bin/  mcp/
 │   └── profiles/<name>.json
 └── projects/<id>/            # one Git repo per project
     ├── project.json
     ├── skills/  extensions/  prompts/
-    └── agents/  workflows/  bin/
+    └── agents/  workflows/  bin/  mcp/
 ```
 
 A project's six resource folders are copied into the sandbox at launch. They have the same names in Pi's own folder, `~/.pi/agent`.
@@ -135,5 +135,6 @@ The sandbox protects only what isn't shared with it. The rules that follow from 
 - **The machine-wide `sbx` policy also applies.** It can allow many destinations beyond the model server, and rho's rules only add to it. The first version accepts this.
 - **An API key never enters the sandbox, but code there can use it.** In a project that lists a model with a key, anything in the sandbox can call that server and spend money. The block covers a whole server, not single models.
 - **A service key works wherever its placeholder is known.** Unlike a model server, rho doesn't block the service in other projects. The placeholder is random, and only a project that lists the key gets it. See [ADR-013](../decisions/013-profiles-choose-mcp-servers-and-keys.md).
+- **A local MCP server is code in the sandbox.** Pi starts it there, never on the host. It sees Pi's variables, so a key there is only a placeholder.
 - **Code in a new sandbox can't attach MCP servers.** By default, it could attach any server registered with `sbx`, and use its login. Network rules don't limit this traffic. Sandboxes from rho 0.1.2 or earlier stay open until they are reset. See [MCP servers and service keys](mcp-and-service-keys.md).
 - **Extensions run inside the Pi process with its full permissions.** They can use anything the sandbox can reach, including the model server.

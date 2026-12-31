@@ -57,11 +57,18 @@ export interface PiSetup {
   packages: string[];
   /** Files that rho copied to folders it shares with Pi, such as `bin/x`. */
   files: string[];
+  /** Entries for Pi's mcp.json, by the name of the server. */
+  mcpServers: JsonObject;
 }
+
+/** What the last merge set, and what was there before. */
+type Replaced = Record<string, { value: unknown; was?: unknown }>;
 
 /** What the last merge did, so that the next one can undo it. */
 interface MergeState {
-  settings: Record<string, { value: unknown; was?: unknown }>;
+  settings: Replaced;
+  /** Missing in what an older rho wrote. */
+  mcpServers?: Replaced;
   packages: string[];
   files: string[];
 }
@@ -103,23 +110,49 @@ function merge(
     packages: wanted.packages,
     files: wanted.files,
   };
+  /**
+   * Undo what the last merge set in `target`, and set what is wanted now. With
+   * `keepEdits`, a value that was changed inside the sandbox since then stays.
+   */
+  const mergeInto = (
+    target: Record<string, unknown>,
+    before: Replaced,
+    entries: Record<string, unknown>,
+    keepEdits: boolean,
+  ): Replaced => {
+    const set: Replaced = {};
+    for (const [key, { value, was }] of Object.entries(before)) {
+      if (Object.hasOwn(entries, key)) continue;
+      if (keepEdits && !same(target[key], value)) continue;
+      if (was === undefined) delete target[key];
+      else target[key] = was;
+    }
+    for (const [key, value] of Object.entries(entries)) {
+      const earlier = Object.hasOwn(before, key)
+        ? before[key]
+        : { was: target[key] };
+      set[key] = { value, was: earlier?.was };
+      target[key] = value;
+    }
+    return set;
+  };
+
   const settings: Record<string, unknown> = read("settings.json") ?? {};
   const before = JSON.stringify(settings);
+  next.settings = mergeInto(settings, last.settings, wanted.settings, true);
 
-  for (const [key, { value, was }] of Object.entries(last.settings)) {
-    // Leave a value that was changed inside the sandbox since then.
-    if (Object.hasOwn(wanted.settings, key) || !same(settings[key], value)) {
-      continue;
-    }
-    if (was === undefined) delete settings[key];
-    else settings[key] = was;
-  }
-  for (const [key, value] of Object.entries(wanted.settings)) {
-    const earlier = Object.hasOwn(last.settings, key)
-      ? last.settings[key]
-      : { was: settings[key] };
-    next.settings[key] = { value, was: earlier?.was };
-    settings[key] = value;
+  const mcp: Record<string, unknown> = read("mcp.json") ?? {};
+  const mcpBefore = JSON.stringify(mcp);
+  // The image's entry for the gateway is in here too, and stays.
+  const servers = (mcp.mcpServers ?? {}) as Record<string, unknown>;
+  next.mcpServers = mergeInto(
+    servers,
+    last.mcpServers ?? {},
+    wanted.mcpServers,
+    false,
+  );
+  if (mcp.mcpServers || Object.keys(servers).length > 0) {
+    mcp.mcpServers = servers;
   }
 
   const sourceOf = (entry: string | { source: string }) =>
@@ -144,6 +177,7 @@ function merge(
     fs.rmSync(`${folder}/${file}`, { recursive: true, force: true });
   }
   if (JSON.stringify(settings) !== before) write("settings.json", settings);
+  if (JSON.stringify(mcp) !== mcpBefore) write("mcp.json", mcp);
   write(stateFile, next);
 }
 

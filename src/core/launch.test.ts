@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { UserError } from "./errors.ts";
 import { init } from "./init.ts";
 import { type LaunchEvent, launch, prepareLaunch } from "./launch.ts";
+import { listProjects } from "./project.ts";
 import { fakeSandboxes, git, tempHome, write } from "./test-helpers.ts";
 
 let home: string;
@@ -51,7 +52,7 @@ test("creates the sandbox once, and copies files in at every launch", async () =
       (name) =>
         `replace /home/agent/.pi/agent/${name} with ${project.dir}/${name}`,
     ),
-    'merge {"settings":{},"packages":[],"files":[]}',
+    'merge {"settings":{},"packages":[],"files":[],"mcpServers":{}}',
     "allow models.example:443",
     "pi --model local/m --continue",
   ]);
@@ -77,7 +78,7 @@ test("passes on packages and settings, and copies scripts one by one", async () 
   );
   expect(fake.calls.some((call) => call.includes(`${bin} `))).toBe(false);
   expect(fake.calls).toContain(
-    'merge {"settings":{"hideThinkingBlock":true},"packages":["npm:ms@2.1.3"],"files":["bin/test-slot"]}',
+    'merge {"settings":{"hideThinkingBlock":true},"packages":["npm:ms@2.1.3"],"files":["bin/test-slot"],"mcpServers":{}}',
   );
 });
 
@@ -377,6 +378,8 @@ test("a model that the project may not use falls back to its first", async () =>
   expect(messages.join()).toContain("can't use paid/p any more");
 });
 
+const listAll = () => listProjects(join(home, ".config/rho/projects"));
+
 const PLACEHOLDER = `sbx-rho-${"0".repeat(32)}`;
 
 /** Adds a key for these hosts. Resolves to a project that has `fields`. */
@@ -446,4 +449,37 @@ test("a model server stays blocked, whatever hosts a key has", async () => {
     "allow *.x.example:443",
     `block ${PAID}`,
   ]);
+});
+
+const SERVER = {
+  command: "npx",
+  args: ["-y", "search-mcp@1.2.3"],
+  env: { KEY: "\u0024{SEARCH_API_KEY}" },
+};
+
+test("merges local servers into Pi's setup, and never copies them", async () => {
+  await withServiceKey(["a.example"], { keys: ["SEARCH_API_KEY"] });
+  const { dir } = (await listAll())[0] ?? { dir: "" };
+  write(dir, "mcp/search.json", JSON.stringify(SERVER));
+  await runLaunch();
+  const setup = { settings: {}, packages: [], files: [] };
+  const merged = { ...setup, mcpServers: { search: SERVER } };
+  expect(fake.calls).toContain(`merge ${JSON.stringify(merged)}`);
+  expect(fake.calls.join()).not.toContain("/mcp");
+  expect(messages.join()).not.toContain("won't start");
+});
+
+test("says which local server lacks a variable", async () => {
+  await withServiceKey(["a.example"], {});
+  const { dir } = (await listAll())[0] ?? { dir: "" };
+  write(dir, "mcp/search.json", JSON.stringify(SERVER));
+  expect(await runLaunch()).toBe(7);
+  expect(messages.join()).toContain(
+    "search won't start, because this project has no key or variable SEARCH_API_KEY",
+  );
+
+  write(dir, "mcp/search.json", '{"url":"https://a.example/mcp"}');
+  fake.calls.length = 0;
+  await expect(runLaunch()).rejects.toThrow("sbx mcp add");
+  expect(fake.calls).toEqual([]);
 });

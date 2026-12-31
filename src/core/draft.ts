@@ -20,6 +20,7 @@ import {
 } from "./files.ts";
 import { gitEnvironment, withHistory } from "./history.ts";
 import { type FileResource, isFileResource, readLibrary } from "./library.ts";
+import { readLocalServer } from "./local-servers.ts";
 import { parseProviders, readModelConfig, replaceModels } from "./models.ts";
 import { storagePaths } from "./paths.ts";
 import { hashTrees } from "./plan.ts";
@@ -28,6 +29,7 @@ import {
   assertGroupName,
   assertNoDependencies,
   isResourceName,
+  isUserOnly,
 } from "./resources.ts";
 import { oneLine, showHidden } from "./text.ts";
 
@@ -241,6 +243,7 @@ async function assertExpected(
     if (resource.type === "extension") {
       await assertNoDependencies(resource.path);
     }
+    if (isUserOnly(`${resource.folder}/`)) await readLocalServer(resource.path);
   }
   for (const item of before.library.filter(isFileResource)) {
     if (files.some(({ id }) => id === item.id)) continue;

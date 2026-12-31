@@ -93,13 +93,38 @@ This is Pi's own format. [`rho model add`](cli.md#adding-models) writes it, and 
 
 | Part | Used for |
 | --- | --- |
-| `skills/`, `extensions/`, `prompts/`, `agents/`, `workflows/` and `bin/` | Resources. They can be directly in the folder, or in its `common/` or `pi/` folder. |
+| `skills/`, `extensions/`, `prompts/`, `agents/`, `workflows/`, `bin/` and `mcp/` | Resources. They can be directly in the folder, or in its `common/` or `pi/` folder. |
 | `packages` in `pi/extensions.json` | Packages |
 | `repo_level.common` and `repo_level.pi` in `repo-level.json` | Which resources of that folder are repo-level |
 
 - `.git`, `node_modules` and `.DS_Store` are never copied.
 - rho refuses symlinks, and one name in both `common/` and `pi/`.
 - An extension whose `package.json` lists `dependencies` is skipped, because rho can't install them.
+- A local MCP server that rho refuses is skipped too, and so is one in `repo-level.json`.
+
+### Local MCP server: `mcp/<name>.json`
+
+Pi starts a local MCP server itself, inside the sandbox. The file has that server's entry for Pi's `mcp.json`, without its name:
+
+```json
+{
+  "command": "npx",
+  "args": ["-y", "firecrawl-mcp@1.2.3"],
+  "env": { "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}" }
+}
+```
+
+- A launch merges the entry into Pi's `mcp.json` in the sandbox, under the file's name. It keeps the entries that rho didn't add, and takes out those that the project no longer has.
+- `${NAME}` takes the value of one of the project's [keys or variables](#keys-and-variables-in-a-profile). If the project has none with that name, the launch says so, and Pi starts without that server.
+- The other fields are Pi's own, such as `cwd` and `timeout`.
+- The type can only be user-level.
+
+rho refuses:
+
+- An entry with a `url`. Such a server is a remote one.
+- A package for `npx`, `bunx` or `uvx` without an exact version.
+- A plain value for a variable that looks like a key.
+- A file name with anything but letters, digits, dashes and underscores, and the name `mcp-gateway`.
 
 ## Profile: `library/profiles/<name>.json`
 
@@ -183,7 +208,7 @@ These fields are optional:
 
 ### Resource folders
 
-`skills/`, `extensions/`, `prompts/`, `agents/`, `workflows/` and `bin/` sit next to `project.json`. A profile fills them, and the user can add to them by hand. rho copies them into the sandbox at every launch.
+`skills/`, `extensions/`, `prompts/`, `agents/`, `workflows/` and `bin/` sit next to `project.json`. A profile fills them, and the user can add to them by hand. rho copies them into the sandbox at every launch. `mcp/` is there too, and rho [merges it](#local-mcp-server-mcpnamejson) instead.
 
 - Copy items in, rather than linking to them. A symlink to another host folder won't work in the sandbox.
 - rho refuses to launch with an extension whose `package.json` lists `dependencies`, because it can't install them.

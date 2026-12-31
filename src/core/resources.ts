@@ -14,7 +14,15 @@ export interface ResourceType {
   matches: (path: string) => Promise<boolean>;
   /** Pi keeps files of its own in this folder, so never replace all of it. */
   sharedWithPi?: boolean;
+  /**
+   * rho merges these files into one of Pi's, instead of copying them. So they
+   * can't go to the repo's own `.pi/`.
+   */
+  merged?: boolean;
 }
+
+/** Local MCP servers, which rho merges into Pi's mcp.json. */
+export const LOCAL_SERVER_FOLDER = "mcp";
 
 /** The resource types that are files. To support another one, add it here. */
 export const RESOURCE_TYPES: readonly ResourceType[] = [
@@ -56,7 +64,24 @@ export const RESOURCE_TYPES: readonly ResourceType[] = [
     matches: (path) => isFile(path, ""),
     sharedWithPi: true,
   },
+  {
+    name: "mcp",
+    folder: LOCAL_SERVER_FOLDER,
+    shape: "a .json file with the command of a local MCP server",
+    matches: (path) => isFile(path, ".json"),
+    merged: true,
+  },
 ];
+
+/** Whether a resource has to be user-level. Takes a key such as `mcp/x.json`. */
+export function isUserOnly(key: string): boolean {
+  const type = RESOURCE_TYPES.find(({ folder }) =>
+    key.startsWith(`${folder}/`),
+  );
+  return type?.merged ?? false;
+}
+
+export const USER_ONLY = "is a local MCP server, so it can only be user-level";
 
 /** Published Pi packages are resources too, but Pi installs them itself. */
 export const PACKAGE_TYPE = "package";
@@ -120,6 +145,11 @@ export function packageSource(
     text,
   );
   return isPackage ? `npm:${text}` : undefined;
+}
+
+/** Whether text names an npm package with an exact version, as npx takes it. */
+export function isPinned(text: string): boolean {
+  return PINNED.test(`npm:${text}`);
 }
 
 /** The name in a package source without a version. Undefined for any other. */

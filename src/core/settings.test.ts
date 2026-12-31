@@ -30,7 +30,8 @@ const read = () =>
 
 /** Runs the script as the sandbox does, but on this machine. */
 function merge(wanted: Partial<PiSetup> = {}) {
-  const setup = { settings: {}, packages: [], files: [], ...wanted };
+  const empty = { settings: {}, packages: [], files: [], mcpServers: {} };
+  const setup = { ...empty, ...wanted };
   const args = ["-e", MERGE_SCRIPT, folder, JSON.stringify(setup)];
   execFileSync(process.execPath, args, { stdio: "pipe" });
   return read();
@@ -87,6 +88,46 @@ test("deletes files that rho copied earlier, and no others", () => {
   expect(existsSync(join(folder, "bin/test-slot"))).toBe(false);
   expect(existsSync(join(folder, "bin/other"))).toBe(true);
   expect(existsSync(join(folder, "bin/fd"))).toBe(true);
+});
+
+const GATEWAY = { "mcp-gateway": { url: "http://gateway/mcp" } };
+const saveServers = (mcpServers: object) =>
+  write(folder, "mcp.json", JSON.stringify({ mcpServers, other: 1 }));
+const servers = () => {
+  const file = JSON.parse(readFileSync(join(folder, "mcp.json"), "utf8"));
+  expect(file.other).toBe(1);
+  return file.mcpServers;
+};
+
+test("adds local servers, and keeps the gateway and Pi's own", () => {
+  const own = { own: { command: "own" }, a: { command: "old" } };
+  saveServers({ ...GATEWAY, ...own });
+  const [a, b] = [{ command: "a" }, { command: "b" }];
+  merge({ mcpServers: { a, b } });
+  merge({ mcpServers: { a, b } });
+  expect(servers()).toEqual({ ...GATEWAY, ...own, a, b });
+  merge({ mcpServers: { a } });
+  expect(servers()).toEqual({ ...GATEWAY, ...own, a });
+  merge();
+  expect(servers()).toEqual({ ...GATEWAY, ...own });
+});
+
+test("takes back a server even if Pi changed it", () => {
+  saveServers(GATEWAY);
+  merge({ mcpServers: { a: { command: "a" } } });
+  saveServers({ ...GATEWAY, a: { command: "a", enabled: false } });
+  merge();
+  expect(servers()).toEqual(GATEWAY);
+});
+
+test("reads what an older rho recorded, and needs no mcp.json", () => {
+  const state = { settings: {}, packages: [], files: [] };
+  write(folder, "rho-state.json", JSON.stringify(state));
+  merge();
+  expect(existsSync(join(folder, "mcp.json"))).toBe(false);
+  merge({ mcpServers: { a: { command: "a" } } });
+  const file = readFileSync(join(folder, "mcp.json"), "utf8");
+  expect(JSON.parse(file)).toEqual({ mcpServers: { a: { command: "a" } } });
 });
 
 test("works without a settings.json, and stops at a broken one", () => {
