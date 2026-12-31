@@ -2,12 +2,15 @@ import { useState } from "react";
 import { Button, Icon, Notice, Select, Sheet, Table } from "../design/index.ts";
 import type { Check } from "../rho/client.ts";
 import {
+  useKeys,
   useLoaded,
+  useMcpServers,
   useModels,
   useProjects,
   useRho,
   useTask,
 } from "../rho/context.tsx";
+import { type ServiceRef, serviceProblem } from "../rho/services.ts";
 import {
   capital,
   count,
@@ -20,6 +23,7 @@ import {
 import { useEnterKey } from "./enter-key.tsx";
 import { Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
+import { FixService } from "./service-problems.tsx";
 
 const RESULTS = {
   pass: { icon: "check", word: "Passed" },
@@ -73,8 +77,8 @@ export function CheckSetup() {
       title="Check setup"
       about={
         <p className="check-about">
-          Would Pi have a model that works in this project? “Check again” may
-          start its sandbox to look, but changes nothing.
+          Would Pi have a model and services that work in this project? “Check
+          again” may start its sandbox to look, but changes nothing.
         </p>
       }
       gap={24}
@@ -218,6 +222,8 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
                 >
                   {isMissing(provider) ? "Enter key…" : "Replace key…"}
                 </Button>
+              ) : service && check.status !== "pass" ? (
+                <FixCheck service={service} />
               ) : (
                 (check.group === "models" || check.group === "sandbox") &&
                 check.status === "fail" && (
@@ -230,6 +236,22 @@ function Group({ title, checks }: { title: string; checks: Check[] }) {
         })}
       />
     </section>
+  );
+}
+
+/** What rho lists can be newer than the check. */
+function FixCheck({ service }: { service: ServiceRef }) {
+  const { data: keys } = useKeys();
+  const { data: servers } = useMcpServers();
+  const problem = serviceProblem(service, keys, servers);
+  return (
+    problem && (
+      <FixService
+        service={service}
+        problem={problem}
+        back={{ screen: "check" }}
+      />
+    )
   );
 }
 

@@ -43,6 +43,7 @@ import {
 import { NoGit } from "./new-project.tsx";
 import { Facts, Problem } from "./parts.tsx";
 import { useOpen } from "./route.tsx";
+import { ServiceNames, ServiceWarnings } from "./service-problems.tsx";
 
 type Workspace = ShownProject["workspaces"][number];
 type Open =
@@ -485,6 +486,9 @@ function ProjectModels({ models }: { models: string[] | undefined }) {
 function Contents({ project }: { project: ShownProject }) {
   const rho = useRho();
   const { defaultThinkingLevel: thinking, ...settings } = project.settings;
+  const hasServices = Boolean(
+    project.keys?.length || project.mcpServers?.length,
+  );
   const resources = [
     ...new Set([...project.resources, ...project.repoResources]),
   ];
@@ -510,10 +514,28 @@ function Contents({ project }: { project: ShownProject }) {
               )),
           ],
           ["Models", <ProjectModels key="models" models={project.models} />],
+          [
+            "Services",
+            hasServices && (
+              <ServiceNames
+                key="services"
+                keys={project.keys}
+                mcpServers={project.mcpServers}
+              />
+            ),
+          ],
+          ["Variables", Object.keys(project.env ?? {}).join(", ")],
           ["Thinking", thinking !== undefined && thinkingLabel(thinking)],
           ["Settings", Object.keys(settings).join(", ")],
         ]}
       />
+      {hasServices && (
+        <ServiceWarnings
+          keys={project.keys}
+          mcpServers={project.mcpServers}
+          back={{ screen: "project", id: project.id }}
+        />
+      )}
       <div>
         <Button
           size="sm"

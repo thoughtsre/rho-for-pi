@@ -560,6 +560,18 @@ export function demoData(): FakeData {
         message: "No answer. Check that the server is running.",
       },
       {
+        name: "Project's keys",
+        group: "services",
+        status: "pass",
+        message: "sbx has GITHUB_TOKEN.",
+      },
+      {
+        name: "Project's MCP servers",
+        group: "services",
+        status: "pass",
+        message: "linear can be used.",
+      },
+      {
         name: "openai-api (api.openai.com:443) from the sandbox",
         group: "sandbox",
         provider: "openai-api",

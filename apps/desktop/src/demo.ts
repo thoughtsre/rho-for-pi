@@ -4,6 +4,7 @@ import {
   createFakeRho,
   demoData,
   type FakeData,
+  mcpServer,
   officeServer,
   openAiServer,
 } from "./rho/fake.ts";
@@ -79,6 +80,45 @@ export const DEMOS: Record<string, Demo> = {
       profiles: [],
       launch: [{ type: "started", step: "folder" }],
       launchError: new RhoError("No model.", "no-allowed-model"),
+    }),
+  },
+  LaunchMissingService: {
+    route: DOCS,
+    data: ({ mcpServers, serviceKeys }) => ({
+      mcpServers: mcpServers.filter(({ name }) => name !== "linear"),
+      serviceKeys: serviceKeys.filter(
+        ({ variable }) => variable !== "GITHUB_TOKEN",
+      ),
+      launch: [{ type: "started", step: "folder" }],
+      launchError: new RhoError("rho has no such key.", "unknown-key"),
+    }),
+  },
+  LaunchOldSandbox: {
+    route: DOCS,
+    data: ({ launch }) => ({
+      launch: launch.slice(0, 4),
+      launchError: new RhoError("It is from an older rho.", "open-sandbox"),
+    }),
+  },
+  ProjectServices: {
+    route: { screen: "project", id: DOCS.id },
+    data: () => ({
+      mcpServers: [
+        mcpServer("linear", { host: "mcp.linear.app", status: "needs-login" }),
+      ],
+    }),
+  },
+  CheckServices: {
+    route: { screen: "check" },
+    data: ({ checks }) => ({
+      checks: [
+        ...checks.filter(({ status }) => status !== "fail"),
+        {
+          ...{ name: "Project's MCP servers", group: "services" },
+          ...{ status: "warn", service: { type: "server", name: "notion" } },
+          message: "notion needs you to sign in, with: rho mcp login notion",
+        },
+      ],
     }),
   },
   Library: { route: { screen: "library" } },

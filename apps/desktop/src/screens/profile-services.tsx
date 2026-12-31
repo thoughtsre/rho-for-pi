@@ -277,31 +277,30 @@ export function ServicesOf({
         const hasKey = known?.some((key) => key.variable === variable);
         const isKey = hasKey || looksSecret(variable);
         return (
-          <Notice
-            key={`${server} ${variable}`}
-            tone="warn"
-            action={
-              <Button
-                size="sm"
-                label={`Add ${variable}`}
-                disabled={!known}
-                onClick={() =>
-                  hasKey
-                    ? onUseKey(variable)
-                    : isKey
-                      ? onAddKey(variable)
-                      : onAddVariable(variable)
-                }
-              >
-                {hasKey ? "Add it" : "Add…"}
-              </Button>
-            }
-          >
-            <p className="reads">
-              {server} doesn’t start without{" "}
-              <span className="mono">{variable}</span>, which this profile
-              doesn’t have.
-            </p>
+          <Notice key={`${server} ${variable}`} tone="warn">
+            <div className="stack-2">
+              <p className="reads">
+                {server} doesn’t start without{" "}
+                <span className="mono">{variable}</span>, which this profile
+                doesn’t have.
+              </p>
+              <div>
+                <Button
+                  size="sm"
+                  label={`Add ${variable}`}
+                  disabled={!known}
+                  onClick={() =>
+                    hasKey
+                      ? onUseKey(variable)
+                      : isKey
+                        ? onAddKey(variable)
+                        : onAddVariable(variable)
+                  }
+                >
+                  {hasKey ? "Add it" : "Add…"}
+                </Button>
+              </div>
+            </div>
           </Notice>
         );
       })}

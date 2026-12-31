@@ -36,6 +36,81 @@ export function serverWarning({
   }
 }
 
+/** Why Pi can't use a service that a project lists. */
+export interface ServiceProblem {
+  is:
+    | "unknown-key"
+    | "no-key"
+    | "unknown-server"
+    | "host-server"
+    | "needs-login"
+    | "needs-key"
+    | "unsure";
+  text: string;
+  /** rho refuses to launch the project. */
+  stops: boolean;
+}
+
+/** Undefined if there is no problem, or if rho hasn't read the list yet. */
+export function serviceProblem(
+  { type, name }: ServiceRef,
+  keys: ListedKey[] | undefined,
+  servers: ListedServer[] | undefined,
+): ServiceProblem | undefined {
+  if (type === "key") {
+    if (!keys) return undefined;
+    const key = serviceKeys(keys)?.find(({ variable }) => variable === name);
+    if (!key)
+      return {
+        is: "unknown-key",
+        text: "rho has no key with this name.",
+        stops: true,
+      };
+    if (key.stored) return undefined;
+    return {
+      is: "no-key",
+      text: "sbx doesn’t have the key yet.",
+      stops: false,
+    };
+  }
+  if (!servers) return undefined;
+  const server = servers.find((item) => item.name === name);
+  if (!server)
+    return {
+      is: "unknown-server",
+      text: "This MCP server isn’t set up on this Mac.",
+      stops: true,
+    };
+  if (server.onHost)
+    return {
+      is: "host-server",
+      text: "It runs on this Mac, outside the sandbox, so projects can’t use it.",
+      stops: true,
+    };
+  switch (server.status) {
+    case "ready":
+      return undefined;
+    case "needs-login":
+      return {
+        is: "needs-login",
+        text: "Pi can’t use it until you sign in.",
+        stops: false,
+      };
+    case "needs-key":
+      return {
+        is: "needs-key",
+        text: "It needs a key that sbx doesn’t have. Remove the server in Services, and add it again with its key.",
+        stops: false,
+      };
+    case "unknown":
+      return {
+        is: "unsure",
+        text: "sbx doesn’t say whether it works.",
+        stops: false,
+      };
+  }
+}
+
 /**
  * The names that a profile can list. rho refuses a list with any other.
  * Undefined until rho has read the ones of this type.

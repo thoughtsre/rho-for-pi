@@ -1,5 +1,14 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, Icon, Notice, Sheet, Status, Tag } from "../design/index.ts";
+import { oneLine } from "../../../../src/core/text.ts";
+import {
+  Button,
+  Icon,
+  Notice,
+  Row,
+  Sheet,
+  Status,
+  Tag,
+} from "../design/index.ts";
 import type { ListedProvider } from "../rho/client.ts";
 import {
   useAbout,
@@ -19,8 +28,17 @@ import {
 } from "../rho/launches.tsx";
 import { capital, count, firstModel, folderName, list } from "../rho/text.ts";
 import { ResetSandbox } from "./delete-dialogs.tsx";
-import { SameCommand, useTerminalQuestion, WhyListed } from "./parts.tsx";
-import { useOpen } from "./route.tsx";
+import {
+  Problem,
+  SameCommand,
+  useTerminalQuestion,
+  WhyListed,
+} from "./parts.tsx";
+import { type Route, useOpen } from "./route.tsx";
+import { FixService, useMissingServices } from "./service-problems.tsx";
+
+/** A project lists a key or server that rho can't give it. */
+const MISSING_SERVICE = ["unknown-key", "unknown-server", "host-server"];
 
 /** One launch, step by step. Closes when Pi's terminal is open. */
 export function LaunchScreen({ id, folder }: { id: string; folder: string }) {
@@ -44,6 +62,8 @@ export function LaunchScreen({ id, folder }: { id: string; folder: string }) {
 
   if (!launch) return <Sheet />;
   const failed = phase === "failed";
+  const missesService =
+    failed && MISSING_SERVICE.includes(launch.error?.code ?? "");
   const noModel = failed && launch.error?.code === "no-allowed-model";
   return (
     <Sheet
@@ -64,6 +84,8 @@ export function LaunchScreen({ id, folder }: { id: string; folder: string }) {
     >
       {noModel ? (
         <NoModel launch={launch} />
+      ) : missesService ? (
+        <MissingServices launch={launch} />
       ) : (
         <section className="section narrow">
           {failed ? (
@@ -125,7 +147,12 @@ function LaunchStep({
       (launch.plan?.hosts.length ?? 1) === 1
         ? "Allow the model provider"
         : "Allow the model providers",
-      launch.plan && networkNote(launch.plan, servers),
+      launch.plan && (
+        <>
+          {networkNote(launch.plan, servers)}
+          {servicesNote(launch.plan)}
+        </>
+      ),
     ],
     open: [
       `Open Pi in ${terminal}`,
@@ -167,6 +194,15 @@ function networkNote(
   return `${allowed}. ${some ? "Other providers" : "Providers"} with an API key stay blocked.`;
 }
 
+/** The keys and servers that Pi gets, in the same step. */
+function servicesNote({
+  keys = [],
+  mcpServers = [],
+}: NonNullable<Launch["plan"]>): string {
+  const names = [...mcpServers, ...keys].map(oneLine);
+  return names.length > 0 ? ` Pi also gets ${list(names)}.` : "";
+}
+
 function sandboxNote(
   { was, error }: Launch,
   state: string,
@@ -174,7 +210,9 @@ function sandboxNote(
   if (state === "bad")
     return error?.code === "wrong-mounts"
       ? "It can open the wrong folders."
-      : undefined;
+      : error?.code === "open-sandbox"
+        ? "An older rho made it."
+        : undefined;
   if (state === "now") return "Making a new one can take a minute.";
   if (was === "missing") return "rho made a new one.";
   if (was === "stopped") return "It was stopped. Its sessions are still there.";
@@ -205,6 +243,15 @@ function Reason({ launch }: { launch: Launch }) {
       <Notice tone="error" title="rho won’t use this sandbox">
         It should only be able to open {name}, but it has other folders. Reset
         it to get a clean one.
+      </Notice>
+    );
+  }
+  if (error?.code === "open-sandbox") {
+    return (
+      <Notice tone="error" title="This sandbox is too open">
+        An older version of rho made it. Code inside can attach any MCP server
+        in sbx by itself, and use your logins. A new sandbox can’t. Reset it to
+        get one.
       </Notice>
     );
   }
@@ -325,6 +372,97 @@ function NoModel({ launch: { folder, target, error } }: { launch: Launch }) {
   );
 }
 
+/** What to do if the project lists a key or server that rho can't give it. */
+function MissingServices({ launch }: { launch: Launch }) {
+  const rho = useRho();
+  const open = useOpen();
+  const launches = useLaunches();
+  const { folder, target, latest, error } = launch;
+  const id = target.project;
+  const { data: project } = useLoaded(`project ${id}`, () => rho.project(id));
+  const { data: profiles } = useProfiles();
+  const { missing, error: problem } = useMissingServices(project);
+  const name = folderName(folder);
+  const profile = profiles?.find((item) => item.name === project?.profile);
+  const back: Route = { screen: "launch", id, folder };
+  const isReady = missing?.length === 0;
+  return (
+    <section className="stack-5 narrow">
+      {isReady ? (
+        <Notice icon="check" title="Everything is here now">
+          Launch {name} again.
+        </Notice>
+      ) : (
+        <Notice
+          tone="error"
+          title={`${name} lists something that Pi can’t use`}
+        >
+          {missing
+            ? "Pi hasn’t started. Fix these first."
+            : capital(error?.message ?? "")}
+        </Notice>
+      )}
+      <Problem error={problem} />
+      {missing && missing.length > 0 && (
+        <ul>
+          {missing.map((found) => (
+            <Row
+              key={`${found.service.type} ${found.service.name}`}
+              title={oneLine(found.service.name)}
+              note={found.problem.text}
+              action={<FixService {...found} back={back} />}
+            />
+          ))}
+        </ul>
+      )}
+      {!isReady && (
+        <p className="mid">
+          Or{" "}
+          {profile ? (
+            <>
+              <button
+                type="button"
+                className="link is-inline"
+                onClick={() =>
+                  open({
+                    ...{ screen: "profile", name: profile.name },
+                    ...{ choose: "services", back },
+                  })
+                }
+              >
+                take them out of {profile.name}
+              </button>
+              , and then{" "}
+            </>
+          ) : (
+            "use a profile without them, and "
+          )}
+          <button
+            type="button"
+            className="link is-inline"
+            onClick={() => open({ screen: "project", id, apply: true })}
+          >
+            apply it to {name}
+          </button>{" "}
+          with Reset. An update keeps what the project lists.
+        </p>
+      )}
+      <div className="line">
+        <Button
+          kind="main"
+          disabled={missing !== undefined && !isReady}
+          onClick={() => launches.start(target, folder, latest)}
+        >
+          Launch again
+        </Button>
+        <Button kind="quiet" onClick={() => launches.dismiss(folder)}>
+          Not now
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function NextStep({
   number,
   done = false,
@@ -359,11 +497,13 @@ function WhatNow({ launch }: { launch: Launch }) {
   const [resetting, setResetting] = useState(false);
   const { folder, target, latest, error } = launch;
   const again = () => launches.start(target, folder, latest);
+  const mustReset =
+    error?.code === "wrong-mounts" || error?.code === "open-sandbox";
   const sandbox = sandboxes?.find(({ workspace }) => workspace === folder);
   return (
     <div className="section">
       <div className="line">
-        {error?.code === "wrong-mounts" && sandbox ? (
+        {mustReset && sandbox ? (
           <Button kind="delete" onClick={() => setResetting(true)}>
             Reset sandbox
           </Button>
@@ -380,7 +520,7 @@ function WhatNow({ launch }: { launch: Launch }) {
           Not now
         </Button>
       </div>
-      {error?.code === "wrong-mounts" && (
+      {mustReset && (
         <p className="t-cap">
           Resetting deletes this sandbox’s sessions and anything installed in
           it. Your folder stays as it is.

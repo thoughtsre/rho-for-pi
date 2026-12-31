@@ -1,7 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { RhoError } from "../rho/client.ts";
-import { demoData, openAiServer } from "../rho/fake.ts";
+import {
+  demoData,
+  type FakeData,
+  mcpServer,
+  openAiServer,
+} from "../rho/fake.ts";
 import {
   button,
   dialog,
@@ -326,6 +331,39 @@ describe("Project", () => {
     ]);
   });
 
+  test("shows its services, and what to do about them", async () => {
+    const { user, called } = await showApp(DOCS, {
+      mcpServers: [mcpServer("linear", { status: "needs-login" })],
+      serviceKeys: demoData().serviceKeys.map((key) => ({
+        ...key,
+        stored: false,
+      })),
+    });
+    await screen.findByText("Pi can’t use it until you sign in.");
+    await button("Enter key… for key GITHUB_TOKEN");
+    await screen.findByText("LOG_LEVEL");
+    await user.click(await button("Sign in… for server linear"));
+    await heading("Sign in to linear in your browser");
+    expect(called("signInToMcp")).toEqual([["signInToMcp", "linear"]]);
+    await user.click(await button("Later"));
+    await heading("docs-site");
+  });
+
+  test("names services in a plan", async () => {
+    const { plan } = demoData();
+    const { user } = await showApp(DOCS, {
+      plan: (operation) => ({
+        ...plan(operation),
+        adds: ["keys/GITHUB_TOKEN", "mcpServers/linear", "env/LOG_LEVEL"],
+      }),
+    });
+    await user.click(await button("Apply a profile"));
+    const shown = await dialog("Apply a profile to docs-site");
+    await shown.findByText(
+      "GITHUB_TOKEN key, linear MCP server, LOG_LEVEL variable",
+    );
+  });
+
   test("says what goes before it deletes a project", async () => {
     const { user, called } = await showApp(MY_APP);
     await user.click(await button("More for this project"));
@@ -468,6 +506,95 @@ describe("Launching", () => {
     await user.click(await button("Apply a profile"));
     const apply = await dialog("Apply a profile to docs-site");
     expect(apply.getByLabelText("Profile")).toHaveProperty("value", "plain");
+  });
+
+  describe("without a service that the project lists", () => {
+    const LAUNCH = {
+      launch: [{ type: "started", step: "folder" }],
+      launchError: new RhoError("rho has no such key.", "unknown-key"),
+    } satisfies Partial<FakeData>;
+
+    test("lists everything that is missing, until it can launch", async () => {
+      const { serviceKeys } = demoData();
+      const { rho, user, called } = await showApp(DOCS, {
+        ...LAUNCH,
+        mcpServers: [],
+        serviceKeys: serviceKeys.filter(
+          ({ variable }) => variable !== "GITHUB_TOKEN",
+        ),
+      });
+      await user.click(await button("Launch in Terminal"));
+      await screen.findByText("docs-site lists something that Pi can’t use");
+      // rho names only one of them.
+      await button("Add server… for server linear");
+      disabled(await button("Launch again"));
+      await user.click(await button("Add key… for key GITHUB_TOKEN"));
+
+      await heading("Add an API key");
+      expect(screen.getByLabelText("Name")).toHaveProperty(
+        "value",
+        "GITHUB_TOKEN",
+      );
+      await user.type(
+        screen.getByLabelText("Send it only to"),
+        "api.github.com",
+      );
+      await user.click(await button("Add and enter key…"));
+      rho.answerService("key", "GITHUB_TOKEN", "ready");
+      window.dispatchEvent(new Event("focus"));
+
+      // Back at the same launch, for the other one.
+      await screen.findByText("docs-site lists something that Pi can’t use");
+      expect(screen.queryByText("GITHUB_TOKEN")).toBeNull();
+      await user.click(await button("Add server… for server linear"));
+      await heading("Add an MCP server");
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "linear");
+      await user.type(
+        screen.getByLabelText("Address"),
+        "https://mcp.linear.app/mcp",
+      );
+      await user.click(await button("Add and sign in…"));
+      rho.answerService("server", "linear", "ready");
+      window.dispatchEvent(new Event("focus"));
+
+      await screen.findByText("Everything is here now");
+      expect(called("prepareLaunch")).toHaveLength(1);
+      await user.click(await button("Launch again"));
+      expect(called("prepareLaunch")).toHaveLength(2);
+    });
+
+    test("says so if a server runs on this Mac", async () => {
+      const { user } = await showApp(DOCS, {
+        ...LAUNCH,
+        mcpServers: [mcpServer("linear", { host: null, onHost: true })],
+      });
+      await user.click(await button("Launch in Terminal"));
+      await screen.findByText(/^It runs on this Mac, outside the sandbox/);
+      disabled(await button("Launch again"));
+      await screen.findByText(/with Reset\. An update keeps/);
+      await user.click(await button("take them out of coding"));
+      await dialog("Services for coding");
+    });
+  });
+
+  test("an old sandbox can only be reset", async () => {
+    const { user, called } = await showApp(DOCS, {
+      launch: demoData().launch.slice(0, 4),
+      launchError: new RhoError("It is from an older rho.", "open-sandbox"),
+    });
+    await user.click(await button("Launch in Terminal"));
+    await screen.findByText("This sandbox is too open");
+    await screen.findByText(/^Resetting deletes this sandbox’s sessions/);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await user.click(await button("Reset sandbox"));
+    await dialog("Reset the sandbox of docs-site?");
+    expect(called("openPi")).toEqual([]);
+  });
+
+  test("says which keys and servers Pi gets", async () => {
+    const { user } = await showApp(DOCS, { launchWaits: true });
+    await user.click(await button("Launch in Terminal"));
+    await screen.findByText(/Pi also gets linear and GITHUB_TOKEN\./);
   });
 
   test("shows any other problem in rho's words", async () => {

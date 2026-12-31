@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { RhoError } from "../rho/client.ts";
+import { type Check, RhoError } from "../rho/client.ts";
 import { demoData, openAiServer } from "../rho/fake.ts";
 import {
   button,
@@ -43,7 +43,7 @@ describe("Sandboxes", () => {
 describe("Check setup", () => {
   test("starts a sandbox only when asked", async () => {
     const { user, called } = await showApp({ screen: "check" });
-    await screen.findByText("3 of 11 checks failed.");
+    await screen.findByText("3 of 13 checks failed.");
     expect(called("doctor")).toEqual([
       ["doctor", { project: "my-app-7f3c2a", start: false }],
     ]);
@@ -53,6 +53,35 @@ describe("Check setup", () => {
       "doctor",
       { project: "my-app-7f3c2a", start: true },
     ]);
+  });
+});
+
+describe("A check of a service", () => {
+  const check = (type: "key" | "server", name: string): Check => ({
+    ...{ name: "Project's services", group: "services", status: "warn" },
+    ...{ message: `Look at ${name}.`, service: { type, name } },
+  });
+
+  test("offers the fix that fits", async () => {
+    const { user, called } = await showApp(
+      { screen: "check" },
+      {
+        checks: [
+          check("server", "notion"),
+          check("server", "gone"),
+          check("key", "SENTRY_AUTH_TOKEN"),
+          check("key", "GONE_KEY"),
+        ],
+      },
+    );
+    await button("Add server… for server gone");
+    await button("Add key… for key GONE_KEY");
+    await button("Enter key… for key SENTRY_AUTH_TOKEN");
+    await user.click(await button("Sign in… for server notion"));
+    await heading("Sign in to notion in your browser");
+    expect(called("signInToMcp")).toEqual([["signInToMcp", "notion"]]);
+    await user.click(await button("Later"));
+    await heading("Check setup");
   });
 });
 

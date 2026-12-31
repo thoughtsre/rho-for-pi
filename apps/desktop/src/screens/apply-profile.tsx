@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { oneLine } from "../../../../src/core/text.ts";
 import { Button, Dialog, Radio, Select } from "../design/index.ts";
 import { useApproval } from "../rho/approval.tsx";
 import {
@@ -204,6 +205,9 @@ function itemName(item: string): string {
   if (item === "models") return "the list of models";
   const [kind, name = ""] = item.split("/", 2);
   if (kind === "settings") return `${name} setting`;
+  if (kind === "keys") return `${name} key`;
+  if (kind === "env") return `${name} variable`;
+  if (kind === "mcpServers") return `${oneLine(name)} MCP server`;
   if (kind === "packages") return item.slice("packages/".length);
   return resourceName(item);
 }

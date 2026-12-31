@@ -22,8 +22,8 @@ interface Item {
 const GROUPS = [
   {
     id: "server",
-    title: "Check where your code goes",
-    note: "Pi will send your prompts and code to these servers.",
+    title: "Check what Pi can use",
+    note: "Servers that get your prompts and code, and what profiles let Pi use.",
   },
   {
     id: "code",
